@@ -11,10 +11,12 @@ import { leaderService } from '@/modules/member/services/leader.service';
  */
 export async function GET() {
   try {
+    const viewer = await getCurrentUser();
+    // รหัสนักศึกษาแสดงเฉพาะคนที่เปิด "แสดงรหัสนักศึกษา" (แอดมินและเจ้าของเห็นเสมอ)
     const { rows } = await pool.query(`
       SELECT 
         u.id,
-        u.student_id as "studentId",
+        CASE WHEN u.show_student_id OR $1 OR u.id = $2 THEN u.student_id END as "studentId",
         u.name,
         COALESCE(u.nickname, '') as nickname,
         gen.label as generation,
@@ -35,10 +37,9 @@ export async function GET() {
       WHERE u.yearbook_published = true
         AND u.status = 'approved'  -- บัญชีที่ยังรออนุมัติ/ถูกปฏิเสธ ไม่แสดงในหนังสือรุ่น
       ORDER BY u.id DESC
-    `);
+    `, [viewer?.role === 'admin', viewer?.id ?? 0]);
 
     // ยอดถูกใจ — แยก query ไว้ ถ้ายังไม่ได้รัน migration yearbook_likes หนังสือรุ่นต้องยังโหลดได้
-    const viewer = await getCurrentUser();
     const likes = new Map<number, { like_count: number; liked_by_me: boolean }>();
     if (rows.length > 0) {
       try {

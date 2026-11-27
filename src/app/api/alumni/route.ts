@@ -1,4 +1,5 @@
 import { alumniAggregator } from '@/services/aggregator/alumni.aggregator';
+import { getCurrentUser } from '@/lib/auth';
 import { publicErrorMessage } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 
@@ -10,12 +11,13 @@ export async function GET(req: Request) {
     const province = searchParams.get('province') || undefined;
     const careerType = searchParams.get('careerType') || undefined;
 
+    const viewer = await getCurrentUser();
     const list = await alumniAggregator.getUnifiedAlumniList({
       query,
       generation,
       province,
       careerType,
-    });
+    }, viewer);
 
     return NextResponse.json(list);
   } catch (err: any) {

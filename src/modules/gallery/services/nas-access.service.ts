@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import { pool } from '@/lib/db';
+import { parseStudentId } from '@/lib/student-id';
 
 /**
  * สิทธิ์ดูรูปจาก NAS (/api/nas/image และ /api/nas/image/[...slug])
@@ -35,8 +36,11 @@ export async function checkNasImageAccess(target: {
   const genNumber = genFromPath ? Number(genFromPath[1]) : target.generationNumber;
 
   // รูปทำเนียบของตัวเอง — ให้อัลบั้มแสดงได้แม้ยังไม่ได้ปลดล็อกรุ่น
+  // ต้องเป็นโฟลเดอร์รุ่นของตัวเองด้วย — เดิมส่ง code=รหัสตัวเอง คู่กับ gen=รุ่นอื่น ได้สิทธิ์ผ่าน แล้ว route
+  // ไปลองไฟล์ "<3 หลักท้าย>.jpg" ในโฟลเดอร์รุ่นนั้น ซึ่งเป็นรูปของคนอื่นที่เลขท้ายตรงกัน (ไม่ต้องปลดล็อก)
   const ownId = user.student_id && /^\d{8,10}$/.test(user.student_id) ? user.student_id : null;
-  if (ownId) {
+  const ownGen = ownId ? parseStudentId(ownId)?.generationNumber : undefined;
+  if (ownId && ownGen && genNumber === ownGen) {
     const fileName = target.path?.split('/').pop() ?? '';
     if (target.studentId === ownId || fileName.startsWith(ownId)) return null;
   }

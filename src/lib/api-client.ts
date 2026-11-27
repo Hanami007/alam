@@ -193,6 +193,11 @@ export const api = {
   // Public Wall Widgets (หน้าฟีด/วอลล์)
   wall: {
     getWidgets: () =>
-      fetchJson<{ fortunes: any[]; birthdays: any[]; leaderboard: any[] }>('/api/wall-widgets'),
+      fetchJson<{
+        fortunes: any[];
+        birthdays: any[];
+        leaderboard: any[];
+        stats: { totalAlumni: number; outstandingAlumni: number } | null;
+      }>('/api/wall-widgets'),
   },
 };

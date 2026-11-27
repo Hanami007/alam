@@ -7,7 +7,8 @@ import { api } from '@/lib/api-client';
 
 export default function GalleryPage() {
   const [allUsers, setAllUsers] = useState<any[]>([]);
-  const [currentUserId, setCurrentUserId] = useState<number>(2);
+  // 0 = ยังไม่รู้ว่าเป็นใคร (เดิมตั้ง 2 = ทำตัวเป็นบัญชี id 2 ถ้าโหลด /me ไม่สำเร็จ)
+  const [currentUserId, setCurrentUserId] = useState<number>(0);
   const [currentUserRole, setCurrentUserRole] = useState<string | undefined>(undefined);
   const [currentUserGeneration, setCurrentUserGeneration] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);

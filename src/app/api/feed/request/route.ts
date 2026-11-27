@@ -58,7 +58,8 @@ export async function POST(req: Request) {
       pollData = {
         question: poll.question.trim(),
         options: validOptions,
-        pointsPerVote: Number(poll.pointsPerVote) || 5,
+        // แต้มต่อโหวตให้เลือกได้เฉพาะ 3/5/10 ตามหน้าเว็บ — เดิมรับเลขอะไรก็ได้ (ตั้ง 2,000,000,000 ได้)
+        pointsPerVote: [3, 5, 10].includes(Number(poll.pointsPerVote)) ? Number(poll.pointsPerVote) : 5,
       };
     } else {
       if (!content || !content.trim()) {

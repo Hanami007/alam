@@ -1,4 +1,5 @@
 import { alumniAggregator } from '@/services/aggregator/alumni.aggregator';
+import { getCurrentUser } from '@/lib/auth';
 import { publicErrorMessage } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 
@@ -8,7 +9,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const profile = await alumniAggregator.getUnifiedProfileById(id);
+    const profile = await alumniAggregator.getUnifiedProfileById(id, await getCurrentUser());
 
     if (!profile) {
       return NextResponse.json({ error: 'ไม่พบข้อมูลศิษย์เก่า' }, { status: 404 });

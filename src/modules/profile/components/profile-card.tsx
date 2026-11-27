@@ -15,6 +15,7 @@ import { MyAlbum } from '@/modules/profile/components/my-album';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { FIELD_LIMITS } from '@/lib/field-limits';
 import { formatPhone, formatPhoneInput, PHONE_INPUT_MAX_LENGTH } from '@/lib/phone';
+import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 
 const PRESET_AVATARS = [
   'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
@@ -959,7 +960,7 @@ export function ProfileCard({
                 </label>
                 <div className="flex flex-col sm:flex-row items-center gap-4">
                   <img
-                    src={editForm.avatarUrl || PRESET_AVATARS[0]}
+                    src={editForm.avatarUrl || DEFAULT_AVATAR}
                     alt="ตัวอย่างรูปโปรไฟล์"
                     className="h-16 w-16 rounded-2xl object-cover border-2 border-indigo-200 shadow-xs shrink-0 bg-slate-200"
                   />

@@ -44,3 +44,29 @@ export function normalizeLineId(input: unknown): Result {
   if (!re.test(raw)) return { value: null, error: LINE_ERROR };
   return { value: raw };
 }
+
+/**
+ * ค่าที่พร้อมแสดงให้คนอื่นเห็น — ค่าที่ไม่ผ่านกฎ (เช่นบันทึกไว้ก่อนมีการตรวจ: "Jakapat Jaroen", LINE ภาษาไทย,
+ * อีเมลในช่อง LINE) คืน null แทน เพื่อไม่ให้แสดงช่องทางติดต่อที่ใช้ไม่ได้จริง
+ */
+export function displayFacebook(input: unknown): string | null {
+  const r = normalizeFacebook(input);
+  return r.error ? null : r.value;
+}
+
+export function displayLineId(input: unknown): string | null {
+  const r = normalizeLineId(input);
+  return r.error ? null : r.value;
+}
+
+/** ลิงก์เปิดโปรไฟล์ Facebook จากค่าที่ผ่าน normalizeFacebook แล้ว (ลิงก์เต็ม หรือชื่อผู้ใช้) */
+export function facebookProfileUrl(value: string): string {
+  return /^https:\/\//i.test(value) ? value : `https://www.facebook.com/${value}`;
+}
+
+/** ลิงก์เพิ่มเพื่อนใน LINE: บัญชีทางการ (@xxx) ใช้ /@, บัญชีส่วนตัวใช้ /~ */
+export function lineAddFriendUrl(lineId: string): string {
+  return lineId.startsWith('@')
+    ? `https://line.me/R/ti/p/${encodeURIComponent(lineId)}`
+    : `https://line.me/R/ti/p/~${encodeURIComponent(lineId)}`;
+}

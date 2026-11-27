@@ -89,6 +89,17 @@ export interface ActivityLogEntry {
   createdAt: string;
 }
 
+/**
+ * id ตัวเลือก (จังหวัด/อาชีพ) จากฟอร์ม: ว่าง = ไม่เลือก (NULL)
+ * เดิมใช้ Number('') = 0 แล้วชน foreign key ได้ error 500 ตอนผู้ใช้ล้างช่องที่เลือกไว้
+ */
+function optionalId(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n <= 0) throw new Error('ข้อมูลตัวเลือกไม่ถูกต้อง');
+  return n;
+}
+
 export class UserDbService {
   /**
    * ดึงข้อมูลโปรไฟล์ผู้ใช้ตาม ID
@@ -170,13 +181,20 @@ export class UserDbService {
       LIMIT 30
     `, [userId]);
 
+    // ชื่อ reason ต้องตรงกับที่โค้ดบันทึกจริง (เดิมใช้ vote_poll/unlock_photo ซึ่งไม่มีใครบันทึก รายการจริงเลย
+    // ขึ้นเป็น "ได้รับคะแนนกิจกรรม" ทั้งหมด รวมถึงการยกเลิกถูกใจที่ติดลบ) แต้มใช้ค่าจริงจากแถว ไม่เขียนตายตัว
+    const LABELS: Record<string, string> = {
+      comment_post: 'แสดงความคิดเห็นในโพสต์',
+      like_post: 'ถูกใจโพสต์ในกระดานข่าวสาร',
+      unlike_post: 'ยกเลิกถูกใจโพสต์',
+      poll_vote: 'ร่วมโหวตโพลสำรวจความคิดเห็น',
+      hof_vote: 'ร่วมโหวตศิษย์เก่าดีเด่น Hall of Fame',
+      unlock_generation: 'ตอบคำถามปลดล็อกคลังภาพรุ่น',
+      birthday_wish: 'ส่งคำอวยพรวันเกิด',
+    };
     return rows.map((r) => {
-      let desc = 'ได้รับคะแนนกิจกรรม';
-      if (r.reason === 'comment_post') desc = 'แสดงความคิดเห็นในโพสต์ (+1 แต้ม)';
-      else if (r.reason === 'like_post') desc = 'ถูกใจโพสต์ในกระดานข่าวสาร (+1 แต้ม)';
-      else if (r.reason === 'vote_poll') desc = 'ร่วมโหวตโพลสำรวจความคิดเห็น (+5 แต้ม)';
-      else if (r.reason === 'hof_vote') desc = 'ร่วมโหวตศิษย์เก่าดีเด่น Hall of Fame';
-      else if (r.reason === 'unlock_photo') desc = 'ตอบคำถามปลดล็อกภาพถ่ายความทรงจำ (+5 แต้ม)';
+      const signed = r.points > 0 ? `+${r.points}` : String(r.points);
+      const desc = `${LABELS[r.reason] ?? 'คะแนนกิจกรรม'} (${signed} แต้ม)`;
 
       return {
         id: r.id,
@@ -255,8 +273,10 @@ export class UserDbService {
     if (contactError) throw new Error(contactError);
 
     if (data.name !== undefined) {
+      // ชื่อห้ามว่าง (เดิมบันทึกชื่อว่างได้ การ์ดหนังสือรุ่น/แผนที่ขึ้นเป็นช่องเปล่า)
+      if (!String(data.name).trim()) throw new Error('กรุณากรอกชื่อ-นามสกุล');
       updates.push(`name = $${idx++}`);
-      values.push(data.name);
+      values.push(String(data.name).trim());
     }
     if (data.nickname !== undefined) {
       updates.push(`nickname = $${idx++}`);
@@ -289,8 +309,17 @@ export class UserDbService {
       }
     }
     if (data.birthDate !== undefined) {
+      // ต้องเป็นวันที่จริงในรูปแบบ YYYY-MM-DD และไม่อยู่ในอนาคต (เดิมรับอะไรก็ได้ วันที่ผิดรูปแบบได้ error 500)
+      const birth = data.birthDate ? String(data.birthDate) : '';
+      if (birth) {
+        const parsed = /^\d{4}-\d{2}-\d{2}$/.test(birth) ? new Date(`${birth}T00:00:00Z`) : null;
+        if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== birth) {
+          throw new Error('วันเกิดไม่ถูกต้อง');
+        }
+        if (parsed.getTime() > Date.now()) throw new Error('วันเกิดต้องไม่เป็นวันในอนาคต');
+      }
       updates.push(`birth_date = $${idx++}`);
-      values.push(data.birthDate || null);
+      values.push(birth || null);
     }
     if (data.yearbookPublished !== undefined) {
       updates.push(`yearbook_published = $${idx++}`);
@@ -353,7 +382,7 @@ export class UserDbService {
     if (data.provinceOptionId !== undefined) {
       // จังหวัดภูมิลำเนา: อัปเดตทั้ง province_option_id และ hometown_province_id
       // ให้ตรงกัน ตามรูปแบบเดียวกับตอนสมัครสมาชิก (src/app/api/auth/register/route.ts)
-      const provinceId = Number(data.provinceOptionId);
+      const provinceId = optionalId(data.provinceOptionId);
       updates.push(`province_option_id = $${idx++}`);
       values.push(provinceId);
       updates.push(`hometown_province_id = $${idx++}`);
@@ -361,11 +390,11 @@ export class UserDbService {
     }
     if (data.workProvinceId !== undefined) {
       updates.push(`work_province_id = $${idx++}`);
-      values.push(Number(data.workProvinceId));
+      values.push(optionalId(data.workProvinceId));
     }
     if (data.careerOptionId !== undefined) {
       updates.push(`career_option_id = $${idx++}`);
-      values.push(Number(data.careerOptionId));
+      values.push(optionalId(data.careerOptionId));
     }
 
     // สถานะนักศึกษา: ผู้ใช้ยืนยันเองว่าจบการศึกษาแล้ว (ไม่เดาจากรหัสนักศึกษา เพราะบางคนเรียนเกิน 4 ปี)

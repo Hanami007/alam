@@ -126,7 +126,8 @@ interface Post {
   likes: number;
   comments: number;
   commentsList?: Comment[];
-  likedUserIds?: number[];
+  /** ฉันถูกใจโพสต์นี้แล้วหรือยัง (มาจาก server: FeedPostItem.isLiked) */
+  isLiked?: boolean;
   selectedEmoji?: string;
   isAvailableForMentorship?: boolean;
   poll?: PollData;
@@ -402,15 +403,11 @@ export function FeedList({
     if (!postToDelete) return;
     setIsDeletingPost(true);
     try {
-      // In demo test mode: if activeRole is admin, use admin user ID 1, otherwise use currentUserId
-      const adminIdToSend = activeRole === 'admin' ? 1 : currentUserId;
+      // สิทธิ์ตรวจจาก session ที่ server (ไม่ส่ง adminId — เดิมส่ง 1 ตายตัว)
       const res = await fetch('/api/feed/delete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          postId: postToDelete.id,
-          adminId: adminIdToSend,
-        }),
+        body: JSON.stringify({ postId: postToDelete.id }),
       });
       const data = await res.json().catch(() => null);
       if (data?.success) {
@@ -419,7 +416,7 @@ export function FeedList({
         setDeleteToast({ message: 'ลบโพสต์ข่าวเรียบร้อยแล้ว ✨', type: 'success' });
         setTimeout(() => setDeleteToast(null), 3500);
       } else {
-        setDeleteToast({ message: data.error || 'เกิดข้อผิดพลาดในการลบโพสต์', type: 'error' });
+        setDeleteToast({ message: data?.error || 'เกิดข้อผิดพลาดในการลบโพสต์', type: 'error' });
         setTimeout(() => setDeleteToast(null), 4000);
       }
     } catch (err: any) {
@@ -493,7 +490,7 @@ export function FeedList({
         });
         setTimeout(() => setDeleteToast(null), 3500);
       } else {
-        setDeleteToast({ message: data.error || 'ไม่สามารถบันทึกการโหวตได้', type: 'error' });
+        setDeleteToast({ message: data?.error || 'ไม่สามารถบันทึกการโหวตได้', type: 'error' });
         setTimeout(() => setDeleteToast(null), 3500);
         // Refresh feed posts to sync accurate state from server (คงหมวดหมู่ที่เลือกไว้)
         fetch(feedUrl)
@@ -682,49 +679,16 @@ export function FeedList({
     }
   }
 
-  // Handle Emoji Selection for Post
+  // Handle Emoji Selection for Post — อีโมจิแสดงเฉพาะบนหน้าจอ ฝั่ง server เก็บแค่ "ถูกใจ"
+  // ถูกใจอยู่แล้ว = เปลี่ยนอีโมจิอย่างเดียว ไม่ยิง API (เดิมยิง toggle ไปยกเลิกไลก์ ทั้งที่หน้าจอยังขึ้นว่าถูกใจ)
   async function handleSelectEmojiReaction(postId: number, emojiObj: { emoji: string; label: string }, e?: React.MouseEvent) {
-    if (e) {
-      const rect = e.currentTarget.getBoundingClientRect();
-      triggerFloatingHeart(rect.left + rect.width / 2, rect.top + rect.height / 2);
-    } else {
-      triggerFloatingHeart();
-    }
     setActiveReactionPicker(null);
-
-    setFeedPosts((prev) =>
-      prev.map((post) => {
-        if (post.id !== postId) return post;
-        const isAlreadyLiked = post.likedUserIds?.includes(currentUserId);
-        const newLikes = isAlreadyLiked ? post.likes : post.likes + 1;
-        const newLikedUserIds = isAlreadyLiked
-          ? (post.likedUserIds || [])
-          : [...(post.likedUserIds || []), currentUserId];
-
-        return {
-          ...post,
-          likes: newLikes,
-          likedUserIds: newLikedUserIds,
-          selectedEmoji: emojiObj.emoji
-        };
-      })
-    );
-
-    try {
-      const res = await fetch('/api/feed/like', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ postId, userId: currentUserId }),
-      });
-      const data = await res.json().catch(() => null);
-      if (data?.success && data?.liked) {
-        notifyPointsUpdated(1);
-        setDeleteToast({ message: `🎉 ส่งความรู้สึก ${emojiObj.emoji} สำเร็จ! คุณได้รับ +1 แต้มกิจกรรม ✨`, type: 'success' });
-        setTimeout(() => setDeleteToast(null), 3000);
-      }
-    } catch (err) {
-      console.error(err);
+    const post = feedPosts.find((p) => p.id === postId);
+    if (post?.isLiked) {
+      setFeedPosts((prev) => prev.map((p) => (p.id === postId ? { ...p, selectedEmoji: emojiObj.emoji } : p)));
+      return;
     }
+    await handleToggleLike(postId, e, emojiObj.emoji);
   }
 
   // ถูกใจความคิดเห็น — อัปเดตหน้าจอทันที แล้วบันทึกที่ /api/feed/comment/like (ไม่สำเร็จ = ย้อนกลับ)
@@ -784,49 +748,50 @@ export function FeedList({
     setTimeout(() => setDeleteToast(null), 3000);
   }
 
-  // Handle Default Like Toggle
-  async function handleToggleLike(postId: number, e?: React.MouseEvent) {
-    if (e) {
-      const rect = e.currentTarget.getBoundingClientRect();
-      triggerFloatingHeart(rect.left + rect.width / 2, rect.top + rect.height / 2);
-    } else {
-      triggerFloatingHeart();
+  // Handle Default Like Toggle — อัปเดตหน้าจอทันที แล้วใช้ผลจาก server (ไม่สำเร็จ = ย้อนกลับ)
+  // เดิมอ่านสถานะจาก likedUserIds ซึ่ง API ไม่เคยส่งมา หลังรีโหลดหัวใจจึงไม่เคยขึ้นว่าถูกใจแล้ว
+  // และกดอีกครั้งจะไปยกเลิกไลก์ที่ server ทั้งที่หน้าจอนับเพิ่ม
+  async function handleToggleLike(postId: number, e?: React.MouseEvent, emoji = '💖') {
+    const before = feedPosts.find((p) => p.id === postId);
+    if (!before) return;
+    const wasLiked = Boolean(before.isLiked);
+    if (!wasLiked) {
+      if (e) {
+        const rect = e.currentTarget.getBoundingClientRect();
+        triggerFloatingHeart(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      } else {
+        triggerFloatingHeart();
+      }
     }
 
-    setFeedPosts((prev) =>
-      prev.map((post) => {
-        if (post.id !== postId) return post;
-        const isLiked = post.likedUserIds?.includes(currentUserId);
-        const newLikes = isLiked ? Math.max(0, post.likes - 1) : post.likes + 1;
-        const newLikedUserIds = isLiked
-          ? (post.likedUserIds || []).filter((id) => id !== currentUserId)
-          : [...(post.likedUserIds || []), currentUserId];
-
-        return {
-          ...post,
-          likes: newLikes,
-          likedUserIds: newLikedUserIds,
-          selectedEmoji: isLiked ? undefined : '💖'
-        };
-      })
-    );
+    const apply = (liked: boolean, likes: number, selectedEmoji?: string) =>
+      setFeedPosts((prev) => prev.map((p) => (p.id === postId ? { ...p, isLiked: liked, likes, selectedEmoji } : p)));
+    apply(!wasLiked, wasLiked ? Math.max(0, before.likes - 1) : before.likes + 1, wasLiked ? undefined : emoji);
 
     try {
       const res = await fetch('/api/feed/like', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ postId, userId: currentUserId }),
+        body: JSON.stringify({ postId }),
       });
       const data = await res.json().catch(() => null);
-      if (data?.success && data?.liked) {
-        notifyPointsUpdated(1);
-        setDeleteToast({ message: '💖 ถูกใจโพสต์สำเร็จ! คุณได้รับ +1 แต้มกิจกรรม ✨', type: 'success' });
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'บันทึกการถูกใจไม่สำเร็จ');
+      if (data.liked !== !wasLiked) {
+        // server ตอบสถานะต่างจากที่คาด (เช่น กดจากอีกแท็บไปแล้ว) — ใช้ของ server
+        apply(data.liked, data.liked ? before.likes + (wasLiked ? 0 : 1) : Math.max(0, before.likes - (wasLiked ? 1 : 0)), data.liked ? emoji : undefined);
+      }
+      if (data.liked && data.pointsAwarded) {
+        notifyPointsUpdated(data.pointsAwarded);
+        setDeleteToast({ message: `${emoji} ถูกใจโพสต์สำเร็จ! คุณได้รับ +${data.pointsAwarded} แต้มกิจกรรม ✨`, type: 'success' });
         setTimeout(() => setDeleteToast(null), 3000);
       }
-    } catch (err) {
-      console.error('Failed to toggle like:', err);
+    } catch (err: any) {
+      apply(wasLiked, before.likes, before.selectedEmoji);
+      setDeleteToast({ message: err.message || 'บันทึกการถูกใจไม่สำเร็จ', type: 'error' });
+      setTimeout(() => setDeleteToast(null), 3000);
     }
   }
+
 
   // 360-degree Smooth Explosion & Fall Particle Burst
   function triggerFloatingHeart(x?: number, y?: number) {
@@ -988,7 +953,7 @@ export function FeedList({
         {/* พื้นหลังของกรอบ sticky ปิดช่องเหนือการ์ด ไม่ให้โพสต์ที่เลื่อนผ่านโผล่ขึ้นมา; มือถือค้างใต้ header (สูง 57px) */}
         <div className="sticky top-[57px] lg:top-0 z-20 -mt-2 pt-2 lg:-mt-4 lg:pt-4 bg-background after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-8 after:bg-gradient-to-b after:from-background after:to-transparent">
         <div className="max-h-[calc(100vh-150px)] lg:max-h-[calc(100vh-32px)] overflow-y-auto rounded-[24px] sm:rounded-[32px] border border-indigo-200/80 bg-white shadow-card">
-          <button
+          <button aria-label="เปิดหรือปิดฟอร์มสร้างโพสต์"
             onClick={() => setShowRequestForm((v) => !v)}
             className="w-full flex items-center justify-between px-4 sm:px-5 py-2.5 sm:py-3 text-left hover:bg-indigo-50/40 transition-colors"
           >
@@ -1134,7 +1099,7 @@ export function FeedList({
                           className="flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-purple-300 focus:outline-none focus:ring-2 focus:ring-purple-100"
                         />
                         {requestForm.pollOptions.length > 2 && (
-                          <button
+                          <button aria-label="ลบตัวเลือกนี้"
                             type="button"
                             onClick={() => handleRemovePollOption(idx)}
                             className="rounded-full p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-500 transition-colors"
@@ -1342,7 +1307,7 @@ export function FeedList({
           </div>
         ) : (
           sortedFeedPosts.map((post) => {
-            const isLiked = post.likedUserIds?.includes(currentUserId);
+            const isLiked = Boolean(post.isLiked);
             const currentEmoji = post.selectedEmoji || (isLiked ? '💖' : '💖');
             const isMenuOpen = activePostMenuId === post.id;
 
@@ -1889,7 +1854,7 @@ export function FeedList({
                             placeholder={replyTargets[post.id] ? `ตอบกลับ ${replyTargets[post.id]?.authorName}...` : 'เขียนความคิดเห็น...'}
                             className="w-full rounded-full border border-slate-200 bg-white py-2 pl-4 pr-10 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-100"
                           />
-                          <button
+                          <button aria-label="ส่งความคิดเห็น"
                             onClick={() => {
                               handleAddComment(post.id);
                               setReplyTargets((prev) => ({ ...prev, [post.id]: null }));
@@ -1940,7 +1905,7 @@ export function FeedList({
               <AlertTriangle className="h-5 w-5 text-rose-600 shrink-0" />
             )}
             <span>{deleteToast.message}</span>
-            <button
+            <button aria-label="ปิดการแจ้งเตือน"
               onClick={() => setDeleteToast(null)}
               className="ml-2 rounded-full p-1 text-slate-400 hover:text-slate-600 transition-colors"
             >
@@ -1989,7 +1954,7 @@ export function FeedList({
                     คุณกำลังจะลบโพสต์นี้ออกจากวอลล์/ฟีดของระบบ
                   </p>
                 </div>
-                <button
+                <button aria-label="ปิด"
                   onClick={() => {
                     if (!isDeletingPost) setPostToDelete(null);
                   }}

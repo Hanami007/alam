@@ -18,6 +18,8 @@ import {
   Map as MapIcon,
   Link2,
   MessageCircle,
+  Copy,
+  Check,
 } from 'lucide-react';
 import {
   GLOBE_CLUSTERS,
@@ -26,6 +28,7 @@ import {
 } from '@/lib/globe-data';
 import { getProvinceCoords } from '@/lib/thailand-province-coords';
 import { ModalPortal } from '@/components/ui/modal-portal';
+import { facebookProfileUrl, lineAddFriendUrl } from '@/lib/contact-fields';
 
 // ─── Dynamic import (ssr: false) สำหรับ react-globe.gl ───────────────────────
 const ReactGlobe = dynamic(() => import('react-globe.gl').then((m) => m.default ?? m), {
@@ -805,6 +808,18 @@ function AlumniProfileModal({
   alumni: GlobeAlumni;
   onClose: () => void;
 }) {
+  const [lineCopied, setLineCopied] = useState(false);
+
+  async function copyLineId(lineId: string) {
+    try {
+      await navigator.clipboard.writeText(lineId);
+      setLineCopied(true);
+      setTimeout(() => setLineCopied(false), 1800);
+    } catch {
+      // บางเบราว์เซอร์ไม่อนุญาตให้คัดลอก — ผู้ใช้ยังเห็น ID บนปุ่มและคัดลอกเองได้
+    }
+  }
+
   return (
     <ModalPortal>
       <div
@@ -817,6 +832,7 @@ function AlumniProfileModal({
         >
           <button
             onClick={onClose}
+            aria-label="ปิด"
             className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 transition-colors cursor-pointer z-10"
           >
             <X className="h-4 w-4" />
@@ -902,17 +918,41 @@ function AlumniProfileModal({
             )}
           </div>
 
+          {/* ช่องทางติดต่อ — server ส่งมาเฉพาะค่าที่เจ้าตัวเปิดให้เห็น และผ่านกฎรูปแบบแล้ว (map.service) */}
           {(alumni.facebook_url || alumni.line_id) && (
-            <div className="flex items-center justify-center gap-2.5">
+            <div className="flex flex-col gap-2">
               {alumni.facebook_url && (
-                <span className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-100">
-                  <Link2 className="h-3.5 w-3.5" /> Facebook: {alumni.facebook_url}
-                </span>
+                <a
+                  href={facebookProfileUrl(alumni.facebook_url)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-w-0 items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-100 hover:bg-indigo-100 transition-colors"
+                >
+                  <Link2 className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">เปิด Facebook</span>
+                </a>
               )}
               {alumni.line_id && (
-                <span className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-100">
-                  <MessageCircle className="h-3.5 w-3.5" /> LINE: {alumni.line_id}
-                </span>
+                <div className="flex gap-2">
+                  <a
+                    href={lineAddFriendUrl(alumni.line_id)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 inline-flex min-w-0 items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-100 hover:bg-emerald-100 transition-colors"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">LINE: {alumni.line_id}</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => copyLineId(alumni.line_id!)}
+                    aria-label={lineCopied ? 'คัดลอก LINE ID แล้ว' : 'คัดลอก LINE ID'}
+                    className="inline-flex shrink-0 items-center justify-center gap-1 px-3 rounded-xl border border-emerald-100 bg-white text-emerald-700 text-xs font-bold hover:bg-emerald-50 transition-colors"
+                  >
+                    {lineCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {lineCopied ? 'คัดลอกแล้ว' : 'คัดลอก'}
+                  </button>
+                </div>
               )}
             </div>
           )}
@@ -1117,8 +1157,10 @@ export function GlobePanel({
           (p.province_name && (p.province_name.includes(c.country_name) || c.country_name.includes(p.province_name)))
       );
 
-      const pLat = p.lat || cluster?.lat || 35.6762;
-      const pLng = p.lng || cluster?.lng || 139.6503;
+      // ไม่มีพิกัด (ทั้งของเมืองและของกลุ่มประเทศ) = ไม่ปักหมุด — เดิมปักไว้ที่โตเกียวเป็นค่าตั้งต้น
+      const pLat = p.lat ?? cluster?.lat;
+      const pLng = p.lng ?? cluster?.lng;
+      if (pLat == null || pLng == null) continue;
       const pCountryName = cluster?.country_name || p.province_name || 'ต่างประเทศ';
       const pCity = p.city || cluster?.city || pCountryName;
 
@@ -1126,8 +1168,8 @@ export function GlobePanel({
         id: p.id,
         name: p.name,
         avatar_url: p.avatar_url,
-        position: p.position || 'ศิษย์เก่า CSMJU',
-        company: p.company || 'องค์กรต่างประเทศ',
+        position: p.position || undefined,
+        company: p.company || undefined,
         generation: p.generation,
         career_type: p.career_type,
         facebook_url: p.facebook_url,

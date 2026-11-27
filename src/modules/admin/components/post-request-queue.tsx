@@ -41,12 +41,12 @@ export function PostRequestQueue({ requests = [], adminId = 1, onRefresh }: Post
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ postId, adminId }),
       });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => null);
+      if (data?.success) {
         setDismissedIds((prev) => [...prev, postId]);
         if (onRefresh) onRefresh();
       } else {
-        alert(data.error || 'เกิดข้อผิดพลาดในการลบ');
+        alert(data?.error || 'เกิดข้อผิดพลาดในการลบ');
       }
     } catch (err: any) {
       console.error('Error deleting post:', err);

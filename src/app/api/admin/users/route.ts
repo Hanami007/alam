@@ -64,6 +64,6 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ success: true });
   } catch (err: any) {
     console.error('[API /api/admin/users] PATCH Error:', err);
-    return NextResponse.json({ error: err.message || 'Error updating member' }, { status: 500 });
+    return NextResponse.json({ error: publicErrorMessage(err, 'เปลี่ยนสถานะไม่สำเร็จ') }, { status: 500 });
   }
 }

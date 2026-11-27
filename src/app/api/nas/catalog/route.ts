@@ -36,8 +36,10 @@ export async function GET(req: Request) {
       // ค้นด้วยชื่อจริง: หาสมาชิกที่ชื่อ/ชื่อเล่นตรง แล้วจับคู่กับรหัสในชื่อไฟล์
       // (เดิมสุ่มชื่อปลอมจากรายชื่อ 24 ชื่อใส่ให้ทุกรูป ค้นชื่อปลอมแล้วเจอรูปของคนอื่น)
       const { rows } = await pool.query(
+        // ชื่อไฟล์คือรหัสนักศึกษา — จับคู่เฉพาะคนที่เปิด "แสดงรหัสนักศึกษา" ไม่งั้นค้นชื่อแล้วรู้รหัสของคนที่ปิดไว้
         `SELECT student_id FROM users
-         WHERE status = 'approved' AND student_id IS NOT NULL AND (name ILIKE $1 OR nickname ILIKE $1)`,
+         WHERE status = 'approved' AND student_id IS NOT NULL AND show_student_id
+           AND (name ILIKE $1 OR nickname ILIKE $1)`,
         [`%${query}%`]
       );
       const matchedIds = new Set(rows.map((r) => String(r.student_id)));

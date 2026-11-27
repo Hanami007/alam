@@ -552,7 +552,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
             {!collapsed && <span className="text-base font-bold text-gradient-primary">AlumniConnect</span>}
           </div>
-          <button onClick={() => setMobileOpen(false)} className="text-muted-foreground lg:hidden">
+          <button aria-label="ปิดเมนู" onClick={() => setMobileOpen(false)} className="text-muted-foreground lg:hidden">
             <X className="h-5 w-5" />
           </button>
         </div>

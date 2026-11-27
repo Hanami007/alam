@@ -1,4 +1,5 @@
 import { pool } from '@/lib/db';
+import { displayFacebook, displayLineId } from '@/lib/contact-fields';
 
 export interface MapPoint {
   id: number;
@@ -21,6 +22,11 @@ export interface MapPoint {
   city?: string;
   facebook_url?: string | null;
   line_id?: string | null;
+}
+
+/** ซ่อน Facebook/LINE ที่ไม่ผ่านกฎ (ค่าเก่าที่บันทึกก่อนมีการตรวจ) — ไม่ส่งช่องทางติดต่อที่ใช้จริงไม่ได้ไปแสดง */
+function withDisplayableContacts(row: MapPoint): MapPoint {
+  return { ...row, facebook_url: displayFacebook(row.facebook_url), line_id: displayLineId(row.line_id) };
 }
 
 export class MapDbService {
@@ -54,7 +60,7 @@ export class MapDbService {
         WHERE u.show_hometown_on_map = true AND u.status = 'approved'
         ORDER BY u.id ASC
       `);
-      return rows;
+      return rows.map(withDisplayableContacts);
     } catch (err) {
       console.error('[MapDbService] getHometownDistribution error:', err);
       return [];
@@ -85,13 +91,15 @@ export class MapDbService {
           CASE WHEN u.show_contact_on_map AND u.show_facebook THEN u.facebook_url END as facebook_url,
           CASE WHEN u.show_contact_on_map AND u.show_line_id THEN u.line_id END as line_id
         FROM users u
-        JOIN lookup_options prov ON prov.id = COALESCE(u.work_province_id, u.province_option_id)
+        -- ที่ทำงานใช้ work_province_id อย่างเดียว — เดิม COALESCE ไปจังหวัดบ้านเกิด คนที่ไม่ได้กรอกที่ทำงาน
+        -- จึงถูกปักหมุดบนแผนที่ที่ทำงานตรงจังหวัดบ้านเกิด (ข้อมูลผิด)
+        JOIN lookup_options prov ON prov.id = u.work_province_id
         LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
         LEFT JOIN lookup_options ct ON ct.id = u.career_option_id
         WHERE u.show_workplace_on_map = true AND u.status = 'approved'
         ORDER BY u.id ASC
       `);
-      return rows;
+      return rows.map(withDisplayableContacts);
     } catch (err) {
       console.error('[MapDbService] getWorkplaceDistribution error:', err);
       return [];

@@ -108,7 +108,7 @@ export default function AdminPage() {
 
   return (
     <AppShell>
-      <AdminDashboard adminId={currentUser?.id || 1} />
+      <AdminDashboard adminId={currentUser?.id ?? 0} />
     </AppShell>
   );
 }

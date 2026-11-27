@@ -104,7 +104,8 @@ export class HofDbService {
           hc.id,
           hc.user_id,
           hc.description as achievement,
-          u.student_id,
+          -- รหัสนักศึกษาแสดงเฉพาะคนที่เปิดให้เห็น
+          CASE WHEN u.show_student_id THEN u.student_id END AS student_id,
           u.name,
           u.avatar_url,
           u.position,
@@ -120,7 +121,7 @@ export class HofDbService {
         LEFT JOIN lookup_options ct ON ct.id = u.career_option_id
         LEFT JOIN hof_votes hv ON hv.candidate_id = hc.id AND hv.campaign_id = hc.campaign_id
         WHERE hc.campaign_id = $1 AND u.student_status = 'alumni'
-        GROUP BY hc.id, hc.user_id, hc.description, u.student_id, u.name, u.avatar_url, u.position, u.company, u.generation_option_id, gen.label, ct.label
+        GROUP BY hc.id, hc.user_id, hc.description, u.student_id, u.show_student_id, u.name, u.avatar_url, u.position, u.company, u.generation_option_id, gen.label, ct.label
         ORDER BY hof_points DESC, vote_count DESC
       `, [campaign.id]);
 

@@ -249,12 +249,18 @@ export class HofResultsService {
       `, [campaignId]);
 
       // audit log
+      // SAVEPOINT: audit พังย้อนเฉพาะคำสั่งนี้ (เดิม catch เงียบแต่ทั้ง transaction ถูกยกเลิก ผลประกาศไม่ถูกบันทึก)
+      await client.query('SAVEPOINT audit_log');
       try {
         await client.query(`
           INSERT INTO audit_logs (actor_id, action, target_type, target_id, metadata)
           VALUES ($1, 'hof_finalize', 'campaign', $2, $3)
         `, [adminId, campaignId, JSON.stringify({ top10Count: top10.length })]);
-      } catch { /* audit fail ไม่ rollback */ }
+        await client.query('RELEASE SAVEPOINT audit_log');
+      } catch (auditErr) {
+        await client.query('ROLLBACK TO SAVEPOINT audit_log');
+        console.error('[HofResults] finalize audit log error:', auditErr);
+      }
 
       await client.query('COMMIT');
 

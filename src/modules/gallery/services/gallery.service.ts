@@ -6,6 +6,20 @@ import { leaderService } from '@/modules/member/services/leader.service';
  * ระบบแท็กรูปอยู่ที่ nas-tag.service.ts ส่วนฟังก์ชันของคลังภาพแบบเก่า (media_assets: แท็ก/ปลดล็อกทีละรูป/
  * อัปโหลดรูปเอง) ไม่มีหน้าไหนเรียกใช้แล้ว จึงลบออกพร้อม route /api/gallery, /tag, /untag, /unlock
  */
+// ตอบคำถามปลดล็อกผิดได้ไม่เกิน 5 ครั้งต่อ 15 นาที ต่อคนต่อรุ่น — คำตอบมักสั้น (ชื่ออาจารย์ ฯลฯ) เดาวนได้
+// เก็บในหน่วยความจำของ server (แอปรันตัวเดียว) รีสตาร์ทแล้วนับใหม่
+const WRONG_ANSWER_LIMIT = 5;
+const WRONG_ANSWER_WINDOW_MS = 15 * 60 * 1000;
+const wrongAnswers = new Map<string, number[]>();
+
+function recentWrongAnswers(key: string): number[] {
+  const since = Date.now() - WRONG_ANSWER_WINDOW_MS;
+  const recent = (wrongAnswers.get(key) ?? []).filter((t) => t > since);
+  if (recent.length > 0) wrongAnswers.set(key, recent);
+  else wrongAnswers.delete(key);
+  return recent;
+}
+
 export class GalleryDbService {
   /**
    * ดึงรายการรุ่นที่ user ตอบคำถามปลดล็อกดูรูปแล้ว
@@ -34,6 +48,16 @@ export class GalleryDbService {
     answer: string
   ): Promise<{ success: boolean; pointsEarned: number; alreadyUnlocked: boolean; error?: string }> {
     try {
+      // ต้องเป็นรุ่นที่มีอยู่จริง — เดิมรับชื่อรุ่นอะไรก็ได้ และรุ่นที่ไม่มีคำถามปลดล็อกได้ทันที
+      // ส่ง "x1", "x2", ... ไปเรื่อยๆ ได้แต้มครั้งละ 10 ไม่จำกัด
+      const { rows: gen } = await pool.query(
+        `SELECT 1 FROM lookup_options WHERE category = 'generation' AND label = $1`,
+        [generation]
+      );
+      if (gen.length === 0) {
+        return { success: false, pointsEarned: 0, alreadyUnlocked: false, error: 'ไม่พบรุ่นนี้ในระบบ' };
+      }
+
       const { rows: existing } = await pool.query(
         `SELECT id FROM point_transactions WHERE user_id = $1 AND reason = 'unlock_generation' AND reference_id = $2`,
         [userId, generation]
@@ -42,18 +66,28 @@ export class GalleryDbService {
         return { success: true, pointsEarned: 0, alreadyUnlocked: true };
       }
 
+      const attemptKey = `${userId}:${generation}`;
+      const recent = recentWrongAnswers(attemptKey);
+      if (recent.length >= WRONG_ANSWER_LIMIT) {
+        const waitMin = Math.ceil((recent[0] + WRONG_ANSWER_WINDOW_MS - Date.now()) / 60000);
+        return { success: false, pointsEarned: 0, alreadyUnlocked: false, error: `ตอบผิดหลายครั้งเกินไป ลองใหม่ในอีก ${waitMin} นาที` };
+      }
       if (!(await leaderService.checkUnlockAnswer(generation, answer))) {
+        wrongAnswers.set(attemptKey, [...recent, Date.now()]);
         return { success: false, pointsEarned: 0, alreadyUnlocked: false, error: 'คำตอบไม่ถูกต้อง ลองใหม่อีกครั้ง' };
       }
 
+      // users.total_points คำนวณใหม่จาก point_transactions อัตโนมัติ (trigger trg_sync_total_points)
+      // ON CONFLICT: กดปลดล็อกซ้อนกัน 2 ครั้งพร้อมกันได้แต้มครั้งเดียว (unique index จาก migration 028)
       const points = 10;
-      await pool.query(`UPDATE users SET total_points = total_points + $1 WHERE id = $2`, [points, userId]);
-
-      await pool.query(
+      const { rows: inserted } = await pool.query(
         `INSERT INTO point_transactions (user_id, points, reason, reference_id)
-         VALUES ($1, $2, 'unlock_generation', $3)`,
+         VALUES ($1, $2, 'unlock_generation', $3)
+         ON CONFLICT (user_id, reason, reference_id) WHERE reason IN ('unlock_generation', 'birthday_wish') DO NOTHING
+         RETURNING id`,
         [userId, points, generation]
       );
+      if (inserted.length === 0) return { success: true, pointsEarned: 0, alreadyUnlocked: true };
 
       return { success: true, pointsEarned: points, alreadyUnlocked: false };
     } catch (err) {

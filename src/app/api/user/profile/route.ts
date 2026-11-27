@@ -1,5 +1,6 @@
 import { getCurrentUser } from '@/lib/auth';
 import { publicErrorMessage } from '@/lib/api-error';
+import { bannedWordsResponse, findBannedWords } from '@/lib/content-filter';
 import { redactPrivateFields, userDbService } from '@/modules/profile/services/user.service';
 import { alumniAggregator } from '@/services/aggregator/alumni.aggregator';
 import { NextResponse } from 'next/server';
@@ -16,9 +17,14 @@ export async function GET(req: Request) {
     }
 
     const profile = await userDbService.getUserProfile(targetUserId);
+    const isOwnerOrAdmin = user ? user.id === targetUserId || user.role === 'admin' : false;
+    // บัญชีที่ยังไม่อนุมัติ/ถูกปฏิเสธ — คนอื่นเปิดดูไม่ได้ (เดิมเห็นชื่อ รุ่น จังหวัด สถานะได้)
+    if (!profile || (profile.status !== 'approved' && !isOwnerOrAdmin)) {
+      return NextResponse.json({ error: 'ไม่พบข้อมูลผู้ใช้' }, { status: 404 });
+    }
     let unified = null;
     try {
-      unified = await alumniAggregator.getUnifiedProfileById(targetUserId);
+      unified = await alumniAggregator.getUnifiedProfileById(targetUserId, user);
     } catch (err) {
       // ข้อมูลจากระบบมหาวิทยาลัยเป็นข้อมูลเสริม ไม่ควรทำให้โปรไฟล์ local ล่มทั้งชุด
       console.error('[API /api/user/profile] Alumni aggregator unavailable:', err);
@@ -62,13 +68,20 @@ export async function PUT(req: Request) {
     const body = await req.json();
     const userId = user.id;
 
+    // ชื่อ/ชื่อเล่น/คำแนะนำตัว แสดงในหนังสือรุ่นและแผนที่ให้ทุกคนเห็น — ตรวจคำต้องห้ามแบบเดียวกับโพสต์
+    const publicTexts = [body?.name, body?.nickname, body?.bio, body?.position, body?.company].filter(
+      (t): t is string => typeof t === 'string' && t.trim().length > 0
+    );
+    const banned = publicTexts.length ? await findBannedWords(publicTexts) : [];
+    if (banned.length > 0) return bannedWordsResponse(banned, 'ข้อมูลโปรไฟล์');
+
     await userDbService.updateProfile(userId, body);
 
     return NextResponse.json({ success: true, userId });
   } catch (err: any) {
     console.error('[API PUT /api/user/profile] Error:', err);
     // ข้อมูลผิดรูปแบบจาก updateProfile (เช่น สถานะ/ปีจบ) = 400 พร้อมข้อความ ที่เหลือซ่อนรายละเอียด
-    const isValidationError = /ไม่ถูกต้อง|ต้องเป็น/.test(err?.message || '');
+    const isValidationError = /ไม่ถูกต้อง|ต้องเป็น|ต้องไม่|กรุณากรอก/.test(err?.message || '');
     return NextResponse.json(
       { error: isValidationError ? err.message : publicErrorMessage(err) },
       { status: isValidationError ? 400 : 500 }

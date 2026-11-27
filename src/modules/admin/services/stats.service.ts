@@ -139,8 +139,10 @@ export class AdminStatsService {
       // สมัครรายเดือน 12 เดือนล่าสุด (รวมเดือนที่ไม่มีคนสมัครเป็น 0)
       countItems(`
         SELECT to_char(m.month, 'YYYY-MM') AS label, COUNT(u.id) AS count
-        FROM generate_series(date_trunc('month', now()) - interval '11 months', date_trunc('month', now()), interval '1 month') AS m(month)
-        LEFT JOIN users u ON u.role <> 'admin' AND date_trunc('month', u.created_at) = m.month
+        -- นับเดือนตามเวลาไทย (DB เป็น UTC — คนสมัครช่วง 00:00–06:59 น. วันที่ 1 จะถูกนับเป็นเดือนก่อน)
+        FROM generate_series(date_trunc('month', now() AT TIME ZONE 'Asia/Bangkok') - interval '11 months',
+                             date_trunc('month', now() AT TIME ZONE 'Asia/Bangkok'), interval '1 month') AS m(month)
+        LEFT JOIN users u ON u.role <> 'admin' AND date_trunc('month', u.created_at AT TIME ZONE 'Asia/Bangkok') = m.month
         GROUP BY m.month ORDER BY m.month
       `),
       // จำนวนสมาชิกต่อรุ่น เรียงตามเลขรุ่น (ข้อมูลเชิงลำดับ ไม่ใช่จัดอันดับ)

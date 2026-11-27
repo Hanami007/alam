@@ -155,7 +155,7 @@ export function YearbookGrid() {
               id: item.id || `mju-${idx}`,
               studentId: item.studentId || '',
               name: item.name,
-              nickname: item.nickname || item.name.split(' ')[0] || 'เพื่อน',
+              nickname: item.nickname || '',
               generation: generationLabel,
               generationNumber: item.generationNumber || (isNaN(parsedGenNumber) ? 0 : parsedGenNumber),
               // expected_graduation_year เก็บเป็น พ.ศ. (ดู /api/auth/register)
@@ -169,7 +169,7 @@ export function YearbookGrid() {
               avatarUrl: item.avatarUrl || DEFAULT_AVATAR,
               quote: item.quote || '',
               bio: item.quote || '',
-              skills: ['CS MJU'],
+              skills: [],
               likesCount: item.likeCount ?? 0,
               isAvailableForMentorship: Boolean(item.isAvailableForMentorship),
             };
@@ -269,7 +269,7 @@ export function YearbookGrid() {
     } else {
       setMyEntryForm({
         name: currentUser?.name || '',
-        nickname: currentUser?.name ? currentUser.name.split(' ')[0] : '',
+        nickname: currentUser?.nickname || '',
         avatarUrl: currentUser?.avatar_url || '',
         generation: currentUser?.generation || '',
         quote: currentUser?.bio || '',
@@ -332,7 +332,7 @@ export function YearbookGrid() {
           updated[existingIdx] = {
             ...updated[existingIdx],
             name: myEntryForm.name.trim(),
-            nickname: myEntryForm.nickname.trim() || myEntryForm.name.trim().split(' ')[0],
+            nickname: myEntryForm.nickname.trim(),
             avatarUrl: myEntryForm.avatarUrl.trim(),
             generation: myEntryForm.generation,
             generationNumber: genNum,
@@ -346,7 +346,7 @@ export function YearbookGrid() {
             id: currentUser.id || `user-${Date.now()}`,
             studentId: currentUser.student_id || '',
             name: myEntryForm.name.trim(),
-            nickname: myEntryForm.nickname.trim() || myEntryForm.name.trim().split(' ')[0],
+            nickname: myEntryForm.nickname.trim(),
             generation: myEntryForm.generation,
             generationNumber: genNum,
             gradYear: currentUser.expected_graduation_year ? String(currentUser.expected_graduation_year) : '',
@@ -358,7 +358,7 @@ export function YearbookGrid() {
             avatarUrl: myEntryForm.avatarUrl.trim() || DEFAULT_AVATAR,
             quote: myEntryForm.quote.trim(),
             bio: myEntryForm.quote.trim(),
-            skills: ['CS MJU'],
+            skills: [],
             likesCount: 0,
             isAvailableForMentorship: myEntryForm.isAvailableForMentorship,
           };
@@ -812,7 +812,7 @@ export function YearbookGrid() {
               onClick={(e) => e.stopPropagation()}
               className="relative w-full max-w-lg bg-white p-6 shadow-2xl rounded-[32px] border border-slate-100 space-y-4 animate-scale-up"
             >
-              <button
+              <button aria-label="ปิด"
                 onClick={() => setIsEditModalOpen(false)}
                 className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 transition-colors cursor-pointer"
               >
@@ -1049,7 +1049,7 @@ export function YearbookGrid() {
               onClick={(e) => e.stopPropagation()}
               className="relative w-full max-w-md bg-white p-6 sm:p-7 shadow-2xl rounded-[36px] border border-slate-100 space-y-4 animate-scale-up max-h-[90vh] overflow-y-auto"
             >
-              <button
+              <button aria-label="ปิด"
                 onClick={() => setSelectedAlumnus(null)}
                 className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 transition-colors cursor-pointer z-10"
               >

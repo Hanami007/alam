@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
 import { checkLength } from '@/lib/field-limits';
 import { DEFAULT_COMMENT_EMOJI } from '@/lib/reactions';
@@ -209,9 +210,10 @@ export class FeedDbService {
 
         if (poll) {
           const pollVotes = allPollVotes.filter((pv) => pv.poll_id === poll.id);
-          const votedUserIds = pollVotes.map((pv) => pv.user_id);
-          const userVotes = pollVotes.map((pv) => ({ user_id: pv.user_id, option_id: pv.option_id }));
           const myVote = currentUserId ? pollVotes.find((pv) => pv.user_id === currentUserId) : undefined;
+          // ส่งเฉพาะโหวตของผู้ดูเอง — เดิมส่งว่าใครเลือกตัวเลือกไหนของทุกคนไปให้ทุกคน (ยอดรวมอยู่ใน options แล้ว)
+          const votedUserIds = myVote ? [myVote.user_id] : [];
+          const userVotes = myVote ? [{ user_id: myVote.user_id, option_id: myVote.option_id }] : [];
 
           const options = pollOptions
             .filter((opt) => opt.poll_id === poll.id)
@@ -284,23 +286,47 @@ export class FeedDbService {
   /**
    * เพิ่มคอมเมนต์ในโพสต์ (+1 แต้มกิจกรรม)
    */
+  /**
+   * แสดงความคิดเห็น — ได้แต้ม +1 เฉพาะความคิดเห็นแรกของแต่ละโพสต์
+   * (เดิมได้ +1 ทุกความคิดเห็น พิมพ์ "ok" วนไปเรื่อยๆ ปั๊มแต้มได้ไม่จำกัด และคอมเมนต์ในโพสต์ที่ถูกซ่อนได้)
+   * users.total_points คำนวณจาก point_transactions อัตโนมัติ (trigger trg_sync_total_points)
+   */
   async addComment(postId: number, userId: number, content: string) {
-    const { rows } = await pool.query(
-      `INSERT INTO post_interactions (post_id, user_id, type, content, points_earned)
-       VALUES ($1, $2, 'comment', $3, 1)
-       RETURNING id, content, created_at`,
-      [postId, userId, content]
+    const { rows: post } = await pool.query(
+      `SELECT 1 FROM posts WHERE id = $1 AND status IN ('published', 'approved') AND NOT is_hidden`,
+      [postId]
     );
+    if (post.length === 0) throw new Error('ไม่พบโพสต์นี้ หรือโพสต์ถูกซ่อนไปแล้ว');
 
-    await pool.query(`UPDATE users SET total_points = total_points + 1 WHERE id = $1`, [userId]);
-
+    const client = await pool.connect();
+    let rows: { id: number; content: string; created_at: string }[];
+    let pointsAwarded = 0;
     try {
-      await pool.query(
-        `INSERT INTO point_transactions (user_id, points, reason, reference_id)
-         VALUES ($1, 1, 'comment_post', $2)`,
+      await client.query('BEGIN');
+      const { rows: firstComment } = await client.query(
+        `SELECT 1 FROM point_transactions WHERE user_id = $1 AND reason = 'comment_post' AND reference_id = $2 LIMIT 1`,
         [userId, String(postId)]
       );
-    } catch {}
+      pointsAwarded = firstComment.length === 0 ? 1 : 0;
+      ({ rows } = await client.query(
+        `INSERT INTO post_interactions (post_id, user_id, type, content, points_earned)
+         VALUES ($1, $2, 'comment', $3, $4)
+         RETURNING id, content, created_at`,
+        [postId, userId, content, pointsAwarded]
+      ));
+      if (pointsAwarded > 0) {
+        await client.query(
+          `INSERT INTO point_transactions (user_id, points, reason, reference_id) VALUES ($1, 1, 'comment_post', $2)`,
+          [userId, String(postId)]
+        );
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
 
     const user = await pool.query(`select name, avatar_url from users where id = $1`, [userId]);
     return {
@@ -309,6 +335,7 @@ export class FeedDbService {
       created_at: rows[0].created_at,
       author: user.rows[0]?.name || 'ศิษย์เก่า',
       avatar_url: user.rows[0]?.avatar_url || null,
+      pointsAwarded,
     };
   }
 
@@ -372,101 +399,105 @@ export class FeedDbService {
   }
 
   /**
-   * Toggle Like โพสต์
+   * Toggle Like โพสต์ — กด = +1, ยกเลิก = −1 (ไลก์/เลิกไลก์วนไปมาได้แต้มสุทธิ 0)
+   * ทุกขั้นอยู่ใน transaction เดียว และมี unique index (post_id, user_id) กันกดเบิ้ลได้ 2 แถว (migration 028)
    */
   async toggleLike(postId: number, userId: number) {
-    const { rows: existing } = await pool.query(
-      `select id from post_interactions where post_id = $1 and user_id = $2 and type in ('reaction', 'like')`,
-      [postId, userId]
+    const { rows: post } = await pool.query(
+      `SELECT 1 FROM posts WHERE id = $1 AND status IN ('published', 'approved') AND NOT is_hidden`,
+      [postId]
     );
+    if (post.length === 0) throw new Error('ไม่พบโพสต์นี้ หรือโพสต์ถูกซ่อนไปแล้ว');
 
-    if (existing.length > 0) {
-      // เดิมตอนยกเลิกไลก์ ลบแค่แถว post_interactions แต่ไม่หักแต้มที่เคยให้ไปตอนกดไลก์คืนเลย —
-      // แปลว่ากดไลก์/เลิกไลก์โพสต์เดิมซ้ำไปเรื่อยๆ จะได้ +1 แต้มสะสมทุกรอบแบบไม่มีที่สิ้นสุด (ยืนยัน
-      // แล้วด้วยการทดสอบจริง) ต้องหักแต้มคืนให้เท่ากับตอนให้ไปเป๊ะ ป้องกันการฟาร์มแต้ม
-      await pool.query(`delete from post_interactions where id = $1`, [existing[0].id]);
-      await pool.query(`update users set total_points = greatest(total_points - 1, 0) where id = $1`, [userId]);
-      try {
-        await pool.query(
-          `insert into point_transactions (user_id, points, reason, reference_id)
-           values ($1, -1, 'unlike_post', $2)`,
-          [userId, String(postId)]
-        );
-      } catch {}
-      return { liked: false };
-    }
-
-    await pool.query(
-      `insert into post_interactions (post_id, user_id, type, points_earned) values ($1, $2, 'reaction', 1)`,
-      [postId, userId]
-    );
-    await pool.query(`update users set total_points = total_points + 1 where id = $1`, [userId]);
-
+    const client = await pool.connect();
     try {
-      await pool.query(
-        `insert into point_transactions (user_id, points, reason, reference_id)
-         values ($1, 1, 'like_post', $2)`,
-        [userId, String(postId)]
+      await client.query('BEGIN');
+      const { rows: removed } = await client.query(
+        `DELETE FROM post_interactions WHERE post_id = $1 AND user_id = $2 AND type IN ('reaction', 'like') RETURNING id`,
+        [postId, userId]
       );
-    } catch {}
-
-    return { liked: true, pointsAwarded: 1 };
+      let result: { liked: boolean; pointsAwarded?: number };
+      if (removed.length > 0) {
+        await client.query(
+          `INSERT INTO point_transactions (user_id, points, reason, reference_id) VALUES ($1, $2, 'unlike_post', $3)`,
+          [userId, -removed.length, String(postId)]
+        );
+        result = { liked: false };
+      } else {
+        const { rows: added } = await client.query(
+          `INSERT INTO post_interactions (post_id, user_id, type, points_earned) VALUES ($1, $2, 'reaction', 1)
+           ON CONFLICT (post_id, user_id) WHERE type = 'reaction' DO NOTHING
+           RETURNING id`,
+          [postId, userId]
+        );
+        if (added.length > 0) {
+          await client.query(
+            `INSERT INTO point_transactions (user_id, points, reason, reference_id) VALUES ($1, 1, 'like_post', $2)`,
+            [userId, String(postId)]
+          );
+        }
+        result = { liked: true, pointsAwarded: added.length > 0 ? 1 : 0 };
+      }
+      await client.query('COMMIT');
+      return result;
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   /**
-   * โหวต Poll — คืน error string ถ้าโหวตแล้ว หรือโพลปิด
+   * โหวต Poll — คืน error string ถ้าโหวตแล้ว, โพลปิด หรือตัวเลือกไม่ใช่ของโพลนี้
+   * เจ้าของโพลโหวตโพลตัวเองได้ แต่ไม่ได้แต้ม (กันสร้างโพลแล้วโหวตเองเพื่อปั๊มแต้ม)
    */
   async votePoll(
     pollId: number,
     optionId: number,
     userId: number
   ): Promise<{ success: boolean; error?: string; pointsAwarded?: number }> {
-    const { rows: existing } = await pool.query(
-      `SELECT id FROM poll_votes WHERE poll_id = $1 AND user_id = $2`,
-      [pollId, userId]
-    );
-    if (existing.length > 0) return { success: false, error: 'คุณได้ร่วมลงคะแนนโหวตในโพลนี้ไปแล้ว' };
-
     const { rows: pollRows } = await pool.query(
-      `SELECT points_per_vote FROM polls WHERE id = $1 AND (status = 'active' OR status IS NULL)`,
+      `SELECT pl.points_per_vote, p.requested_by
+       FROM polls pl JOIN posts p ON p.id = pl.post_id
+       WHERE pl.id = $1 AND (pl.status = 'active' OR pl.status IS NULL)
+         AND p.status IN ('published', 'approved') AND NOT p.is_hidden`,
       [pollId]
     );
     if (pollRows.length === 0) return { success: false, error: 'ไม่พบโพลหรือโพลปิดแล้ว' };
 
-    const points = (pollRows[0].points_per_vote ?? 5) as number;
+    const isOwnPoll = pollRows[0].requested_by === userId;
+    const points = isOwnPoll ? 0 : ((pollRows[0].points_per_vote ?? 5) as number);
 
-    // บันทึกโหวต + ให้แต้มอยู่ใน transaction เดียวกัน — เดิมเป็น pool.query แยก 2 คำสั่ง
-    // ไม่มี BEGIN/COMMIT ครอบ ถ้า UPDATE total_points พังกลางทาง (เช่น connection หลุด)
-    // จะเหลือแค่แถวโหวตถูกบันทึกแต่แต้มไม่เข้า ข้อมูลไม่ตรงกันถาวร
+    // โหวต + แต้ม อยู่ใน transaction เดียว — เดิมบันทึกแต้มแยกนอก transaction ถ้าพัง โหวตติดแต่แต้มไม่เข้า
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query(
+      // ตัวเลือกต้องเป็นของโพลนี้ — เดิมส่ง optionId ของโพลอื่นมาได้ คะแนนไปเพิ่มให้อีกโพล
+      const { rows: inserted } = await client.query(
         `INSERT INTO poll_votes (poll_id, option_id, user_id, points_awarded)
-         VALUES ($1, $2, $3, $4)`,
+         SELECT $1, po.id, $3, $4 FROM poll_options po WHERE po.id = $2 AND po.poll_id = $1
+         RETURNING id`,
         [pollId, optionId, userId, points]
       );
-      if (points > 0) {
-        await client.query(`UPDATE users SET total_points = total_points + $1 WHERE id = $2`, [points, userId]);
+      if (inserted.length === 0) {
+        await client.query('ROLLBACK');
+        return { success: false, error: 'ตัวเลือกนี้ไม่ใช่ของโพลนี้' };
       }
-      await client.query('COMMIT');
-    } catch (txErr) {
-      await client.query('ROLLBACK');
-      throw txErr;
-    } finally {
-      client.release();
-    }
-
-    if (points > 0) {
-      try {
-        await pool.query(
-          `INSERT INTO point_transactions (user_id, points, reason, reference_id)
-           VALUES ($1, $2, 'poll_vote', $3)`,
+      if (points > 0) {
+        await client.query(
+          `INSERT INTO point_transactions (user_id, points, reason, reference_id) VALUES ($1, $2, 'poll_vote', $3)`,
           [userId, points, String(pollId)]
         );
-      } catch (logErr) {
-        console.error('[votePoll] point_transactions insert failed:', logErr);
       }
+      await client.query('COMMIT');
+    } catch (err: any) {
+      await client.query('ROLLBACK');
+      // UNIQUE (poll_id, user_id) — โหวตซ้ำ (รวมกดซ้อนกัน 2 ครั้ง)
+      if (err?.code === '23505') return { success: false, error: 'คุณได้ร่วมลงคะแนนโหวตในโพลนี้ไปแล้ว' };
+      throw err;
+    } finally {
+      client.release();
     }
     return { success: true, pointsAwarded: points };
   }
@@ -662,28 +693,35 @@ export class FeedDbService {
       throw new Error('เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่สามารถลบโพสต์ได้');
     }
 
-    await pool.query(`delete from post_interactions where post_id = $1`, [postId]);
-    await pool.query(`delete from poll_votes where poll_id in (select id from polls where post_id = $1)`, [postId]);
-    await pool.query(`delete from poll_options where poll_id in (select id from polls where post_id = $1)`, [postId]);
-    await pool.query(`delete from polls where post_id = $1`, [postId]);
-    // แถว post_images ลบตาม cascade — เก็บ path ไว้ลบไฟล์บนดิสก์หลังลบโพสต์สำเร็จ
-    const { rows: imageRows } = await pool.query(`select image_url from post_images where post_id = $1`, [postId]);
-
-    const { rows } = await pool.query(`delete from posts where id = $1 returning id, title`, [postId]);
-    if (rows.length > 0) await Promise.all(imageRows.map((r) => deletePostImageFile(r.image_url)));
-
-    if (rows.length > 0) {
-      try {
-        await pool.query(
+    // ทุกขั้นอยู่ใน transaction เดียว + ปิดรายงานที่ค้างของโพสต์นี้ (เดิมรายงานค้าง pending ทั้งที่โพสต์หายไปแล้ว)
+    const client = await pool.connect();
+    let deleted: { id: number; title: string } | null = null;
+    let imageUrls: string[] = [];
+    try {
+      await client.query('BEGIN');
+      const result = await deletePostCascade(client, postId);
+      imageUrls = result.imageUrls;
+      deleted = result.post;
+      if (deleted) {
+        await client.query(
+          `UPDATE content_reports SET status = 'deleted', resolved_by = $2, resolved_at = now()
+           WHERE target_type = 'post' AND target_id = $1 AND status = 'pending'`,
+          [postId, adminId]
+        );
+        await client.query(
           `insert into audit_logs (actor_id, action, target_type, target_id) values ($1, 'delete_post', 'post', $2)`,
           [adminId, postId]
         );
-      } catch {
-        // audit_logs table optional
       }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
     }
-
-    return rows[0] ?? null;
+    await Promise.all(imageUrls.map((url) => deletePostImageFile(url)));
+    return deleted;
   }
 
   /**
@@ -790,23 +828,26 @@ export class FeedDbService {
     if (senderId === recipientId) {
       throw new Error('ไม่สามารถอวยพรวันเกิดให้ตัวเองได้');
     }
-    const today = new Date().toISOString().slice(0, 10);
-    const referenceId = `${recipientId}:${today}`;
+    // ผู้รับต้องเป็นสมาชิกจริงที่วันเกิดตรงกับ "วันนี้" ตามเวลาไทย — เดิมไม่ตรวจเลย ส่งให้ id 1, 2, 3, ...
+    // ไปเรื่อยๆ ได้แต้มคนละ +1 ทุกวัน และวันที่ใช้ UTC (หลัง 07:00 น. ถึงจะขึ้นวันใหม่)
+    const { rows: recipient } = await pool.query(
+      `SELECT to_char((now() AT TIME ZONE 'Asia/Bangkok')::date, 'YYYY-MM-DD') AS today
+       FROM users
+       WHERE id = $1 AND status = 'approved' AND birth_date IS NOT NULL
+         AND to_char(birth_date, 'MM-DD') = to_char(now() AT TIME ZONE 'Asia/Bangkok', 'MM-DD')`,
+      [recipientId]
+    );
+    if (recipient.length === 0) throw new Error('วันนี้ไม่ใช่วันเกิดของสมาชิกคนนี้');
+    const referenceId = `${recipientId}:${recipient[0].today}`;
 
-    const { rows: existing } = await pool.query(
-      `SELECT id FROM point_transactions WHERE user_id = $1 AND reason = 'birthday_wish' AND reference_id = $2`,
+    // unique index (migration 028) — ส่งซ้ำ/กดซ้อนกันได้แต้มครั้งเดียว
+    const { rows: inserted } = await pool.query(
+      `INSERT INTO point_transactions (user_id, points, reason, reference_id) VALUES ($1, 1, 'birthday_wish', $2)
+       ON CONFLICT (user_id, reason, reference_id) WHERE reason IN ('unlock_generation', 'birthday_wish') DO NOTHING
+       RETURNING id`,
       [senderId, referenceId]
     );
-    if (existing.length > 0) {
-      return { alreadySent: true };
-    }
-
-    await pool.query(`UPDATE users SET total_points = total_points + 1 WHERE id = $1`, [senderId]);
-    await pool.query(
-      `INSERT INTO point_transactions (user_id, points, reason, reference_id) VALUES ($1, 1, 'birthday_wish', $2)`,
-      [senderId, referenceId]
-    );
-    return { alreadySent: false };
+    return { alreadySent: inserted.length === 0 };
   }
 
   /** ศิษย์เก่าแบบสุ่ม — สำหรับวิดเจ็ต icebreaker บน sidebar */
@@ -827,3 +868,20 @@ export class FeedDbService {
 }
 
 export const feedDbService = new FeedDbService();
+
+/**
+ * ลบโพสต์และข้อมูลที่ผูกอยู่ (คอมเมนต์/ไลก์, โพล, แถวรูป) — เรียกภายใน transaction ของผู้เรียก
+ * คืน path รูปไว้ลบไฟล์บนดิสก์หลัง COMMIT (ใช้ทั้งปุ่มลบในฟีด และคิวรายงานเนื้อหา)
+ */
+export async function deletePostCascade(
+  client: PoolClient,
+  postId: number
+): Promise<{ post: { id: number; title: string } | null; imageUrls: string[] }> {
+  const { rows: images } = await client.query(`SELECT image_url FROM post_images WHERE post_id = $1`, [postId]);
+  await client.query(`DELETE FROM post_interactions WHERE post_id = $1`, [postId]);
+  await client.query(`DELETE FROM poll_votes WHERE poll_id IN (SELECT id FROM polls WHERE post_id = $1)`, [postId]);
+  await client.query(`DELETE FROM poll_options WHERE poll_id IN (SELECT id FROM polls WHERE post_id = $1)`, [postId]);
+  await client.query(`DELETE FROM polls WHERE post_id = $1`, [postId]);
+  const { rows } = await client.query(`DELETE FROM posts WHERE id = $1 RETURNING id, title`, [postId]);
+  return { post: rows[0] ?? null, imageUrls: rows.length > 0 ? images.map((r) => r.image_url) : [] };
+}

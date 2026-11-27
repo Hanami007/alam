@@ -1,4 +1,6 @@
 import { pool } from '@/lib/db';
+import { deletePostImageFile } from '@/lib/upload-storage';
+import { deletePostCascade } from '@/modules/feed/services/feed.service';
 import { FIELD_LIMITS } from '@/lib/field-limits';
 
 /**
@@ -129,6 +131,7 @@ export class ReportDbService {
   /** แอดมินตัดสินใจกับเนื้อหาที่ถูกรายงาน */
   async resolve(targetType: ReportTargetType, targetId: number, action: ReportAction, adminId: number) {
     const client = await pool.connect();
+    let imageUrls: string[] = [];
     try {
       await client.query('BEGIN');
 
@@ -143,18 +146,8 @@ export class ReportDbService {
         reportStatus = action === 'hide' ? 'hidden' : null;
       } else if (action === 'delete') {
         if (targetType === 'post') {
-          await client.query(`DELETE FROM post_interactions WHERE post_id = $1`, [targetId]);
-          await client.query(
-            `DELETE FROM poll_votes WHERE poll_id IN (SELECT id FROM polls WHERE post_id = $1)`,
-            [targetId]
-          );
-          await client.query(
-            `DELETE FROM poll_options WHERE poll_id IN (SELECT id FROM polls WHERE post_id = $1)`,
-            [targetId]
-          );
-          await client.query(`DELETE FROM polls WHERE post_id = $1`, [targetId]);
-          await client.query(`DELETE FROM media_assets WHERE owner_type = 'post' AND owner_id = $1`, [targetId]);
-          await client.query(`DELETE FROM posts WHERE id = $1`, [targetId]);
+          // ใช้ขั้นตอนลบเดียวกับปุ่มลบในฟีด — ไฟล์รูปลบหลัง COMMIT (เดิมแถว post_images หายตาม cascade แต่ไฟล์ค้างบนดิสก์)
+          imageUrls = (await deletePostCascade(client, targetId)).imageUrls;
         } else {
           await client.query(`DELETE FROM post_interactions WHERE id = $1 AND type = 'comment'`, [targetId]);
         }
@@ -181,6 +174,7 @@ export class ReportDbService {
       );
 
       await client.query('COMMIT');
+      await Promise.all(imageUrls.map((url) => deletePostImageFile(url)));
       return { success: true, status: reportStatus };
     } catch (err) {
       await client.query('ROLLBACK');

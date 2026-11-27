@@ -237,7 +237,7 @@ export function GalleryGrid({
             onClick={() => setLightbox(null)}
           >
             <div className="relative max-w-4xl w-full bg-slate-900 rounded-[32px] p-5 border border-white/10 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-              <button
+              <button aria-label="ปิดรูป"
                 onClick={() => setLightbox(null)}
                 className="absolute top-4 right-4 z-10 rounded-full bg-black/50 p-2.5 text-white/80 hover:text-white hover:bg-black/80 transition-colors cursor-pointer"
               >

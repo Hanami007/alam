@@ -70,7 +70,8 @@ export class AdminDbService {
   async getOverviewStats(): Promise<AdminOverviewStats> {
     try {
       const { rows: alumniCount } = await pool.query(
-        `SELECT COUNT(*)::int as count FROM users WHERE role = 'alumni' AND status = 'approved'`
+        // ศิษย์เก่าจริง = จบแล้ว (role 'alumni' รวมนักศึกษาปัจจุบันด้วย)
+        `SELECT COUNT(*)::int as count FROM users WHERE role <> 'admin' AND status = 'approved' AND student_status = 'alumni'`
       );
       // เดิมนับ COUNT(*) ของ "ตัวเลือกรุ่น" ทั้งหมดใน dropdown สมัครสมาชิก (ปัจจุบัน 44 ตัวเลือก)
       // ซึ่งเป็นค่าคงที่ของ dropdown ไม่ใช่จำนวนรุ่นที่มีศิษย์เก่าจริงอยู่เลย — เปลี่ยนมานับจำนวน
@@ -278,14 +279,19 @@ export class AdminDbService {
       }
 
       if (actorId) {
+        // SAVEPOINT: ถ้าบันทึกประวัติพัง ย้อนเฉพาะคำสั่งนี้ — เดิม catch เงียบๆ แต่ Postgres ยกเลิก
+        // transaction ทั้งก้อนไปแล้ว COMMIT จึงกลายเป็น rollback แต่ยังตอบ success (สมาชิกไม่ถูกลบจริง)
+        await client.query('SAVEPOINT audit_log');
         try {
           await client.query(
             `INSERT INTO audit_logs (actor_id, action, target_type, target_id, metadata)
              VALUES ($1, 'delete_user', 'user', $2, $3)`,
             [actorId, userId, JSON.stringify({ name: targetName, studentId: targetRows[0]?.student_id || null })]
           );
-        } catch {
-          // บันทึกประวัติไม่สำเร็จ ไม่ใช่เหตุผลให้ยกเลิกการลบที่ทำสำเร็จแล้ว
+          await client.query('RELEASE SAVEPOINT audit_log');
+        } catch (auditErr) {
+          await client.query('ROLLBACK TO SAVEPOINT audit_log');
+          console.error('[AdminDbService] deleteUser audit log error:', auditErr);
         }
       }
 
@@ -535,8 +541,8 @@ export class AdminDbService {
       WHERE u.status = 'approved'
         AND u.birth_date IS NOT NULL
         AND u.show_birth_date
-        AND EXTRACT(MONTH FROM u.birth_date) = EXTRACT(MONTH FROM CURRENT_DATE)
-        AND EXTRACT(DAY FROM u.birth_date) = EXTRACT(DAY FROM CURRENT_DATE)
+        -- "วันนี้" ตามเวลาไทย — DB ใช้ UTC ถ้าใช้ CURRENT_DATE ช่วง 00:00–06:59 น. จะได้วันเกิดของเมื่อวาน
+        AND to_char(u.birth_date, 'MM-DD') = to_char(now() AT TIME ZONE 'Asia/Bangkok', 'MM-DD')
       ORDER BY u.name
     `);
 

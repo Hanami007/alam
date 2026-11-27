@@ -1,18 +1,18 @@
 import { apimju } from '../apimju/client';
-import { MjuStudent } from '../apimju/types';
 import { pool } from '@/lib/db';
 
 export interface UnifiedAlumniProfile {
   id: number | string;
+  /** ว่างถ้าเจ้าของไม่ได้เปิด "แสดงรหัสนักศึกษา" (ยกเว้นเจ้าของ/แอดมินดู) */
   studentId: string;
   name: string;
   prefix?: string;
   faculty: string;
   department: string;
-  generation: string;
-  generationNumber: number;
-  admissionYear: number;
-  graduationYear?: number;
+  generation: string | null;
+  generationNumber: number | null;
+  admissionYear: number | null;
+  graduationYear?: number | null;
   status: string;
   studentStatus: string;
   position?: string;
@@ -26,168 +26,159 @@ export interface UnifiedAlumniProfile {
   isAvailableForMentorship?: boolean;
 }
 
+/** ผู้ที่กำลังดูข้อมูล — ใช้ตัดสินว่าเห็นรหัสนักศึกษา / โปรไฟล์ที่ยังไม่อนุมัติได้หรือไม่ */
+export interface AlumniViewer {
+  id: number;
+  role: string;
+}
+
+const FACULTY = 'คณะวิทยาศาสตร์';
+const DEPARTMENT = 'สาขาวิชาวิทยาการคอมพิวเตอร์';
+
+const USER_COLUMNS = `
+  u.id, u.student_id, u.show_student_id, u.name, u.role, u.status, u.student_status,
+  u.total_points, u.avatar_url, u.company, u.position, u.bio, u.is_available_for_mentorship,
+  u.admission_year, u.expected_graduation_year,
+  gen.label as generation,
+  prov.label as province,
+  ct.label as career_type`;
+
+const USER_JOINS = `
+  LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
+  LEFT JOIN lookup_options prov ON prov.id = u.hometown_province_id
+  LEFT JOIN lookup_options ct ON ct.id = u.career_option_id`;
+
+function generationNumberOf(label: string | null | undefined): number | null {
+  const n = parseInt(String(label ?? '').replace(/[^0-9]/g, ''), 10);
+  return Number.isNaN(n) ? null : n;
+}
+
+/**
+ * แปลงแถว users เป็นโปรไฟล์ที่ส่งออก — ใช้ค่าจริงเท่านั้น ไม่มีค่ามีให้เป็น null/ว่าง
+ * (เดิมเติม "รุ่น 43", ปี 2560/2564, จังหวัดเชียงใหม่, ตำแหน่ง "ศิษย์เก่า", รูปสต็อกของคนแปลกหน้า
+ * ให้คนที่ไม่ได้กรอก ทำให้ข้อมูลคนเดียวกันไม่ตรงกันระหว่างหน้าโปรไฟล์/หนังสือรุ่น/HOF)
+ */
+function fromDbUser(u: any, canSeeStudentId: boolean): UnifiedAlumniProfile {
+  return {
+    id: u.id,
+    studentId: canSeeStudentId || u.show_student_id ? u.student_id || '' : '',
+    name: u.name,
+    faculty: FACULTY,
+    department: DEPARTMENT,
+    generation: u.generation ?? null,
+    generationNumber: generationNumberOf(u.generation),
+    admissionYear: u.admission_year ?? null,
+    graduationYear: u.expected_graduation_year ?? null,
+    status: u.status,
+    studentStatus: u.student_status || 'alumni',
+    position: u.position || '',
+    company: u.company || '',
+    careerType: u.career_type || '',
+    province: u.province || '',
+    bio: u.bio || '',
+    avatarUrl: u.avatar_url || '',
+    totalPoints: u.total_points || 0,
+    isRegisteredUser: true,
+    isAvailableForMentorship: Boolean(u.is_available_for_mentorship),
+  };
+}
+
 export class AlumniAggregatorService {
   /**
-   * รวมข้อมูลนักศึกษา/ศิษย์เก่าระหว่าง apimju (Master Academic DB) และ Local Core DB (Community/Karma DB)
+   * รายชื่อนักศึกษา/ศิษย์เก่า: สมาชิกในระบบ (อนุมัติแล้ว) + ข้อมูลจาก apimju ถ้าตั้งค่าไว้
+   * รหัสนักศึกษาแสดงเฉพาะคนที่เปิดให้เห็น (แอดมินเห็นทั้งหมด)
    */
-  async getUnifiedAlumniList(params: {
-    query?: string;
-    generation?: string;
-    province?: string;
-    careerType?: string;
-  } = {}): Promise<UnifiedAlumniProfile[]> {
-    // 1. ดึงข้อมูลนักศึกษาจาก apimju
-    const mjuStudents = await apimju.searchStudents({
-      query: params.query,
-      generation: params.generation,
-    });
+  async getUnifiedAlumniList(
+    params: { query?: string; generation?: string; province?: string; careerType?: string } = {},
+    viewer?: AlumniViewer | null
+  ): Promise<UnifiedAlumniProfile[]> {
+    const isAdmin = viewer?.role === 'admin';
+    const mjuStudents = await apimju.searchStudents({ query: params.query, generation: params.generation });
 
-    // 2. ดึงข้อมูลผู้ใช้ในระบบท้องถิ่น (Local DB) ที่ลงทะเบียนแล้ว
-    const { rows: dbUsers } = await pool.query(`
-      SELECT 
-        u.id, u.student_id, u.name, u.role, u.status, u.student_status,
-        u.total_points, u.avatar_url, u.company, u.position, u.bio, u.is_available_for_mentorship,
-        gen.label as generation,
-        prov.label as province,
-        ct.label as career_type
-      FROM users u
-      LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
-      LEFT JOIN lookup_options prov ON prov.id = u.province_option_id
-      LEFT JOIN lookup_options ct ON ct.id = u.career_option_id
-      WHERE u.status = 'approved'
-    `);
+    const { rows: dbUsers } = await pool.query(`SELECT ${USER_COLUMNS} FROM users u ${USER_JOINS} WHERE u.status = 'approved'`);
+    const dbUserByStudentId = new Map<string, any>();
+    for (const u of dbUsers) if (u.student_id) dbUserByStudentId.set(u.student_id, u);
 
-    const dbUserMap = new Map<string, any>();
-    for (const u of dbUsers) {
-      if (u.student_id) {
-        dbUserMap.set(u.student_id, u);
-      }
-    }
+    const keep = (p: UnifiedAlumniProfile) =>
+      (!params.province || p.province === params.province) && (!params.careerType || p.careerType === params.careerType);
 
-    // 3. ผสาน (Merge) ข้อมูลทั้งสองส่วน
-    const unifiedList: UnifiedAlumniProfile[] = [];
+    const list: UnifiedAlumniProfile[] = [];
+    const added = new Set<string>();
 
-    // เพิ่มนักศึกษาจาก apimju พร้อมข้อมูลเสริมจาก Local DB
+    // นักศึกษาจาก apimju — ถ้าลงทะเบียนในระบบแล้วใช้ข้อมูลในระบบ (ข้อมูลที่เจ้าตัวกรองเอง)
     for (const student of mjuStudents) {
-      const dbUser = dbUserMap.get(student.studentId);
-
-      const unified: UnifiedAlumniProfile = {
-        id: dbUser?.id || `mju-${student.studentId}`,
-        studentId: student.studentId,
-        name: dbUser?.name || student.fullNameTh,
-        prefix: student.prefixTh,
-        faculty: student.faculty,
-        department: student.department,
-        generation: student.generation,
-        generationNumber: student.generationNumber,
-        admissionYear: student.admissionYear,
-        graduationYear: student.graduationYear,
-        status: student.status,
-        studentStatus: dbUser?.student_status || (student.status === 'studying' ? 'studying' : 'alumni'),
-        position: dbUser?.position || 'ศิษย์เก่า / บุคลากร',
-        company: dbUser?.company || 'มหาวิทยาลัยแม่โจ้',
-        careerType: dbUser?.career_type || 'ทั่วไป',
-        province: dbUser?.province || 'เชียงใหม่',
-        bio: dbUser?.bio || `นักศึกษา/ศิษย์เก่าหลักสูตร ${student.program}`,
-        avatarUrl: dbUser?.avatar_url || student.avatarUrl || 'https://images.unsplash.com/photo-1633332755192-727a05c4013d?auto=format&fit=crop&w=600&q=80',
-        totalPoints: dbUser?.total_points || 0,
-        isRegisteredUser: !!dbUser,
-        isAvailableForMentorship: Boolean(dbUser?.is_available_for_mentorship),
-      };
-
-      // ฟิลเตอร์เสริม province / careerType
-      if (params.province && unified.province !== params.province) continue;
-      if (params.careerType && unified.careerType !== params.careerType) continue;
-
-      unifiedList.push(unified);
+      const dbUser = dbUserByStudentId.get(student.studentId);
+      const profile: UnifiedAlumniProfile = dbUser
+        ? fromDbUser(dbUser, isAdmin || dbUser.id === viewer?.id)
+        : {
+            id: `mju-${student.studentId}`,
+            studentId: isAdmin ? student.studentId : '',
+            name: student.fullNameTh,
+            prefix: student.prefixTh,
+            faculty: student.faculty,
+            department: student.department,
+            generation: student.generation,
+            generationNumber: student.generationNumber,
+            admissionYear: student.admissionYear,
+            graduationYear: student.graduationYear,
+            status: student.status,
+            studentStatus: student.status === 'studying' ? 'studying' : 'alumni',
+            avatarUrl: student.avatarUrl || '',
+            totalPoints: 0,
+            isRegisteredUser: false,
+          };
+      if (dbUser) added.add(String(dbUser.id));
+      if (keep(profile)) list.push(profile);
     }
 
-    // เพิ่มผู้ใช้จาก Local DB ทั้งหมดที่ลงทะเบียนแล้ว
     for (const u of dbUsers) {
-      if (!unifiedList.some((item) => String(item.id) === String(u.id) || (u.student_id && item.studentId === u.student_id))) {
-        const unified: UnifiedAlumniProfile = {
-          id: u.id,
-          studentId: u.student_id || '',
-          name: u.name,
-          faculty: 'คณะวิทยาศาสตร์',
-          department: 'สาขาวิชาวิทยาการคอมพิวเตอร์',
-          generation: u.generation || 'รุ่นทั่วไป',
-          generationNumber: parseInt((u.generation || '').replace(/[^0-9]/g, ''), 10) || 0,
-          admissionYear: u.admission_year || 2566,
-          graduationYear: u.expected_graduation_year || 2570,
-          status: u.status,
-          studentStatus: u.student_status || 'alumni',
-          position: u.position || 'ศิษย์เก่า',
-          company: u.company || '',
-          careerType: u.career_type || 'ทั่วไป',
-          province: u.province || 'เชียงใหม่',
-          bio: u.bio || '',
-          avatarUrl: u.avatar_url || '',
-          totalPoints: u.total_points || 0,
-          isRegisteredUser: true,
-        };
-
-        if (params.province && unified.province !== params.province) continue;
-        if (params.careerType && unified.careerType !== params.careerType) continue;
-
-        unifiedList.push(unified);
-      }
+      if (added.has(String(u.id))) continue;
+      const profile = fromDbUser(u, isAdmin || u.id === viewer?.id);
+      if (keep(profile)) list.push(profile);
     }
-
-    return unifiedList;
+    return list;
   }
 
   /**
-   * ดึงข้อมูลศิษย์เก่าแบบละเอียดรายคน
+   * โปรไฟล์รายคน — บัญชีที่ยังไม่อนุมัติ/ถูกปฏิเสธ เห็นได้เฉพาะเจ้าของและแอดมิน
+   * (เดิมใครล็อกอินก็เปิดดูโปรไฟล์ที่รออนุมัติได้)
    */
-  async getUnifiedProfileById(studentIdOrDbId: string | number): Promise<UnifiedAlumniProfile | null> {
-    let studentId = typeof studentIdOrDbId === 'string' ? studentIdOrDbId : '';
-    let dbUser: any = null;
+  async getUnifiedProfileById(
+    studentIdOrDbId: string | number,
+    viewer?: AlumniViewer | null
+  ): Promise<UnifiedAlumniProfile | null> {
+    const isAdmin = viewer?.role === 'admin';
 
-    if (typeof studentIdOrDbId === 'number' || !isNaN(Number(studentIdOrDbId))) {
-      const { rows } = await pool.query(`
-        SELECT 
-          u.id, u.student_id, u.name, u.role, u.status, u.student_status,
-          u.total_points, u.avatar_url, u.company, u.position, u.bio, u.is_available_for_mentorship,
-          gen.label as generation,
-          prov.label as province,
-          ct.label as career_type
-        FROM users u
-        LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
-        LEFT JOIN lookup_options prov ON prov.id = u.province_option_id
-        LEFT JOIN lookup_options ct ON ct.id = u.career_option_id
-        WHERE u.id = $1
-      `, [Number(studentIdOrDbId)]);
-      dbUser = rows[0] || null;
-      if (dbUser?.student_id) studentId = dbUser.student_id;
+    if (typeof studentIdOrDbId === 'number' || /^\d+$/.test(String(studentIdOrDbId))) {
+      const id = Number(studentIdOrDbId);
+      const { rows } = await pool.query(`SELECT ${USER_COLUMNS} FROM users u ${USER_JOINS} WHERE u.id = $1`, [id]);
+      const dbUser = rows[0];
+      if (dbUser) {
+        const isOwner = viewer?.id === dbUser.id;
+        if (dbUser.status !== 'approved' && !isOwner && !isAdmin) return null;
+        return fromDbUser(dbUser, isOwner || isAdmin);
+      }
     }
 
-    const mjuStudent = studentId ? await apimju.getStudentById(studentId) : null;
-
-    if (!dbUser && !mjuStudent) return null;
-
+    // ไม่ได้ลงทะเบียน — ข้อมูลจาก apimju เท่านั้น (ใช้ได้เมื่อตั้งค่า APIMJU_BASE_URL)
+    const student = await apimju.getStudentById(String(studentIdOrDbId));
+    if (!student) return null;
     return {
-      id: dbUser?.id || `mju-${studentId}`,
-      studentId: studentId || dbUser?.student_id || '',
-      name: dbUser?.name || mjuStudent?.fullNameTh || 'ไม่ระบุชื่อ',
-      prefix: mjuStudent?.prefixTh,
-      faculty: mjuStudent?.faculty || 'วิทยาศาสตร์',
-      department: mjuStudent?.department || 'วิทยาการคอมพิวเตอร์',
-      generation: mjuStudent?.generation || dbUser?.generation || 'รุ่น 43',
-      generationNumber: mjuStudent?.generationNumber || 43,
-      admissionYear: mjuStudent?.admissionYear || 2560,
-      graduationYear: mjuStudent?.graduationYear || 2564,
-      status: mjuStudent?.status || 'alumni',
-      studentStatus: dbUser?.student_status || (mjuStudent?.status === 'studying' ? 'studying' : 'alumni'),
-      position: dbUser?.position || 'ศิษย์เก่า',
-      company: dbUser?.company || '',
-      careerType: dbUser?.career_type || 'ทั่วไป',
-      province: dbUser?.province || 'เชียงใหม่',
-      bio: dbUser?.bio || '',
-      avatarUrl: dbUser?.avatar_url || mjuStudent?.avatarUrl || 'https://images.unsplash.com/photo-1633332755192-727a05c4013d?auto=format&fit=crop&w=600&q=80',
-      totalPoints: dbUser?.total_points || 0,
-      isRegisteredUser: !!dbUser,
-      isAvailableForMentorship: Boolean(dbUser?.is_available_for_mentorship),
+      id: `mju-${student.studentId}`,
+      studentId: isAdmin ? student.studentId : '',
+      name: student.fullNameTh,
+      prefix: student.prefixTh,
+      faculty: student.faculty,
+      department: student.department,
+      generation: student.generation,
+      generationNumber: student.generationNumber,
+      admissionYear: student.admissionYear,
+      graduationYear: student.graduationYear,
+      status: student.status,
+      studentStatus: student.status === 'studying' ? 'studying' : 'alumni',
+      avatarUrl: student.avatarUrl || '',
+      totalPoints: 0,
+      isRegisteredUser: false,
     };
   }
 }

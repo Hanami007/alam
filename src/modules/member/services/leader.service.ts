@@ -199,8 +199,10 @@ export class LeaderService {
         [generationLabel]
       );
       accepted = rows[0]?.accepted_answers ?? null;
-    } catch {
-      accepted = null;
+    } catch (err) {
+      // DB พัง = ไม่ผ่าน (เดิมถือว่า "ไม่มีคำถาม" แล้วปล่อยปลดล็อกได้)
+      console.error('[LeaderService] checkUnlockAnswer error:', err);
+      return false;
     }
     if (!accepted) return true;
     const given = normalizeAnswer(answer);

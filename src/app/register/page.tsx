@@ -52,6 +52,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
+import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 
 const PRESET_AVATARS = [
   'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
@@ -98,9 +99,8 @@ export default function RegisterPage() {
   const [phone, setPhone] = useState('');
 
   // Profile & Mentorship (ข้อมูลจำเป็นสำหรับแสดงในหน้าเว็บ)
-  const [avatarUrl, setAvatarUrl] = useState<string>(
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80'
-  );
+  // ไม่เลือกรูปให้ล่วงหน้า — เดิมตั้งรูปสต็อกของคนแปลกหน้าไว้ สมัครโดยไม่ได้เปลี่ยนก็ได้รูปคนอื่นเป็นรูปโปรไฟล์
+  const [avatarUrl, setAvatarUrl] = useState<string>('');
   const [customAvatarInput, setCustomAvatarInput] = useState<string>('');
   const [isAvailableForMentorship, setIsAvailableForMentorship] = useState<boolean>(true);
 
@@ -727,7 +727,7 @@ export default function RegisterPage() {
                       {/* Avatar Preview */}
                       <div className="relative shrink-0">
                         <img
-                          src={avatarUrl || PRESET_AVATARS[0]}
+                          src={avatarUrl || DEFAULT_AVATAR}
                           alt="Avatar Preview"
                           className="h-16 w-16 sm:h-18 sm:w-18 rounded-2xl object-cover border-2 border-indigo-500/60 shadow-md shadow-indigo-500/20 bg-slate-800"
                         />

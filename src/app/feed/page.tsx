@@ -14,7 +14,6 @@ export default function FeedPage() {
     unlockedGenerations: [],
     userGeneration: null,
   });
-  const [featuredAlumni, setFeaturedAlumni] = useState<any[]>([]);
   const [wallWidgets, setWallWidgets] = useState<{ fortunes: any[]; birthdays: any[]; leaderboard: any[] }>({
     fortunes: [],
     birthdays: [],
@@ -27,20 +26,17 @@ export default function FeedPage() {
       try {
         setLoading(true);
         // Fetch data via Browser HTTP Client from Backend API Gateway
-        const [meRes, feedRes, photosRes, alumniRes, overviewRes, wallRes] = await Promise.allSettled([
+        const [meRes, feedRes, photosRes, wallRes] = await Promise.allSettled([
           api.auth.me(),
           api.feed.getPosts(),
           fetch('/api/gallery/unlocked-generations').then((r) => (r.ok ? r.json() : null)),
-          api.alumni.getList(),
-          api.admin.getOverview(),
           api.wall.getWidgets(),
         ]);
 
+        // ไม่มีผู้ใช้ = คงเป็น null (เดิมตั้งเป็นผู้เยี่ยมชม id 0 แล้วส่ง currentUserId={id || 1}
+        // หน้าฟีดจึงทำตัวเป็นบัญชีแอดมิน id 1 เช่นเช็คว่า "โหวตโพลแล้ว" จากโหวตของแอดมิน)
         if (meRes.status === 'fulfilled' && meRes.value?.user) {
           setCurrentUser(meRes.value.user);
-        } else {
-          // Default fallback user for client simulation if not logged in
-          setCurrentUser({ id: 0, name: 'ผู้เยี่ยมชม', role: 'alumni' });
         }
 
         if (feedRes.status === 'fulfilled' && Array.isArray(feedRes.value)) {
@@ -54,15 +50,8 @@ export default function FeedPage() {
           });
         }
 
-        if (alumniRes.status === 'fulfilled' && Array.isArray(alumniRes.value)) {
-          setFeaturedAlumni(alumniRes.value.slice(0, 3));
-        }
-
-        if (overviewRes.status === 'fulfilled') {
-          setStats(overviewRes.value);
-        }
-
         if (wallRes.status === 'fulfilled' && wallRes.value) {
+          setStats(wallRes.value.stats ?? null);
           setWallWidgets({
             fortunes: wallRes.value.fortunes || [],
             birthdays: wallRes.value.birthdays || [],
@@ -104,13 +93,12 @@ export default function FeedPage() {
           stats={stats}
           unlockedGenerations={gallery.unlockedGenerations}
           userGeneration={gallery.userGeneration}
-          featuredAlumni={featuredAlumni}
           fortunes={wallWidgets.fortunes}
           birthdays={wallWidgets.birthdays}
           leaderboard={wallWidgets.leaderboard}
-          currentUserId={currentUser?.id || 1}
-          currentUserRole={currentUser?.role || 'admin'}
-          currentUserName={currentUser?.name || 'ผู้ดูแลระบบ'}
+          currentUserId={currentUser?.id ?? 0}
+          currentUserRole={currentUser?.role ?? 'alumni'}
+          currentUserName={currentUser?.name ?? ''}
           currentUserMentorship={Boolean(currentUser?.is_available_for_mentorship ?? currentUser?.isAvailableForMentorship)}
         />
       )}
