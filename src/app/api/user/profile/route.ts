@@ -1,5 +1,6 @@
 import { getCurrentUser } from '@/lib/auth';
 import { publicErrorMessage } from '@/lib/api-error';
+import { bannedWordsResponse, findBannedWords } from '@/lib/content-filter';
 import { redactPrivateFields, userDbService } from '@/modules/profile/services/user.service';
 import { alumniAggregator } from '@/services/aggregator/alumni.aggregator';
 import { NextResponse } from 'next/server';
@@ -62,16 +63,25 @@ export async function PUT(req: Request) {
     const body = await req.json();
     const userId = user.id;
 
+    // คำไม่เหมาะสมในข้อมูลที่สมาชิกคนอื่นมองเห็น — ฟอร์มแก้โปรไฟล์แสดง pop-up พร้อมรายการคำ
+    const textFields = [body.name, body.nickname, body.company, body.position, body.bio].filter(
+      (v): v is string => typeof v === 'string' && v.trim().length > 0
+    );
+    if (textFields.length > 0) {
+      const banned = await findBannedWords(textFields);
+      if (banned.length > 0) return bannedWordsResponse(banned, 'ข้อมูลโปรไฟล์');
+    }
+
     await userDbService.updateProfile(userId, body);
 
     return NextResponse.json({ success: true, userId });
   } catch (err: any) {
     console.error('[API PUT /api/user/profile] Error:', err);
-    // ข้อมูลผิดรูปแบบจาก updateProfile (เช่น สถานะ/ปีจบ) = 400 พร้อมข้อความ ที่เหลือซ่อนรายละเอียด
-    const isValidationError = /ไม่ถูกต้อง|ต้องเป็น/.test(err?.message || '');
-    return NextResponse.json(
-      { error: isValidationError ? err.message : publicErrorMessage(err) },
-      { status: isValidationError ? 400 : 500 }
-    );
+    // ข้อความภาษาไทยที่ updateProfile ตั้งใจ throw (ความยาวเกิน, เบอร์โทร/LINE ผิดรูปแบบ ฯลฯ) = 400
+    // ที่เหลือ (error ของ DB/บั๊ก) publicErrorMessage ซ่อนรายละเอียดให้แล้ว = 500
+    // เดิมเช็กด้วย regex /ไม่ถูกต้อง|ต้องเป็น/ ทำให้ "...ต้องไม่เกิน N ตัวอักษร" กลายเป็น 500
+    const message = publicErrorMessage(err);
+    const isValidationError = message === err?.message;
+    return NextResponse.json({ error: message }, { status: isValidationError ? 400 : 500 });
   }
 }

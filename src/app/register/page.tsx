@@ -10,8 +10,9 @@ import { SelectMenu } from '@/components/ui/select-menu';
 import { FIELD_LIMITS } from '@/lib/field-limits';
 import { formatPhoneInput, normalizePhone, PHONE_INPUT_MAX_LENGTH } from '@/lib/phone';
 import { normalizeFacebook, normalizeLineId } from '@/lib/contact-fields';
+import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/components/ui/content-warning-modal';
 import { resizeImageToDataUrl } from '@/lib/image-resize';
-import { isAlumniByEntryYear, parseStudentId, type StudentIdLength } from '@/lib/student-id';
+import { isAlumniByEntryYear, parseStudentId } from '@/lib/student-id';
 import {
   GraduationCap,
   Lock,
@@ -73,10 +74,11 @@ export default function RegisterPage() {
 
   // Form Fields
   const [name, setName] = useState('');
+  // รหัสนักศึกษา: ระบบดูจากจำนวนหลักเอง (ไม่มีปุ่มเลือกรูปแบบ — ตามที่อาจารย์แนะนำ)
+  //   8 หลัก  = รหัสระบบเดิม → ศิษย์เก่าเสมอ
+  //   10 หลัก = รหัสปัจจุบัน → คำนวณรุ่น/สถานะตามกฎ 4 ปี
+  //   จำนวนอื่น → แจ้งให้ใส่ 8 หรือ 10 หลัก
   const [studentId, setStudentId] = useState('');
-  // ผู้ใช้เลือกรูปแบบรหัสก่อน: 10 หลัก (ระบบปัจจุบัน) หรือ 8 หลัก (ระบบเดิม)
-  // ถ้าเดาจากความยาวที่พิมพ์ รหัส 10 หลักจะถูกตีความเป็น 8 หลักระหว่างพิมพ์ ทำให้รุ่น/สถานะเพี้ยน
-  const [studentIdLength, setStudentIdLength] = useState<StudentIdLength>(10);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -129,6 +131,7 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [contentWarning, setContentWarning] = useState<ContentWarning | null>(null);
   const [successData, setSuccessData] = useState<any | null>(null);
 
   useEffect(() => {
@@ -167,12 +170,13 @@ export default function RegisterPage() {
 
   // เมื่อผู้ใช้พิมพ์รหัสนักศึกษาครบ 8 หลัก (ระบบเดิม) หรือ 10 หลัก: คำนวณรุ่นอัตโนมัติ
   // สูตรต่างกันตามความยาว ดู src/lib/student-id.ts (10 หลัก: −37, 8 หลัก: −17)
-  function handleStudentIdChange(val: string, idLength: StudentIdLength = studentIdLength) {
-    const cleaned = val.replace(/[^0-9]/g, '').slice(0, idLength);
+  // หมายเหตุ: ระหว่างพิมพ์รหัส 10 หลัก พอถึงหลักที่ 8 จะถูกตีความเป็นรหัสเดิมชั่วคราว แล้วคำนวณใหม่
+  // เมื่อพิมพ์ครบ 10 — ข้อความใต้ช่องบอกไว้แล้วว่าพิมพ์ต่อได้
+  function handleStudentIdChange(val: string) {
+    const cleaned = val.replace(/[^0-9]/g, '').slice(0, 10);
     setStudentId(cleaned);
 
-    // คำนวณเฉพาะเมื่อพิมพ์ครบตามรูปแบบที่เลือก
-    const parsed = parseStudentId(cleaned, idLength);
+    const parsed = parseStudentId(cleaned);
     if (parsed) {
       const prefix = parsed.prefix;
       const calculatedGenNumber = parsed.generationNumber;
@@ -228,18 +232,22 @@ export default function RegisterPage() {
     setAutoMatchedGen(null);
   }
 
-  // เลือกรูปแบบรหัส: 8 หลัก (ระบบเดิม) → ศิษย์เก่า, 10 หลัก → ศิษย์ปัจจุบันเป็นค่าเริ่มต้น
-  // (ถ้ารหัส 10 หลักที่กรอกไว้ครบแล้วเข้าเกิน 4 ปี handleStudentIdChange จะสลับเป็นศิษย์เก่าให้เอง)
-  function selectStudentIdLength(len: StudentIdLength) {
-    if (len === studentIdLength) return;
-    setStudentIdLength(len);
-    setStudentStatus(len === 8 ? 'alumni' : 'studying');
-    handleStudentIdChange(studentId, len);
-  }
+  // ข้อความใต้ช่องรหัสนักศึกษา (คำนวณจากสิ่งที่พิมพ์ ไม่ต้องเก็บ state)
+  const isOldStudentId = studentId.length === 8;
+  const studentIdHint: { tone: 'warn' | 'info'; text: string } | null =
+    studentId.length === 0
+      ? null
+      : studentId.length !== 8 && studentId.length !== 10
+        ? { tone: 'warn', text: `รหัสนักศึกษาต้องมี 8 หลัก (รหัสระบบเดิม) หรือ 10 หลัก — ตอนนี้ใส่ ${studentId.length} หลัก` }
+        : !parseStudentId(studentId)
+          ? { tone: 'warn', text: 'รหัสนักศึกษานี้คำนวณรุ่นไม่ได้ กรุณาตรวจสอบเลข 2 หลักแรก' }
+          : isOldStudentId
+            ? { tone: 'info', text: 'รหัส 8 หลัก = รหัสระบบเดิม ระบบจัดเป็นศิษย์เก่า (ถ้ารหัสของคุณมี 10 หลัก พิมพ์ต่อได้เลย)' }
+            : null;
 
   // คำนวณรุ่นซ้ำอีกครั้งเมื่อรายชื่อรุ่นโหลดเสร็จ เผื่อผู้ใช้พิมพ์รหัสนักศึกษาเสร็จก่อนที่ข้อมูลรุ่นจะโหลดมาทัน
   useEffect(() => {
-    if (generations.length > 0 && parseStudentId(studentId, studentIdLength)) {
+    if (generations.length > 0 && parseStudentId(studentId)) {
       handleStudentIdChange(studentId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -287,11 +295,11 @@ export default function RegisterPage() {
       return;
     }
 
-    if (!/^\d+$/.test(studentId) || studentId.length !== studentIdLength) {
-      setError(`รหัสนักศึกษาต้องเป็นตัวเลข ${studentIdLength} หลักตามรูปแบบที่เลือก`);
+    if (!/^(\d{8}|\d{10})$/.test(studentId)) {
+      setError('รหัสนักศึกษาต้องเป็นตัวเลข 8 หลัก (รหัสระบบเดิม) หรือ 10 หลัก');
       return;
     }
-    if (!parseStudentId(studentId, studentIdLength)) {
+    if (!parseStudentId(studentId)) {
       setError('รหัสนักศึกษานี้คำนวณรุ่นไม่ได้ กรุณาตรวจสอบเลข 2 หลักแรกอีกครั้ง');
       return;
     }
@@ -382,6 +390,12 @@ export default function RegisterPage() {
       const data = await res.json().catch(() => null);
 
       if (!res.ok) {
+        const warning = toContentWarning(data);
+        if (warning) {
+          // คำไม่เหมาะสม: pop-up กลางจอบอกคำที่ต้องแก้ ฟอร์มยังอยู่ให้แก้ต่อได้
+          setContentWarning(warning);
+          return;
+        }
         setError(data?.error || 'เกิดข้อผิดพลาดในการลงทะเบียน');
         return;
       }
@@ -485,15 +499,11 @@ export default function RegisterPage() {
                   <div className="grid grid-cols-2 gap-2.5 p-1.5 bg-slate-950/60 rounded-2xl border border-white/10">
                     <button
                       type="button"
-                      onClick={() => {
-                        setStudentStatus('studying');
-                        // ศิษย์ปัจจุบันมีแต่รหัส 10 หลัก
-                        if (studentIdLength !== 10) {
-                          setStudentIdLength(10);
-                          handleStudentIdChange(studentId, 10);
-                        }
-                      }}
-                      className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                      onClick={() => setStudentStatus('studying')}
+                      // รหัส 8 หลักเป็นศิษย์เก่าเสมอ (ศิษย์ปัจจุบันมีแต่รหัส 10 หลัก) — server ก็บังคับเหมือนกัน
+                      disabled={isOldStudentId}
+                      title={isOldStudentId ? 'รหัส 8 หลักเป็นรหัสระบบเดิม จัดเป็นศิษย์เก่าเท่านั้น' : undefined}
+                      className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
                         studentStatus === 'studying'
                           ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white shadow-lg shadow-indigo-600/30 border border-indigo-400/30'
                           : 'text-slate-400 hover:text-white hover:bg-white/5'
@@ -556,40 +566,37 @@ export default function RegisterPage() {
                           onChange={setVisibility('showStudentId')}
                         />
                       </div>
-                      <div
-                        role="radiogroup"
-                        aria-label="รูปแบบรหัสนักศึกษา"
-                        className="grid grid-cols-2 gap-1.5 p-1 bg-slate-950/60 rounded-xl border border-white/10"
-                      >
-                        {([10, 8] as const).map((len) => (
-                          <button
-                            key={len}
-                            type="button"
-                            role="radio"
-                            aria-checked={studentIdLength === len}
-                            onClick={() => selectStudentIdLength(len)}
-                            className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                              studentIdLength === len
-                                ? 'bg-indigo-600 text-white shadow shadow-indigo-600/30'
-                                : 'text-slate-400 hover:text-white hover:bg-white/5'
-                            }`}
-                          >
-                            {len === 10 ? '10 หลัก (ปัจจุบัน)' : '8 หลัก (ระบบเดิม)'}
-                          </button>
-                        ))}
-                      </div>
                       <input
                         id="register-student-id"
                         type="text"
                         inputMode="numeric"
                         required
-                        minLength={studentIdLength}
-                        maxLength={studentIdLength}
+                        minLength={8}
+                        maxLength={10}
                         value={studentId}
                         onChange={(e) => handleStudentIdChange(e.target.value)}
-                        placeholder={studentIdLength === 10 ? 'เช่น 66041013xx' : 'รหัสระบบเดิม 8 หลัก'}
-                        className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 text-sm text-white font-mono placeholder:text-slate-500 focus:border-indigo-500 focus:bg-slate-950 focus:outline-none focus:ring-4 focus:ring-indigo-500/20 transition-all"
+                        placeholder="10 หลัก เช่น 66041013xx หรือรหัสเดิม 8 หลัก"
+                        aria-describedby={studentIdHint ? 'register-student-id-hint' : undefined}
+                        aria-invalid={studentIdHint?.tone === 'warn' || undefined}
+                        className={`w-full rounded-2xl border bg-slate-950/60 px-4 py-3 text-sm text-white font-mono placeholder:text-slate-500 focus:bg-slate-950 focus:outline-none focus:ring-4 transition-all ${
+                          studentIdHint?.tone === 'warn'
+                            ? 'border-amber-500/60 focus:border-amber-500 focus:ring-amber-500/20'
+                            : 'border-white/10 focus:border-indigo-500 focus:ring-indigo-500/20'
+                        }`}
                       />
+                      {studentIdHint && (
+                        <p
+                          id="register-student-id-hint"
+                          className={`flex items-start gap-1.5 text-xs rounded-xl px-3 py-1.5 border ${
+                            studentIdHint.tone === 'warn'
+                              ? 'text-amber-200 bg-amber-500/10 border-amber-500/30'
+                              : 'text-slate-300 bg-white/5 border-white/10'
+                          }`}
+                        >
+                          <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                          <span>{studentIdHint.text}</span>
+                        </p>
+                      )}
                       {autoMatchedGen && !autoMatchedGen.isNew && (
                         <div className="flex items-center gap-1.5 text-xs text-indigo-300 bg-indigo-500/15 border border-indigo-500/30 rounded-xl px-3 py-1.5 font-medium animate-slide-up">
                           <Sparkles className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
@@ -1410,6 +1417,8 @@ export default function RegisterPage() {
           </div>
         </ModalPortal>
       )}
+
+      <ContentWarningModal warning={contentWarning} onClose={() => setContentWarning(null)} />
     </div>
   );
 }

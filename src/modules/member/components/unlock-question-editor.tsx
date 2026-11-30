@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, KeyRound, Loader2, Plus, Save, X } from 'lucide-react';
+import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/components/ui/content-warning-modal';
 
 /**
  * ตั้งคำถามปลดล็อกคลังภาพของรุ่น (/api/generation/unlock-question)
@@ -25,6 +26,7 @@ export function UnlockQuestionEditor({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [contentWarning, setContentWarning] = useState<ContentWarning | null>(null);
 
   const load = useCallback(async (genId: number | null) => {
     if (!genId && isAdmin) return;
@@ -59,7 +61,14 @@ export function UnlockQuestionEditor({
         body: JSON.stringify({ generationId: isAdmin ? generationId : undefined, question, answers }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || 'บันทึกไม่สำเร็จ');
+      if (!res.ok) {
+        const warning = toContentWarning(data);
+        if (warning) {
+          setContentWarning(warning);
+          return;
+        }
+        throw new Error(data?.error || 'บันทึกไม่สำเร็จ');
+      }
       setHasSaved(true);
       setMessage({ type: 'success', text: 'บันทึกคำถามแล้ว สมาชิกจะเห็นคำถามนี้ตอนปลดล็อกคลังภาพของรุ่น' });
     } catch (err: any) {
@@ -185,6 +194,8 @@ export function UnlockQuestionEditor({
           </button>
         </div>
       )}
+
+      <ContentWarningModal warning={contentWarning} onClose={() => setContentWarning(null)} />
     </div>
   );
 }
