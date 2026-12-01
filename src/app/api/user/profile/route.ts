@@ -68,23 +68,25 @@ export async function PUT(req: Request) {
     const body = await req.json();
     const userId = user.id;
 
-    // ชื่อ/ชื่อเล่น/คำแนะนำตัว แสดงในหนังสือรุ่นและแผนที่ให้ทุกคนเห็น — ตรวจคำต้องห้ามแบบเดียวกับโพสต์
-    const publicTexts = [body?.name, body?.nickname, body?.bio, body?.position, body?.company].filter(
-      (t): t is string => typeof t === 'string' && t.trim().length > 0
+    // คำไม่เหมาะสมในข้อมูลที่สมาชิกคนอื่นมองเห็น — ฟอร์มแก้โปรไฟล์แสดง pop-up พร้อมรายการคำ
+    const textFields = [body.name, body.nickname, body.company, body.position, body.bio].filter(
+      (v): v is string => typeof v === 'string' && v.trim().length > 0
     );
-    const banned = publicTexts.length ? await findBannedWords(publicTexts) : [];
-    if (banned.length > 0) return bannedWordsResponse(banned, 'ข้อมูลโปรไฟล์');
+    if (textFields.length > 0) {
+      const banned = await findBannedWords(textFields);
+      if (banned.length > 0) return bannedWordsResponse(banned, 'ข้อมูลโปรไฟล์');
+    }
 
     await userDbService.updateProfile(userId, body);
 
     return NextResponse.json({ success: true, userId });
   } catch (err: any) {
     console.error('[API PUT /api/user/profile] Error:', err);
-    // ข้อมูลผิดรูปแบบจาก updateProfile (เช่น สถานะ/ปีจบ) = 400 พร้อมข้อความ ที่เหลือซ่อนรายละเอียด
-    const isValidationError = /ไม่ถูกต้อง|ต้องเป็น|ต้องไม่|กรุณากรอก/.test(err?.message || '');
-    return NextResponse.json(
-      { error: isValidationError ? err.message : publicErrorMessage(err) },
-      { status: isValidationError ? 400 : 500 }
-    );
+    // ข้อความภาษาไทยที่ updateProfile ตั้งใจ throw (ความยาวเกิน, เบอร์โทร/LINE ผิดรูปแบบ ฯลฯ) = 400
+    // ที่เหลือ (error ของ DB/บั๊ก) publicErrorMessage ซ่อนรายละเอียดให้แล้ว = 500
+    // เดิมเช็กด้วย regex /ไม่ถูกต้อง|ต้องเป็น/ ทำให้ "...ต้องไม่เกิน N ตัวอักษร" กลายเป็น 500
+    const message = publicErrorMessage(err);
+    const isValidationError = message === err?.message;
+    return NextResponse.json({ error: message }, { status: isValidationError ? 400 : 500 });
   }
 }

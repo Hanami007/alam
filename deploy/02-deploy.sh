@@ -86,8 +86,16 @@ echo -e "${YELLOW}[2/4] ตรวจสอบโฟลเดอร์ data...${N
 mkdir -p "$PROJECT_DIR/data/db"
 mkdir -p "$PROJECT_DIR/data/backups"
 # รูปโปรไฟล์ที่อัปโหลด — app รันเป็น uid 1001 (user nextjs ใน Dockerfile) ต้องเขียนได้
-mkdir -p "$PROJECT_DIR/data/uploads/avatars"
-chown -R 1001:1001 "$PROJECT_DIR/data/uploads" 2>/dev/null || sudo chown -R 1001:1001 "$PROJECT_DIR/data/uploads"
+mkdir -p "$PROJECT_DIR/data/uploads/avatars" "$PROJECT_DIR/data/uploads/posts"
+# ตั้ง owner เป็น uid 1001 — ลองตามลำดับ: chown ตรง → sudo (ถ้าใช้ได้โดยไม่ต้องถามรหัส) → ผ่าน container
+# user บนเซิร์ฟเวอร์จริง (alumni) ไม่มีสิทธิ์ sudo แต่อยู่ในกลุ่ม docker จึงให้ container ทำแทน
+if ! chown -R 1001:1001 "$PROJECT_DIR/data/uploads" 2>/dev/null; then
+    if sudo -n true 2>/dev/null; then
+        sudo chown -R 1001:1001 "$PROJECT_DIR/data/uploads"
+    else
+        docker run --rm -v "$PROJECT_DIR/data/uploads:/u" alpine chown -R 1001:1001 /u
+    fi
+fi
 echo -e "${GREEN}✓ โฟลเดอร์ data พร้อม${NC}"
 echo ""
 

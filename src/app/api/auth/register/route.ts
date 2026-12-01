@@ -6,6 +6,7 @@ import { checkLength } from '@/lib/field-limits';
 import { parseStudentId } from '@/lib/student-id';
 import { normalizePhone } from '@/lib/phone';
 import { normalizeFacebook, normalizeLineId } from '@/lib/contact-fields';
+import { bannedWordsResponse, findBannedWords } from '@/lib/content-filter';
 import { normalizeAvatarInput } from '@/lib/upload-storage';
 import { NextResponse } from 'next/server';
 
@@ -86,6 +87,12 @@ export async function POST(req: Request) {
     const contactError = facebook.error || line.error;
     if (contactError) {
       return NextResponse.json({ error: contactError }, { status: 400 });
+    }
+
+    // คำไม่เหมาะสมในข้อมูลที่สมาชิกคนอื่นมองเห็น — หน้าสมัครแสดง pop-up พร้อมรายการคำ
+    const bannedInProfile = await findBannedWords([name, body.nickname, company, position, bio].filter(Boolean));
+    if (bannedInProfile.length > 0) {
+      return bannedWordsResponse(bannedInProfile, 'ข้อมูลโปรไฟล์');
     }
 
     // ตรวจสอบความซ้ำซ้อนของ student_id และ email

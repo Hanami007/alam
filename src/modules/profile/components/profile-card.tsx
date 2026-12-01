@@ -14,6 +14,7 @@ import { SelectMenu } from '@/components/ui/select-menu';
 import { MyAlbum } from '@/modules/profile/components/my-album';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { FIELD_LIMITS } from '@/lib/field-limits';
+import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/components/ui/content-warning-modal';
 import { formatPhone, formatPhoneInput, PHONE_INPUT_MAX_LENGTH } from '@/lib/phone';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 
@@ -107,6 +108,7 @@ export function ProfileCard({
   const [graduationYear, setGraduationYear] = useState<number>(currentYearBE);
   const [isSavingStatus, setIsSavingStatus] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  const [contentWarning, setContentWarning] = useState<ContentWarning | null>(null);
 
   const [showHometownOnMap, setShowHometownOnMap] = useState<boolean>(
     Boolean(user?.show_hometown_on_map ?? user?.showHometownOnMap)
@@ -262,8 +264,14 @@ export function ProfileCard({
       setToastMessage({ message: 'บันทึกข้อมูลส่วนตัวเรียบร้อยแล้ว ✨', type: 'success' });
       setTimeout(() => setToastMessage(null), 3000);
     } catch (err: any) {
-      setToastMessage({ message: err.message || 'บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', type: 'error' });
-      setTimeout(() => setToastMessage(null), 3500);
+      // คำไม่เหมาะสม: pop-up กลางจอบอกคำที่ต้องแก้ (ฟอร์มแก้ไขยังเปิดอยู่ให้แก้ต่อได้)
+      const warning = toContentWarning(err?.data);
+      if (warning) {
+        setContentWarning(warning);
+      } else {
+        setToastMessage({ message: err.message || 'บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', type: 'error' });
+        setTimeout(() => setToastMessage(null), 3500);
+      }
     } finally {
       setIsSavingProfile(false);
     }
@@ -1276,6 +1284,9 @@ export function ProfileCard({
           </div>
         </ModalPortal>
       )}
+
+      {/* z-[100] อยู่เหนือฟอร์มแก้ไข (z-50) จึงเห็นได้ทั้งที่ฟอร์มยังเปิดอยู่ */}
+      <ContentWarningModal warning={contentWarning} onClose={() => setContentWarning(null)} />
     </div>
   );
 }

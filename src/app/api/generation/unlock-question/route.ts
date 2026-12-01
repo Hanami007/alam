@@ -1,5 +1,6 @@
 import { getCurrentUser } from '@/lib/auth';
 import { publicErrorMessage } from '@/lib/api-error';
+import { bannedWordsResponse, findBannedWords } from '@/lib/content-filter';
 import { leaderService } from '@/modules/member/services/leader.service';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -47,6 +48,9 @@ export async function PUT(req: NextRequest) {
     const r = await resolveGeneration(body.generationId);
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
     const answers = Array.isArray(body.answers) ? body.answers.map((a: unknown) => String(a ?? '')) : [];
+    // คำถามแสดงให้ทุกคนในรุ่นเห็น — ตรวจคำไม่เหมาะสมเหมือนโพสต์ (คำตอบไม่แสดงให้ใครเห็น จึงไม่ต้องตรวจ)
+    const banned = await findBannedWords([String(body.question ?? '')]);
+    if (banned.length > 0) return bannedWordsResponse(banned, 'คำถาม');
     await leaderService.setQuestion(r.generationId, String(body.question ?? ''), answers, r.userId);
     return NextResponse.json({ success: true, question: await leaderService.getQuestion(r.generationId) });
   } catch (err) {
