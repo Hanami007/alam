@@ -66,6 +66,7 @@ export default function ProfilePage() {
           position: u.position || '',
           bio: u.bio || '',
           total_points: u.totalPoints ?? u.total_points ?? 0,
+          lifetime_points: u.lifetimePoints ?? u.lifetime_points ?? u.totalPoints ?? 0,
           avatar_url: u.avatarUrl || u.avatar_url || '',
           is_available_for_mentorship: Boolean(u.isAvailableForMentorship ?? u.is_available_for_mentorship),
           show_hometown_on_map: Boolean(u.showHometownOnMap ?? u.show_hometown_on_map),
@@ -119,6 +120,7 @@ export default function ProfilePage() {
         return {
           ...prev,
           total_points: (prev.total_points ?? 0) + added,
+          lifetime_points: (prev.lifetime_points ?? prev.total_points ?? 0) + added,
         };
       });
 

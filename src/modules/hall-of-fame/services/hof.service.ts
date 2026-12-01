@@ -37,7 +37,7 @@ export class HofDbService {
   async getCampaignStatus(): Promise<{ id: number; status: 'open' | 'closed'; title: string } | null> {
     try {
       const { rows } = await pool.query(
-        `SELECT id, status, title FROM hof_campaigns ORDER BY id DESC LIMIT 1`
+        `SELECT id, status, title FROM ms_hof_campaigns ORDER BY id DESC LIMIT 1`
       );
       return rows[0] ?? null;
     } catch (err) {
@@ -52,8 +52,8 @@ export class HofDbService {
    */
   async setCampaignStatus(status: 'open' | 'closed'): Promise<{ id: number; status: string; title: string }> {
     const { rows } = await pool.query(
-      `UPDATE hof_campaigns SET status = $1
-       WHERE id = (SELECT id FROM hof_campaigns ORDER BY id DESC LIMIT 1)
+      `UPDATE ms_hof_campaigns SET status = $1
+       WHERE id = (SELECT id FROM ms_hof_campaigns ORDER BY id DESC LIMIT 1)
        RETURNING id, status, title`,
       [status]
     );
@@ -65,7 +65,7 @@ export class HofDbService {
 
   /**
    * เมื่อแคมเปญเปิดโหวตอยู่ ให้ศิษย์เก่าที่ได้รับอนุมัติทุกคนเป็นผู้ถูกเสนอชื่อได้ทันที
-   * เติมแถว hof_candidates ให้ครบ เฉพาะคนที่ยังไม่มีในแคมเปญนี้ ไม่แตะแถวเดิม (คำอธิบายผลงานเดิมไม่หาย)
+   * เติมแถว tr_hof_candidates ให้ครบ เฉพาะคนที่ยังไม่มีในแคมเปญนี้ ไม่แตะแถวเดิม (คำอธิบายผลงานเดิมไม่หาย)
    *
    * ผู้ถูกเสนอชื่อต้องเป็นศิษย์เก่า (student_status = 'alumni') — role = 'alumni' แค่แปลว่า
    * "สมาชิกที่ไม่ใช่แอดมิน" ซึ่งรวมศิษย์ปัจจุบันด้วย ส่วนคนโหวตยังเป็นใครก็ได้ในระบบเหมือนเดิม
@@ -73,12 +73,12 @@ export class HofDbService {
    */
   private async ensureAllAlumniAreCandidates(campaignId: number): Promise<void> {
     await pool.query(
-      `INSERT INTO hof_candidates (campaign_id, user_id, description)
+      `INSERT INTO tr_hof_candidates (campaign_id, user_id, description)
        SELECT $1, u.id, ''
-       FROM users u
+       FROM ms_users u
        WHERE u.status = 'approved' AND u.role = 'alumni' AND u.student_status = 'alumni'
          AND NOT EXISTS (
-           SELECT 1 FROM hof_candidates hc WHERE hc.campaign_id = $1 AND hc.user_id = u.id
+           SELECT 1 FROM tr_hof_candidates hc WHERE hc.campaign_id = $1 AND hc.user_id = u.id
          )`,
       [campaignId]
     );
@@ -87,7 +87,7 @@ export class HofDbService {
   /**
    * ดึงรายชื่อผู้ได้รับการเสนอชื่อ Hall of Fame พร้อมคะแนนโหวตสะสม — เฉพาะแคมเปญปัจจุบันเท่านั้น
    *
-   * เดิม query นี้ไม่กรอง campaign_id เลย รวมคะแนนโหวตจาก hof_votes ทุกแคมเปญตั้งแต่วันแรก
+   * เดิม query นี้ไม่กรอง campaign_id เลย รวมคะแนนโหวตจาก tr_hof_votes ทุกแคมเปญตั้งแต่วันแรก
    * เข้าด้วยกันตลอดกาล ทำให้ "เปิดรอบใหม่" (createNewCycle) ไม่รีเซ็ตอันดับเลยตามที่ออกแบบไว้
    * ต้องกรองด้วย hc.campaign_id เพื่อให้แต่ละรอบนับคะแนนแยกจากกันจริง
    */
@@ -110,18 +110,18 @@ export class HofDbService {
           u.avatar_url,
           u.position,
           u.company,
-          u.generation_option_id,
+          u.generation_id,
           gen.label as generation,
           ct.label as employment_type,
           COALESCE(SUM(hv.points), 0)::int as hof_points,
           COALESCE(COUNT(hv.id), 0)::int as vote_count
-        FROM hof_candidates hc
-        JOIN users u ON u.id = hc.user_id
-        LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
-        LEFT JOIN lookup_options ct ON ct.id = u.career_option_id
-        LEFT JOIN hof_votes hv ON hv.candidate_id = hc.id AND hv.campaign_id = hc.campaign_id
+        FROM tr_hof_candidates hc
+        JOIN ms_users u ON u.id = hc.user_id
+        LEFT JOIN ms_generations gen ON gen.id = u.generation_id
+        LEFT JOIN ms_career_types ct ON ct.id = u.career_type_id
+        LEFT JOIN tr_hof_votes hv ON hv.candidate_id = hc.id AND hv.campaign_id = hc.campaign_id
         WHERE hc.campaign_id = $1 AND u.student_status = 'alumni'
-        GROUP BY hc.id, hc.user_id, hc.description, u.student_id, u.show_student_id, u.name, u.avatar_url, u.position, u.company, u.generation_option_id, gen.label, ct.label
+        GROUP BY hc.id, hc.user_id, hc.description, u.student_id, u.show_student_id, u.name, u.avatar_url, u.position, u.company, u.generation_id, gen.label, ct.label
         ORDER BY hof_points DESC, vote_count DESC
       `, [campaign.id]);
 
@@ -135,7 +135,7 @@ export class HofDbService {
         company: r.company,
         employmentType: r.employment_type,
         generation: r.generation,
-        generationOptionId: r.generation_option_id,
+        generationOptionId: r.generation_id,
         achievement: r.achievement,
         hofPoints: r.hof_points,
         voteCount: r.vote_count,
@@ -161,9 +161,9 @@ export class HofDbService {
     }
 
     const { rows: candidate } = await pool.query(
-      `SELECT hc.user_id, u.generation_option_id, u.student_status
-       FROM hof_candidates hc
-       JOIN users u ON u.id = hc.user_id
+      `SELECT hc.user_id, u.generation_id, u.student_status
+       FROM tr_hof_candidates hc
+       JOIN ms_users u ON u.id = hc.user_id
        WHERE hc.id = $1 AND hc.campaign_id = $2`,
       [candidateId, campaign.id]
     );
@@ -178,40 +178,39 @@ export class HofDbService {
     }
 
     const { rows: existing } = await pool.query(
-      `SELECT id FROM hof_votes WHERE campaign_id = $1 AND voter_id = $2 AND candidate_id = $3`,
+      `SELECT id FROM tr_hof_votes WHERE campaign_id = $1 AND voter_id = $2 AND candidate_id = $3`,
       [campaign.id, voterId, candidateId]
     );
     if (existing.length > 0) {
       throw new HofVoteError('คุณโหวตให้ผู้ได้รับการเสนอชื่อท่านนี้ไปแล้ว', 409);
     }
 
-    const { rows: voter } = await pool.query(`SELECT generation_option_id FROM users WHERE id = $1`, [voterId]);
-    const voterGen = voter[0]?.generation_option_id;
-    const candidateGen = candidate[0].generation_option_id;
+    const { rows: voter } = await pool.query(`SELECT generation_id FROM ms_users WHERE id = $1`, [voterId]);
+    const voterGen = voter[0]?.generation_id;
+    const candidateGen = candidate[0].generation_id;
     const voteCategory = voterGen && candidateGen && voterGen === candidateGen ? 'same_generation' : 'other_generation';
     const usedUpMessage =
       voteCategory === 'same_generation' ? 'คุณใช้สิทธิ์โหวตในรุ่นตัวเองไปแล้ว' : 'คุณใช้สิทธิ์โหวตนอกรุ่นตัวเองไปแล้ว';
 
     const { rows: existingInCategory } = await pool.query(
-      `SELECT id FROM hof_votes WHERE campaign_id = $1 AND voter_id = $2 AND vote_category = $3`,
+      `SELECT id FROM tr_hof_votes WHERE campaign_id = $1 AND voter_id = $2 AND vote_category = $3`,
       [campaign.id, voterId, voteCategory]
     );
     if (existingInCategory.length > 0) throw new HofVoteError(usedUpMessage, 409);
 
     const voterReward = 10;
-    // โหวต + แต้มรวม + ประวัติแต้ม อยู่ใน transaction เดียว — เดิมบันทึกประวัติแต้มแยกนอก transaction
-    // ถ้าพัง total_points กับ point_transactions จะไม่ตรงกัน
+    // โหวต + ประวัติแต้ม อยู่ใน transaction เดียว — users.total_points คำนวณจาก tr_point_transactions
+    // อัตโนมัติ (trigger trg_sync_total_points) ไม่ต้อง UPDATE เอง
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
       await client.query(
-        `INSERT INTO hof_votes (campaign_id, voter_id, candidate_id, vote_category, points)
+        `INSERT INTO tr_hof_votes (campaign_id, voter_id, candidate_id, vote_category, points)
          VALUES ($1, $2, $3, $4, 1)`,
         [campaign.id, voterId, candidateId, voteCategory]
       );
-      await client.query(`UPDATE users SET total_points = total_points + $1 WHERE id = $2`, [voterReward, voterId]);
       await client.query(
-        `INSERT INTO point_transactions (user_id, points, reason, reference_id) VALUES ($1, $2, 'hof_vote', $3)`,
+        `INSERT INTO tr_point_transactions (user_id, points, reason, reference_id) VALUES ($1, $2, 'hof_vote', $3)`,
         [voterId, voterReward, String(candidateId)]
       );
       await client.query('COMMIT');

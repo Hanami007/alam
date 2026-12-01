@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { DatePicker } from '@/components/ui/date-picker';
+import { useAdminFeedback } from './admin-feedback';
 
 interface HofResult {
   id: number;
@@ -59,6 +60,7 @@ function Top10Table({
 }) {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editAchievement, setEditAchievement] = useState('');
+  const { confirm } = useAdminFeedback();
 
   if (results.length === 0) {
     return (
@@ -137,7 +139,9 @@ function Top10Table({
                 <Pencil className="h-3.5 w-3.5" />
               </button>
               <button
-                onClick={() => { if (confirm(`ลบ #${r.rank} ${r.name} ออกจาก TOP 10?`)) onDeleteResult?.(r.id); }}
+                onClick={async () => {
+                  if (await confirm({ title: `ลบ #${r.rank} ${r.name} ออกจาก TOP 10?`, confirmLabel: 'ลบออก', danger: true })) onDeleteResult?.(r.id);
+                }}
                 className="rounded-lg p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
                 title="ลบออกจาก TOP 10"
               >
@@ -163,12 +167,18 @@ function CampaignCard({
 }) {
   const [expanded, setExpanded] = useState(isLatest);
   const [finalizing, setFinalizing] = useState(false);
+  const { confirm } = useAdminFeedback();
 
   const isFinalized = !!campaign.finalizedAt;
   const isOpen = campaign.status === 'open';
 
   async function handleFinalize() {
-    if (!confirm(`ประกาศผลและบันทึก TOP 10 ของรอบ "${campaign.title}"?\nการกระทำนี้จะ lock ผล แต่แอดมินยังแก้ไขได้ภายหลัง`)) return;
+    const ok = await confirm({
+      title: `ประกาศผลรอบ "${campaign.title}"?`,
+      message: 'ระบบจะบันทึก TOP 10 และล็อกผลไว้ แอดมินยังแก้ไขอันดับหรือผลงานได้ภายหลัง',
+      confirmLabel: 'ประกาศผล',
+    });
+    if (!ok) return;
     setFinalizing(true);
     try {
       await onFinalize(campaign.id);
@@ -267,6 +277,7 @@ function CampaignCard({
 function NewCampaignForm({ onCreated }: { onCreated: () => void }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const { notify } = useAdminFeedback();
   const [form, setForm] = useState({
     title: '',
     quarter: '',
@@ -295,11 +306,11 @@ function NewCampaignForm({ onCreated }: { onCreated: () => void }) {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!form.period_start || !form.period_end) {
-      alert('กรุณาเลือกวันเริ่มและวันสิ้นสุดของรอบ');
+      notify('กรุณาเลือกวันเริ่มและวันสิ้นสุดของรอบ', 'error');
       return;
     }
     if (form.period_end < form.period_start) {
-      alert('วันสิ้นสุดต้องไม่ก่อนวันเริ่ม');
+      notify('วันสิ้นสุดต้องไม่ก่อนวันเริ่ม', 'error');
       return;
     }
     setLoading(true);
@@ -313,8 +324,9 @@ function NewCampaignForm({ onCreated }: { onCreated: () => void }) {
       if (!res.ok) throw new Error(data.error || 'เกิดข้อผิดพลาด');
       setOpen(false);
       onCreated();
+      notify('สร้างรอบโหวตใหม่เรียบร้อยแล้ว', 'success');
     } catch (err: any) {
-      alert(err.message);
+      notify(err.message, 'error');
     } finally {
       setLoading(false);
     }

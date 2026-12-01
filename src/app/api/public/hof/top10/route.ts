@@ -27,7 +27,7 @@ export async function OPTIONS() {
  *
  * API Key คือค่าใน:
  *   env: PUBLIC_HOF_API_KEY=...    (ตั้งใน .env)
- *   หรือ system_settings.public_api_key  (ตั้งผ่าน admin panel)
+ *   หรือ sys_settings.public_api_key  (ตั้งผ่าน admin panel)
  *
  * Response 200:
  * {

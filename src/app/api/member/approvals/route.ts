@@ -23,9 +23,9 @@ export async function GET() {
       const { rows } = await pool.query(
         `SELECT u.id, u.student_id, u.name, u.email, u.student_status, u.admission_year,
                 u.created_at, gen.label as generation, prov.label as province
-         FROM users u
-         LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
-         LEFT JOIN lookup_options prov ON prov.id = u.province_option_id
+         FROM ms_users u
+         LEFT JOIN ms_generations gen ON gen.id = u.generation_id
+         LEFT JOIN ms_locations prov ON prov.id = u.hometown_location_id
          WHERE u.status = 'pending'
          ORDER BY u.created_at DESC`
       );

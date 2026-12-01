@@ -151,7 +151,6 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ userId, decision, remark }),
       }),
-    getPostRequests: () => fetchJson<any[]>('/api/admin/post-requests'),
     getAuditLogs: () => fetchJson<any>('/api/admin/audit-logs'),
     createAnnouncement: (data: { title: string; body: string; category?: string; pinned?: boolean }) =>
       fetchJson<any>('/api/admin/announcement', {

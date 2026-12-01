@@ -30,28 +30,44 @@ export async function GET() {
         prov.label as province,
         ct.label as "careerType",
         u.created_at
-      FROM users u
-      LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
-      LEFT JOIN lookup_options prov ON prov.id = u.hometown_province_id
-      LEFT JOIN lookup_options ct ON ct.id = u.career_option_id
+      FROM ms_users u
+      LEFT JOIN ms_generations gen ON gen.id = u.generation_id
+      LEFT JOIN ms_locations prov ON prov.id = u.hometown_location_id
+      LEFT JOIN ms_career_types ct ON ct.id = u.career_type_id
       WHERE u.yearbook_published = true
         AND u.status = 'approved'  -- บัญชีที่ยังรออนุมัติ/ถูกปฏิเสธ ไม่แสดงในหนังสือรุ่น
       ORDER BY u.id DESC
     `, [viewer?.role === 'admin', viewer?.id ?? 0]);
 
-    // ยอดถูกใจ — แยก query ไว้ ถ้ายังไม่ได้รัน migration yearbook_likes หนังสือรุ่นต้องยังโหลดได้
-    const likes = new Map<number, { like_count: number; liked_by_me: boolean }>();
+    // ดาวสะสมของคำคม (ระบบเดียวกับเมนูละลายแต้ม — tr_quote_stars) + วันนี้ผู้ดูให้ดาวคนนี้ไปแล้วหรือยัง
+    const stars = new Map<number, { star_count: number; starred_today: boolean }>();
     if (rows.length > 0) {
-      try {
-        const { rows: likeRows } = await pool.query(
-          `SELECT user_id, COUNT(*)::int AS like_count, BOOL_OR(liked_by = $2) AS liked_by_me
-           FROM yearbook_likes WHERE user_id = ANY($1::int[])
-           GROUP BY user_id`,
-          [rows.map((r) => r.id), viewer?.id ?? 0]
-        );
-        for (const l of likeRows) likes.set(l.user_id, l);
-      } catch (err) {
-        console.error('[API /api/admin/yearbook GET] yearbook likes error:', err);
+      const { rows: starRows } = await pool.query(
+        `SELECT receiver_id, COUNT(*)::int AS star_count,
+                BOOL_OR(giver_id = $2 AND given_on = (now() AT TIME ZONE 'Asia/Bangkok')::date) AS starred_today
+         FROM tr_quote_stars WHERE receiver_id = ANY($1::int[])
+         GROUP BY receiver_id`,
+        [rows.map((r) => r.id), viewer?.id ?? 0]
+      );
+      for (const s of starRows) stars.set(s.receiver_id, s);
+    }
+
+    // ฉายาที่ติดตัวแล้ว (เพื่อนเห็นด้วยครบ 3 คน) เรียงจากเสียงเห็นด้วยมากสุด — เท่ากันให้ฉายาที่เจ้าของเลือกโชว์ขึ้นก่อน
+    const titles = new Map<number, { label: string; isFeatured: boolean; voteCount: number }[]>();
+    if (rows.length > 0) {
+      const { rows: titleRows } = await pool.query(
+        `SELECT t.owner_id, t.label, t.is_featured,
+                (SELECT COUNT(*)::int FROM tr_title_votes v WHERE v.title_id = t.id) AS vote_count
+         FROM tr_user_titles t
+         WHERE t.owner_id = ANY($1::int[]) AND t.status = 'active'
+         ORDER BY vote_count DESC, t.is_featured DESC, t.activated_at`,
+        [rows.map((r) => r.id)]
+      );
+      for (const t of titleRows) {
+        titles.set(t.owner_id, [
+          ...(titles.get(t.owner_id) ?? []),
+          { label: t.label, isFeatured: t.is_featured, voteCount: t.vote_count },
+        ]);
       }
     }
 
@@ -61,8 +77,9 @@ export async function GET() {
       rows.map((r) => ({
         ...r,
         isGenerationLeader: leaderIds.has(r.id),
-        likeCount: likes.get(r.id)?.like_count ?? 0,
-        likedByMe: Boolean(likes.get(r.id)?.liked_by_me),
+        starCount: stars.get(r.id)?.star_count ?? 0,
+        starredToday: Boolean(stars.get(r.id)?.starred_today),
+        titles: titles.get(r.id) ?? [],
       }))
     );
   } catch (err: any) {

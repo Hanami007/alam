@@ -297,21 +297,20 @@ export class NasCatalogService {
   }
 
   /**
-   * สร้างรายการรุ่นใน lookup_options ให้ครบตามโฟลเดอร์จริงบน NAS
-   * (ใช้ WHERE NOT EXISTS แทน ON CONFLICT เพราะตาราง lookup_options ไม่มี unique
-   * constraint บน (category, code) ในบาง environment)
+   * สร้างรายการรุ่นใน ms_generations ให้ครบตามโฟลเดอร์จริงบน NAS
+   * (WHERE NOT EXISTS เทียบ label กันซ้ำกับรุ่นที่สร้างจากหน้าสมัครด้วยรหัสอื่น)
    */
   private async syncGenerationsToDatabase(genNumbers: number[]): Promise<void> {
     if (genNumbers.length === 0) return;
     for (const gen of genNumbers) {
       try {
         await pool.query(
-          `INSERT INTO lookup_options (category, code, label)
-           SELECT 'generation', $1::varchar, $2::varchar
+          `INSERT INTO ms_generations (code, label, gen_number)
+           SELECT $1::varchar, $2::varchar, $3::int
            WHERE NOT EXISTS (
-             SELECT 1 FROM lookup_options WHERE category = 'generation' AND label = $2::varchar
+             SELECT 1 FROM ms_generations WHERE label = $2::varchar OR code = $1::varchar OR gen_number = $3::int
            )`,
-          [`gen-${gen}`, `รุ่น ${gen}`]
+          [`gen-${gen}`, `รุ่น ${gen}`, gen]
         );
       } catch (err) {
         console.error(`[NasCatalogService] syncGenerationsToDatabase error for gen ${gen}:`, err);

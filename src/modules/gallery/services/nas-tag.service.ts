@@ -3,10 +3,10 @@ import { isSafeNasRelativePath } from '@/services/nas/synology-api.service';
 import { notificationDbService } from '@/modules/notifications/services/notification.service';
 
 /**
- * แท็กคนในรูปคลังภาพเก่าจาก NAS (nas_photo_tags — ดู migration 1750000024000)
+ * แท็กคนในรูปคลังภาพเก่าจาก NAS (tr_photo_tags — ดู migration 1750000024000)
  *
  * กติกา:
- * - แท็กได้เฉพาะคนที่ปลดล็อกคลังภาพรุ่นนั้นแล้ว (point_transactions 'unlock_generation') หรือแอดมิน
+ * - แท็กได้เฉพาะคนที่ปลดล็อกคลังภาพรุ่นนั้นแล้ว (tr_point_transactions 'unlock_generation') หรือแอดมิน
  * - แท็กตัวเอง = ยอมรับทันที, แท็กเพื่อน = รอเจ้าตัวกดยอมรับ (ปฏิเสธ = ลบ)
  * - ลบแท็กได้: คนที่ถูกแท็ก, คนแท็ก (ตอนยังรอยอมรับ), แอดมิน
  */
@@ -47,7 +47,7 @@ export class NasTagService {
   async canTag(userId: number, role: string, generationLabel: string): Promise<boolean> {
     if (role === 'admin') return true;
     const { rows } = await pool.query(
-      `SELECT 1 FROM point_transactions WHERE user_id = $1 AND reason = 'unlock_generation' AND reference_id = $2 LIMIT 1`,
+      `SELECT 1 FROM tr_point_transactions WHERE user_id = $1 AND reason = 'unlock_generation' AND reference_id = $2 LIMIT 1`,
       [userId, generationLabel]
     );
     return rows.length > 0;
@@ -56,9 +56,9 @@ export class NasTagService {
   async listForPhoto(path: string, viewer: { id: number; role: string }): Promise<PhotoTag[]> {
     const { rows } = await pool.query(
       `SELECT t.id, t.tagged_user_id, u.name, t.status, t.tagged_by, tb.name AS tagged_by_name
-       FROM nas_photo_tags t
-       JOIN users u ON u.id = t.tagged_user_id
-       LEFT JOIN users tb ON tb.id = t.tagged_by
+       FROM tr_photo_tags t
+       JOIN ms_users u ON u.id = t.tagged_user_id
+       LEFT JOIN ms_users tb ON tb.id = t.tagged_by
        WHERE t.photo_path = $1
        ORDER BY t.created_at`,
       [path]
@@ -86,16 +86,16 @@ export class NasTagService {
       throw new NasTagError(`ต้องปลดล็อกคลังภาพ${parsed.generation}ก่อนจึงจะแท็กได้`);
     }
 
-    const { rows: target } = await pool.query(`SELECT id, name, status FROM users WHERE id = $1`, [taggedUserId]);
+    const { rows: target } = await pool.query(`SELECT id, name, status FROM ms_users WHERE id = $1`, [taggedUserId]);
     if (!target[0] || target[0].status !== 'approved') throw new NasTagError('ไม่พบสมาชิกที่ต้องการแท็ก');
 
     const isSelf = taggedUserId === tagger.id;
     const { rows: gen } = await pool.query(
-      `SELECT id FROM lookup_options WHERE category = 'generation' AND label = $1`,
+      `SELECT id FROM ms_generations WHERE label = $1`,
       [parsed.generation]
     );
     const { rows } = await pool.query(
-      `INSERT INTO nas_photo_tags (photo_path, generation_option_id, tagged_user_id, tagged_by, status, responded_at)
+      `INSERT INTO tr_photo_tags (photo_path, generation_id, tagged_user_id, tagged_by, status, responded_at)
        VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (photo_path, tagged_user_id) DO NOTHING
        RETURNING id`,
@@ -122,17 +122,17 @@ export class NasTagService {
   async respond(tagId: number, userId: number, accept: boolean): Promise<boolean> {
     const { rowCount } = accept
       ? await pool.query(
-          `UPDATE nas_photo_tags SET status = 'accepted', responded_at = now()
+          `UPDATE tr_photo_tags SET status = 'accepted', responded_at = now()
            WHERE id = $1 AND tagged_user_id = $2 AND status = 'pending'`,
           [tagId, userId]
         )
-      : await pool.query(`DELETE FROM nas_photo_tags WHERE id = $1 AND tagged_user_id = $2 AND status = 'pending'`, [tagId, userId]);
+      : await pool.query(`DELETE FROM tr_photo_tags WHERE id = $1 AND tagged_user_id = $2 AND status = 'pending'`, [tagId, userId]);
     return Boolean(rowCount);
   }
 
   async remove(tagId: number, viewer: { id: number; role: string }): Promise<boolean> {
     const { rowCount } = await pool.query(
-      `DELETE FROM nas_photo_tags
+      `DELETE FROM tr_photo_tags
        WHERE id = $1 AND ($3 OR tagged_user_id = $2 OR (status = 'pending' AND tagged_by = $2))`,
       [tagId, viewer.id, viewer.role === 'admin']
     );
@@ -142,7 +142,7 @@ export class NasTagService {
   async getAlbum(userId: number): Promise<{ tagged: AlbumPhoto[]; pending: AlbumPhoto[] }> {
     const { rows } = await pool.query(
       `SELECT t.id, t.photo_path, t.status, t.created_at, tb.name AS tagged_by_name
-       FROM nas_photo_tags t LEFT JOIN users tb ON tb.id = t.tagged_by
+       FROM tr_photo_tags t LEFT JOIN ms_users tb ON tb.id = t.tagged_by
        WHERE t.tagged_user_id = $1
        ORDER BY t.created_at DESC`,
       [userId]
@@ -171,7 +171,7 @@ export class NasTagService {
     if (q.length < 1) return [];
     const { rows } = await pool.query(
       `SELECT u.id, u.name, u.nickname, g.label AS generation
-       FROM users u LEFT JOIN lookup_options g ON g.id = u.generation_option_id
+       FROM ms_users u LEFT JOIN ms_generations g ON g.id = u.generation_id
        WHERE u.status = 'approved' AND u.role <> 'admin'
          AND (u.name ILIKE $1 OR u.nickname ILIKE $1 OR ($2 <> '' AND u.student_id LIKE $2 || '%'))
        ORDER BY u.name LIMIT 8`,

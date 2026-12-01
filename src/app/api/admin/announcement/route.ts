@@ -35,7 +35,7 @@ export async function POST(req: Request) {
     const adminUserId = user.id;
 
     const { rows: insertedPost } = await pool.query(
-      `INSERT INTO posts (published_by, title, content, category, status, pinned, published_at, created_at)
+      `INSERT INTO tr_posts (published_by, title, content, category, status, pinned, published_at, created_at)
        VALUES ($1, $2, $3, $4, 'published', $5, NOW(), NOW())
        RETURNING id, title, content, category, pinned, created_at`,
       [adminUserId, title.trim(), contentText?.trim() || '', category || 'ประกาศทางการ', pinned ? true : false]

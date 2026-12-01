@@ -18,6 +18,7 @@ export interface UserProfileData {
   studentStatus: string;
   expectedGraduationYear?: number | null;
   totalPoints: number;
+  lifetimePoints: number;
   avatarUrl: string | null;
   company: string | null;
   position: string | null;
@@ -108,20 +109,20 @@ export class UserDbService {
     const { rows } = await pool.query(`
       SELECT
         u.id, u.student_id, u.email, u.name, u.nickname, u.role, u.status, u.student_status,
-        u.expected_graduation_year, u.total_points, u.avatar_url, u.company, u.position, u.bio,
+        u.expected_graduation_year, u.total_points, u.lifetime_points, u.avatar_url, u.company, u.position, u.bio,
         u.show_hometown_on_map, u.show_workplace_on_map, u.is_available_for_mentorship, u.birth_date, u.created_at,
-        u.generation_option_id, u.province_option_id, u.work_province_id, u.career_option_id,
+        u.generation_id, u.hometown_location_id, u.work_location_id, u.career_type_id,
         u.facebook_url, u.line_id, u.phone, u.show_contact_on_map,
         u.show_email, u.show_birth_date, u.show_student_id, u.show_facebook, u.show_line_id,
         gen.label as generation,
         prov.label as province,
         work_prov.label as work_province,
         ct.label as career_type
-      FROM users u
-      LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
-      LEFT JOIN lookup_options prov ON prov.id = u.province_option_id
-      LEFT JOIN lookup_options work_prov ON work_prov.id = u.work_province_id
-      LEFT JOIN lookup_options ct ON ct.id = u.career_option_id
+      FROM ms_users u
+      LEFT JOIN ms_generations gen ON gen.id = u.generation_id
+      LEFT JOIN ms_locations prov ON prov.id = u.hometown_location_id
+      LEFT JOIN ms_locations work_prov ON work_prov.id = u.work_location_id
+      LEFT JOIN ms_career_types ct ON ct.id = u.career_type_id
       WHERE u.id = $1
     `, [userId]);
 
@@ -139,18 +140,19 @@ export class UserDbService {
       studentStatus: r.student_status,
       expectedGraduationYear: r.expected_graduation_year,
       totalPoints: r.total_points,
+      lifetimePoints: r.lifetime_points,
       avatarUrl: r.avatar_url,
       company: r.company,
       position: r.position,
       bio: r.bio,
       generation: r.generation,
-      generationOptionId: r.generation_option_id,
+      generationOptionId: r.generation_id,
       province: r.province,
-      provinceOptionId: r.province_option_id,
+      provinceOptionId: r.hometown_location_id,
       workProvince: r.work_province,
-      workProvinceId: r.work_province_id,
+      workProvinceId: r.work_location_id,
       careerType: r.career_type,
-      careerOptionId: r.career_option_id,
+      careerOptionId: r.career_type_id,
       showHometownOnMap: r.show_hometown_on_map,
       showWorkplaceOnMap: r.show_workplace_on_map,
       isAvailableForMentorship: Boolean(r.is_available_for_mentorship),
@@ -175,7 +177,7 @@ export class UserDbService {
   async getActivityLogs(userId: number): Promise<ActivityLogEntry[]> {
     const { rows } = await pool.query(`
       SELECT id, points, reason, created_at
-      FROM point_transactions
+      FROM tr_point_transactions
       WHERE user_id = $1
       ORDER BY created_at DESC
       LIMIT 30
@@ -191,6 +193,14 @@ export class UserDbService {
       hof_vote: 'ร่วมโหวตศิษย์เก่าดีเด่น Hall of Fame',
       unlock_generation: 'ตอบคำถามปลดล็อกคลังภาพรุ่น',
       birthday_wish: 'ส่งคำอวยพรวันเกิด',
+      // เมนูละลายแต้ม (shop_ = ใช้แต้ม ไม่นับในแต้มสะสม)
+      shop_star: 'ให้ดาวคำคมเพื่อน',
+      star_received: 'คำคมของคุณได้ดาว',
+      shop_title_create: 'ตั้งฉายาให้เพื่อน',
+      shop_title_agree: 'เห็นด้วยกับฉายาของเพื่อน',
+      shop_title_remove: 'ลบฉายาของตัวเอง',
+      shop_sticker_draw: 'สุ่มสติกเกอร์',
+      shop_sticker_refund: 'สุ่มได้สติกเกอร์ซ้ำ คืนแต้ม',
     };
     return rows.map((r) => {
       const signed = r.points > 0 ? `+${r.points}` : String(r.points);
@@ -222,7 +232,7 @@ export class UserDbService {
     if (updates.length === 0) return { success: true };
 
     values.push(userId);
-    await pool.query(`UPDATE users SET ${updates.join(', ')} WHERE id = $${values.length}`, values);
+    await pool.query(`UPDATE ms_users SET ${updates.join(', ')} WHERE id = $${values.length}`, values);
     return { success: true };
   }
 
@@ -298,7 +308,7 @@ export class UserDbService {
     if (data.avatarUrl !== undefined) {
       // data:image/... จาก client → บันทึกเป็นไฟล์ใน data/uploads/avatars แล้วเก็บแค่ path
       // (เดิมเก็บ base64 ลง users.avatar_url ตรงๆ ซึ่งถูกดึงไปทุกหน้า ทำให้ทุก query หนักตาม)
-      const { rows: cur } = await pool.query(`SELECT avatar_url FROM users WHERE id = $1`, [userId]);
+      const { rows: cur } = await pool.query(`SELECT avatar_url FROM ms_users WHERE id = $1`, [userId]);
       previousAvatar = cur[0]?.avatar_url ?? null;
       const avatar = await normalizeAvatarInput(data.avatarUrl);
       if (avatar !== previousAvatar) {
@@ -354,7 +364,7 @@ export class UserDbService {
     let requestedGenId: number | null = null;
     if (data.generationOptionId !== undefined) {
       const genRes = await pool.query(
-        `SELECT id FROM lookup_options WHERE category = 'generation' AND id = $1 LIMIT 1`,
+        `SELECT id FROM ms_generations WHERE id = $1 LIMIT 1`,
         [Number(data.generationOptionId)]
       );
       if (!genRes.rows.length) throw new Error('ไม่พบรุ่นที่เลือก');
@@ -363,16 +373,16 @@ export class UserDbService {
       // เลือกได้เฉพาะรุ่นที่มีข้อมูลจริงใน lookup_options เท่านั้น (ฝั่ง frontend ดึงตัวเลือก
       // จากที่นี่โดยตรงแล้ว) ถ้าไม่เจอแปลว่าไม่มีรุ่นนั้นจริงในระบบ ก็ไม่ต้องอัปเดต
       const genRes = await pool.query(
-        `SELECT id FROM lookup_options WHERE category = 'generation' AND label = $1 LIMIT 1`,
+        `SELECT id FROM ms_generations WHERE label = $1 LIMIT 1`,
         [data.generation]
       );
       if (genRes.rows.length > 0) requestedGenId = genRes.rows[0].id;
     }
     if (requestedGenId !== null) {
-      const { rows: cur } = await pool.query(`SELECT generation_option_id FROM users WHERE id = $1`, [userId]);
-      const currentGenId = cur[0]?.generation_option_id ?? null;
+      const { rows: cur } = await pool.query(`SELECT generation_id FROM ms_users WHERE id = $1`, [userId]);
+      const currentGenId = cur[0]?.generation_id ?? null;
       if (currentGenId === null) {
-        updates.push(`generation_option_id = $${idx++}`);
+        updates.push(`generation_id = $${idx++}`);
         values.push(requestedGenId);
       } else if (Number(currentGenId) !== Number(requestedGenId) && data.generationOptionId !== undefined) {
         // ทาง label (`generation` จากฟอร์ม yearbook) แค่ไม่อัปเดตรุ่น — ถ้า throw จะทำให้ชื่อ/bio ไม่ถูกบันทึกไปด้วย
@@ -380,20 +390,17 @@ export class UserDbService {
       }
     }
     if (data.provinceOptionId !== undefined) {
-      // จังหวัดภูมิลำเนา: อัปเดตทั้ง province_option_id และ hometown_province_id
-      // ให้ตรงกัน ตามรูปแบบเดียวกับตอนสมัครสมาชิก (src/app/api/auth/register/route.ts)
-      const provinceId = optionalId(data.provinceOptionId);
-      updates.push(`province_option_id = $${idx++}`);
-      values.push(provinceId);
-      updates.push(`hometown_province_id = $${idx++}`);
-      values.push(provinceId);
+      // จังหวัดภูมิลำเนา — เดิมมี 2 คอลัมน์ซ้ำกัน (province_option_id, hometown_province_id)
+      // รวมเหลือ hometown_location_id คอลัมน์เดียวใน migration 1750000032000
+      updates.push(`hometown_location_id = $${idx++}`);
+      values.push(optionalId(data.provinceOptionId));
     }
     if (data.workProvinceId !== undefined) {
-      updates.push(`work_province_id = $${idx++}`);
+      updates.push(`work_location_id = $${idx++}`);
       values.push(optionalId(data.workProvinceId));
     }
     if (data.careerOptionId !== undefined) {
-      updates.push(`career_option_id = $${idx++}`);
+      updates.push(`career_type_id = $${idx++}`);
       values.push(optionalId(data.careerOptionId));
     }
 
@@ -420,15 +427,15 @@ export class UserDbService {
 
     values.push(userId);
     await pool.query(
-      `UPDATE users SET ${updates.join(', ')} WHERE id = $${idx}`,
+      `UPDATE ms_users SET ${updates.join(', ')} WHERE id = $${idx}`,
       values
     );
 
     // ลบไฟล์รูปเดิมทิ้ง — ยกเว้นถูกใช้เป็น snapshot ผลประกาศ Hall of Fame อยู่ (ต้องคงไว้ตามวันประกาศ)
     if (previousAvatar) {
       const { rows: inUse } = await pool.query(
-        `SELECT 1 FROM hof_results WHERE snapshot_avatar = $1
-         UNION ALL SELECT 1 FROM users WHERE avatar_url = $1 LIMIT 1`,
+        `SELECT 1 FROM tr_hof_results WHERE snapshot_avatar = $1
+         UNION ALL SELECT 1 FROM ms_users WHERE avatar_url = $1 LIMIT 1`,
         [previousAvatar]
       );
       if (inUse.length === 0) await deleteAvatarFile(previousAvatar);
@@ -444,10 +451,10 @@ export class UserDbService {
               gen.label  AS generation,
               prov.label AS province,
               ct.label   AS career_type
-       FROM users u
-       LEFT JOIN lookup_options gen  ON gen.id  = u.generation_option_id
-       LEFT JOIN lookup_options prov ON prov.id = u.province_option_id
-       LEFT JOIN lookup_options ct   ON ct.id   = u.career_option_id
+       FROM ms_users u
+       LEFT JOIN ms_generations gen  ON gen.id  = u.generation_id
+       LEFT JOIN ms_locations prov ON prov.id = u.hometown_location_id
+       LEFT JOIN ms_career_types ct   ON ct.id   = u.career_type_id
        WHERE u.id = $1`,
       [userId]
     );
@@ -460,18 +467,16 @@ export class UserDbService {
       `
       select description, points, created_at from (
         select ('คอมเมนต์: ' || left(content, 40)) as description, points_earned as points, created_at
-        from post_interactions where user_id = $1 and type = 'comment'
+        from tr_post_interactions where user_id = $1 and type = 'comment'
         union all
-        select ('โหวตโพล: ' || (select question from polls where id = poll_votes.poll_id)) as description, points_awarded as points, voted_at as created_at
-        from poll_votes where user_id = $1
+        select ('โหวตโพล: ' || (select question from tr_polls where id = tr_poll_votes.poll_id)) as description, points_awarded as points, voted_at as created_at
+        from tr_poll_votes where user_id = $1
         union all
         select ('โหวต Hall of Fame (' ||
           case vote_category when 'same_generation' then 'ในรุ่น' else 'นอกรุ่น' end || ')') as description,
           points, voted_at as created_at
-        from hof_votes where voter_id = $1
-        union all
-        select 'ตอบคำถามปลดล็อกรูปเก่าสำเร็จ' as description, points_earned as points, verified_at as created_at
-        from photo_view_verifications where user_id = $1 and is_passed = true
+        from tr_hof_votes where voter_id = $1
+
       ) activity
       order by created_at desc
       `,
@@ -480,321 +485,6 @@ export class UserDbService {
     return rows;
   }
 
-  /** ดึงรูปภาพที่ผู้ใช้ถูกแท็กจริงจากตาราง photo_tags (ใช้ใน /api/user/photos) */
-  async getUserTaggedPhotos(userId: number) {
-    const { rows } = await pool.query(
-      `SELECT
-         pt.id as tag_id,
-         pt.tag_source,
-         ma.id,
-         ma.image_url,
-         ma.original_image_url,
-         ma.caption,
-         gen.label as generation,
-         u_by.name as tagged_by_name
-       FROM photo_tags pt
-       JOIN media_assets ma ON ma.id = pt.asset_id
-       LEFT JOIN lookup_options gen ON gen.id = ma.generation_option_id
-       LEFT JOIN users u_by ON u_by.id = pt.tagged_by
-       WHERE pt.tagged_user_id = $1
-       ORDER BY pt.id DESC`,
-      [userId]
-    );
-    return rows.map((r) => ({
-      id: r.id,
-      tag_id: r.tag_id,
-      image_url: r.image_url,
-      original_image_url: r.original_image_url,
-      caption: r.caption || 'รูปภาพกิจกรรม',
-      generation: r.generation,
-      tagged_by_name: r.tagged_by_name,
-    }));
-  }
-
-  /** ดึงรูปภาพที่ผู้ใช้ปลดล็อกจากการตอบคำถามจริงจาก photo_view_verifications (ใช้ใน /api/user/photos) */
-  async getUserUnlockedPhotos(userId: number) {
-    const { rows } = await pool.query(
-      `SELECT
-         pv.id as verification_id,
-         pv.verified_at,
-         ma.id,
-         ma.image_url,
-         ma.original_image_url,
-         ma.caption,
-         gen.label as generation
-       FROM photo_view_verifications pv
-       JOIN media_assets ma ON ma.id = pv.asset_id
-       LEFT JOIN lookup_options gen ON gen.id = ma.generation_option_id
-       WHERE pv.user_id = $1 AND pv.is_passed = true
-       ORDER BY pv.verified_at DESC`,
-      [userId]
-    );
-    return rows.map((r) => ({
-      id: r.id,
-      image_url: r.image_url,
-      original_image_url: r.original_image_url,
-      caption: r.caption || 'รูปภาพที่ปลดล็อก',
-      generation: r.generation,
-      verified_at: r.verified_at,
-    }));
-  }
-
-  // ---------------------------------------------------------------
-  // ฟังก์ชันด้านล่างย้ายมาจาก src/lib/db.ts (god-file) — ปัจจุบันไม่มี route ใดเรียกใช้
-  // คงไว้เพื่อรักษาพฤติกรรมเดิมทั้งหมด ไม่ได้ผูกกับ route ใดในตอนนี้
-  // ---------------------------------------------------------------
-
-  /** ดึงโปรไฟล์ตามรหัสนักศึกษา พร้อม gallery 3 รูปแรก (legacy, ยังไม่ได้ใช้งาน) */
-  async getUserProfileByStudentIdLegacy(studentId: string) {
-    const { rows } = await pool.query(
-      `select u.*, gen.label as generation, prov.label as province, ct.label as career_type
-       from users u
-       left join lookup_options gen on gen.id = u.generation_option_id
-       left join lookup_options prov on prov.id = u.province_option_id
-       left join lookup_options ct on ct.id = u.career_option_id
-       where u.student_id = $1`,
-      [studentId]
-    );
-    if (rows.length === 0) return null;
-    const user = rows[0];
-
-    const { rows: gallery } = await pool.query(
-      `select image_url from media_assets where owner_type = 'user_gallery' and owner_id = $1 order by sort_order limit 3`,
-      [user.id]
-    );
-
-    return { ...user, galleryImages: gallery.map((g) => g.image_url) };
-  }
-
-  /** ดึงโปรไฟล์ตาม id พร้อม gallery 3 รูปแรก (legacy, ยังไม่ได้ใช้งาน) */
-  async getUserProfileByIdLegacy(userId: number) {
-    const { rows } = await pool.query(
-      `select u.*, gen.label as generation, prov.label as province, ct.label as career_type
-       from users u
-       left join lookup_options gen on gen.id = u.generation_option_id
-       left join lookup_options prov on prov.id = u.province_option_id
-       left join lookup_options ct on ct.id = u.career_option_id
-       where u.id = $1`,
-      [userId]
-    );
-    if (rows.length === 0) return null;
-    const user = rows[0];
-
-    const { rows: gallery } = await pool.query(
-      `select image_url from media_assets where owner_type = 'user_gallery' and owner_id = $1 order by sort_order limit 3`,
-      [user.id]
-    );
-
-    return { ...user, galleryImages: gallery.map((g) => g.image_url) };
-  }
-
-  /** อัลบั้ม "รูปที่มีคุณ" รูปแบบเดิม (legacy, ยังไม่ได้ใช้งาน) */
-  async getTaggedPhotosLegacy(userId: number) {
-    const { rows } = await pool.query(`
-      select ma.*, u.name as tagged_by_name
-      from media_assets ma
-      join photo_tags pt on pt.asset_id = ma.id
-      left join users u on u.id = pt.tagged_by
-      where pt.tagged_user_id = $1
-      order by ma.created_at desc
-    `, [userId]);
-    return rows;
-  }
-
-  /** อัลบั้ม "รูปที่คุณตอบคำถาม" รูปแบบเดิม (legacy, ยังไม่ได้ใช้งาน) */
-  async getUnlockedPhotosLegacy(userId: number) {
-    const { rows } = await pool.query(`
-      select ma.*
-      from media_assets ma
-      join photo_view_verifications pvv on pvv.asset_id = ma.id
-      where pvv.user_id = $1 and pvv.is_passed = true
-      order by pvv.verified_at desc
-    `, [userId]);
-    return rows;
-  }
-
-  /** ดึงผู้ใช้ pending ทั้งหมด (legacy, ยังไม่ได้ใช้งาน — ถูกแทนที่ด้วย adminDbService.getPendingVerifications) */
-  async getPendingUsersLegacy() {
-    const { rows } = await pool.query(`
-      select u.id, u.student_id, u.name, u.email, u.student_status, u.created_at,
-        gen.label as generation,
-        prov.label as province,
-        (select v.status from user_verifications v
-         where v.user_id = u.id and v.source = 'registrar_api'
-         order by v.decided_at desc limit 1) as registrar_status
-      from users u
-      left join lookup_options gen on gen.id = u.generation_option_id
-      left join lookup_options prov on prov.id = u.province_option_id
-      where u.status = 'pending'
-      order by u.created_at desc
-    `);
-    return rows;
-  }
-
-  /** รายชื่อผู้ใช้ที่ approved ทั้งหมด สำหรับ autocomplete แท็กเพื่อน (legacy, ยังไม่ได้ใช้งาน) */
-  async getAllApprovedUsersLegacy() {
-    const { rows } = await pool.query(`select id, name from users where status = 'approved' order by name`);
-    return rows;
-  }
-
-  /** ดึงผู้ใช้ทั้งหมด พร้อม optional filter (legacy, ยังไม่ได้ใช้งาน) */
-  async getAllUsersLegacy(opts?: { status?: 'pending' | 'approved' | 'rejected'; role?: 'alumni' | 'admin'; generationId?: number }) {
-    const filters: string[] = [];
-    const params: unknown[] = [];
-    let i = 1;
-
-    if (opts?.status)       { filters.push(`u.status = $${i++}`);               params.push(opts.status); }
-    if (opts?.role)         { filters.push(`u.role = $${i++}`);                 params.push(opts.role); }
-    if (opts?.generationId) { filters.push(`u.generation_option_id = $${i++}`); params.push(opts.generationId); }
-
-    const where = filters.length > 0 ? 'WHERE ' + filters.join(' AND ') : '';
-    const { rows } = await pool.query(
-      `SELECT u.id, u.student_id, u.name, u.email, u.role, u.status,
-              u.total_points, u.student_status, u.created_at,
-              gen.label AS generation
-       FROM users u
-       LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
-       ${where}
-       ORDER BY u.created_at DESC`,
-      params
-    );
-    return rows;
-  }
-
-  /** ค้นหาศิษย์เก่าแบบ full-text (legacy, ยังไม่ได้ใช้งาน — ถูกแทนที่ด้วย alumniAggregator) */
-  async searchAlumniLegacy(
-    query: string,
-    opts?: { generationId?: number; provinceId?: number; careerId?: number; limit?: number }
-  ) {
-    const searchTerm = `%${query}%`;
-    const params: unknown[] = [searchTerm];
-    const filters: string[] = [
-      `(u.name ILIKE $1 OR u.company ILIKE $1 OR u.position ILIKE $1
-        OR gen.label ILIKE $1 OR prov.label ILIKE $1)`,
-    ];
-
-    let i = 2;
-    if (opts?.generationId) { filters.push(`u.generation_option_id = $${i++}`); params.push(opts.generationId); }
-    if (opts?.provinceId)   { filters.push(`u.province_option_id = $${i++}`);   params.push(opts.provinceId); }
-    if (opts?.careerId)     { filters.push(`u.career_option_id = $${i++}`);     params.push(opts.careerId); }
-
-    const limit = opts?.limit ?? 50;
-    const { rows } = await pool.query(
-      `SELECT u.id, u.name, u.position, u.company, u.avatar_url, u.total_points,
-              gen.label  AS generation,
-              prov.label AS province,
-              ct.label   AS career_type
-       FROM users u
-       LEFT JOIN lookup_options gen  ON gen.id  = u.generation_option_id
-       LEFT JOIN lookup_options prov ON prov.id = u.province_option_id
-       LEFT JOIN lookup_options ct   ON ct.id   = u.career_option_id
-       WHERE u.status = 'approved' AND ${filters.join(' AND ')}
-       ORDER BY u.total_points DESC, u.name
-       LIMIT ${limit}`,
-      params
-    );
-    return rows;
-  }
-
-  /** อัปเดต profile รูปแบบเดิม (legacy, ยังไม่ได้ใช้งาน — ถูกแทนที่ด้วย updateProfile) */
-  async updateUserProfileLegacy(
-    userId: number,
-    data: {
-      name?: string;
-      company?: string;
-      position?: string;
-      bio?: string;
-      avatar_url?: string;
-      career_option_id?: number | null;
-      province_option_id?: number | null;
-      hometown_province_id?: number | null;
-      work_province_id?: number | null;
-      show_hometown_on_map?: boolean;
-      show_workplace_on_map?: boolean;
-    }
-  ) {
-    const fields: string[] = [];
-    const values: unknown[] = [];
-    let idx = 1;
-
-    for (const [key, val] of Object.entries(data)) {
-      if (val === undefined) continue;
-      fields.push(`${key} = $${idx++}`);
-      values.push(val);
-    }
-    if (fields.length === 0) return null;
-
-    values.push(userId);
-    const { rows } = await pool.query(
-      `UPDATE users SET ${fields.join(', ')} WHERE id = $${idx} RETURNING *`,
-      values
-    );
-    return rows[0] ?? null;
-  }
-
-  /** อัปเดต map privacy รูปแบบเดิม (legacy, ยังไม่ได้ใช้งาน — ถูกแทนที่ด้วย updatePrivacySettings) */
-  async updateMapPrivacyLegacy(userId: number, opts: { showHometownOnMap?: boolean; showWorkplaceOnMap?: boolean }) {
-    const fields: string[] = [];
-    const params: unknown[] = [];
-    let i = 1;
-
-    if (opts.showHometownOnMap  !== undefined) { fields.push(`show_hometown_on_map = $${i++}`);  params.push(opts.showHometownOnMap); }
-    if (opts.showWorkplaceOnMap !== undefined) { fields.push(`show_workplace_on_map = $${i++}`); params.push(opts.showWorkplaceOnMap); }
-    if (fields.length === 0) return null;
-
-    params.push(userId);
-    const { rows } = await pool.query(
-      `UPDATE users SET ${fields.join(', ')} WHERE id = $${i}
-       RETURNING id, show_hometown_on_map, show_workplace_on_map`,
-      params
-    );
-    return rows[0] ?? null;
-  }
-
-  /** อัปเดต avatar_url (legacy, ยังไม่ได้ใช้งาน) */
-  async updateAvatarLegacy(userId: number, avatarUrl: string) {
-    const { rows } = await pool.query(
-      `UPDATE users SET avatar_url = $1 WHERE id = $2 RETURNING id, avatar_url`,
-      [avatarUrl, userId]
-    );
-    return rows[0] ?? null;
-  }
-
-  /** อนุมัติ user pending → approved (legacy, ยังไม่ได้ใช้งาน — ถูกแทนที่ด้วย adminDbService.decideUserVerification) */
-  async approveUserLegacy(userId: number, adminId: number) {
-    const { rows } = await pool.query(
-      `UPDATE users SET status = 'approved'
-       WHERE id = $1 AND status = 'pending'
-       RETURNING id, name, status`,
-      [userId]
-    );
-    if (rows.length > 0) {
-      await pool.query(
-        `INSERT INTO audit_logs (actor_id, action, target_type, target_id)
-         VALUES ($1, 'approve_user', 'user', $2)`,
-        [adminId, userId]
-      );
-    }
-    return rows[0] ?? null;
-  }
-
-  /** ปฏิเสธ user (legacy, ยังไม่ได้ใช้งาน) */
-  async rejectUserLegacy(userId: number, adminId: number, remark?: string) {
-    const { rows } = await pool.query(
-      `UPDATE users SET status = 'rejected'
-       WHERE id = $1 AND status = 'pending'
-       RETURNING id, name, status`,
-      [userId]
-    );
-    if (rows.length > 0) {
-      await pool.query(
-        `INSERT INTO audit_logs (actor_id, action, target_type, target_id, metadata)
-         VALUES ($1, 'reject_user', 'user', $2, $3)`,
-        [adminId, userId, JSON.stringify({ remark: remark ?? '' })]
-      );
-    }
-    return rows[0] ?? null;
-  }
 }
 
 export const userDbService = new UserDbService();

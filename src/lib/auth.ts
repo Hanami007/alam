@@ -24,6 +24,8 @@ export interface UserSession {
   status: 'pending' | 'approved' | 'rejected';
   student_status: 'studying' | 'alumni';
   total_points: number;
+  /** แต้มสะสมตลอดกาล (ไม่ลดเมื่อใช้แต้มในเมนูละลายแต้ม) ใช้คำนวณเลเวล */
+  lifetime_points: number;
   avatar_url?: string | null;
   company?: string | null;
   position?: string | null;
@@ -31,7 +33,7 @@ export interface UserSession {
   generation?: string | null;
   province?: string | null;
   career_type?: string | null;
-  generation_option_id?: number | null;
+  generation_id?: number | null;
   show_hometown_on_map: boolean;
   show_workplace_on_map: boolean;
   is_available_for_mentorship?: boolean;
@@ -64,10 +66,10 @@ export async function authenticateUser(identifier: string, password: string): Pr
   const trimmed = identifier.trim();
   const { rows } = await pool.query(
     `SELECT u.*, gen.label as generation, prov.label as province, ct.label as career_type
-     FROM users u
-     LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
-     LEFT JOIN lookup_options prov ON prov.id = u.province_option_id
-     LEFT JOIN lookup_options ct ON ct.id = u.career_option_id
+     FROM ms_users u
+     LEFT JOIN ms_generations gen ON gen.id = u.generation_id
+     LEFT JOIN ms_locations prov ON prov.id = u.hometown_location_id
+     LEFT JOIN ms_career_types ct ON ct.id = u.career_type_id
      WHERE u.student_id = $1 OR LOWER(u.email) = LOWER($1)
      LIMIT 1`,
     [trimmed]
@@ -104,7 +106,7 @@ export const LOGIN_RATE_LIMIT_MESSAGE = 'เข้าสู่ระบบผิ
 export async function isLoginRateLimited(identifier: string): Promise<boolean> {
   const { rows } = await pool.query(
     `SELECT COUNT(*)::int AS failed_count
-     FROM login_attempts
+     FROM sys_login_attempts
      WHERE identifier = $1 AND success = false
        AND created_at > now() - interval '${LOGIN_RATE_LIMIT_WINDOW_TEXT}'`,
     [identifier.trim().toLowerCase()]
@@ -116,11 +118,11 @@ export async function isLoginRateLimited(identifier: string): Promise<boolean> {
 export async function recordLoginAttempt(identifier: string, success: boolean): Promise<void> {
   try {
     await pool.query(
-      `INSERT INTO login_attempts (identifier, success) VALUES ($1, $2)`,
+      `INSERT INTO sys_login_attempts (identifier, success) VALUES ($1, $2)`,
       [identifier.trim().toLowerCase(), success]
     );
     // เก็บกวาดของเก่าแบบขี้เกียจ (opportunistic) ไม่ต้องมี cron แยกต่างหาก
-    await pool.query(`DELETE FROM login_attempts WHERE created_at < now() - interval '1 day'`);
+    await pool.query(`DELETE FROM sys_login_attempts WHERE created_at < now() - interval '1 day'`);
   } catch (err) {
     console.error('[recordLoginAttempt] failed:', err);
   }
@@ -132,14 +134,14 @@ export async function createSession(userId: number): Promise<string> {
   const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000);
 
   await pool.query(
-    `INSERT INTO sessions (id, user_id, expires_at) VALUES ($1, $2, $3)`,
+    `INSERT INTO sys_sessions (id, user_id, expires_at) VALUES ($1, $2, $3)`,
     [sessionId, userId, expiresAt]
   );
 
   // เก็บกวาด session ที่หมดอายุแล้วแบบขี้เกียจ (opportunistic) ไม่ต้องมี cron แยกต่างหาก —
   // ไม่มีตรงไหนในระบบเดิมลบแถวหมดอายุออกเลย ปล่อยไว้จะค้างสะสมในตารางไปเรื่อยๆ
   try {
-    await pool.query(`DELETE FROM sessions WHERE expires_at < now()`);
+    await pool.query(`DELETE FROM sys_sessions WHERE expires_at < now()`);
   } catch (err) {
     console.error('[createSession] expired session cleanup failed:', err);
   }
@@ -153,14 +155,14 @@ export async function getSessionUser(sessionId: string): Promise<UserSession | n
 
   const { rows } = await pool.query(
     `SELECT u.id, u.student_id, u.email, u.name, u.role, u.status, u.student_status,
-            u.total_points, u.avatar_url, u.company, u.position, u.bio, u.is_available_for_mentorship,
+            u.total_points, u.lifetime_points, u.avatar_url, u.company, u.position, u.bio, u.is_available_for_mentorship,
             u.show_hometown_on_map, u.show_workplace_on_map, u.birth_date,
             gen.label as generation, prov.label as province, ct.label as career_type
-     FROM sessions s
-     JOIN users u ON u.id = s.user_id
-     LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
-     LEFT JOIN lookup_options prov ON prov.id = u.province_option_id
-     LEFT JOIN lookup_options ct ON ct.id = u.career_option_id
+     FROM sys_sessions s
+     JOIN ms_users u ON u.id = s.user_id
+     LEFT JOIN ms_generations gen ON gen.id = u.generation_id
+     LEFT JOIN ms_locations prov ON prov.id = u.hometown_location_id
+     LEFT JOIN ms_career_types ct ON ct.id = u.career_type_id
      WHERE s.id = $1 AND s.expires_at > now() AND u.status = 'approved'`,
     [sessionId]
   );
@@ -171,7 +173,7 @@ export async function getSessionUser(sessionId: string): Promise<UserSession | n
 /** ลบ Session (Logout) */
 export async function deleteSession(sessionId: string): Promise<void> {
   if (!sessionId) return;
-  await pool.query(`DELETE FROM sessions WHERE id = $1`, [sessionId]);
+  await pool.query(`DELETE FROM sys_sessions WHERE id = $1`, [sessionId]);
 }
 
 // ─── เวลาใช้งานล่าสุด (users.last_active_at) — ใช้นับผู้ใช้ active ในหน้าแอดมิน ───────────────
@@ -186,7 +188,7 @@ function touchLastActive(userId: number): void {
   lastTouchedAt.set(userId, now);
   pool
     .query(
-      `UPDATE users SET last_active_at = now()
+      `UPDATE ms_users SET last_active_at = now()
        WHERE id = $1 AND (last_active_at IS NULL OR last_active_at < now() - interval '5 minutes')`,
       [userId]
     )

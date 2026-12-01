@@ -11,7 +11,7 @@ async function requireAdmin() {
 
 /**
  * POST /api/admin/hof-campaign/finalize
- * Lock TOP 10 → Snapshot เข้า hof_results
+ * Lock TOP 10 → Snapshot เข้า tr_hof_results
  * ทำได้แค่ครั้งเดียวต่อ campaign (re-finalize ได้ถ้า admin ต้องการแก้)
  *
  * Body: { "campaign_id": 2 }

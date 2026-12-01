@@ -101,7 +101,7 @@ export async function readAvatarFile(
   }
 }
 
-// ─── รูปในโพสต์ (post_images) ─────────────────────────────────────────────────
+// ─── รูปในโพสต์ (tr_post_images) ─────────────────────────────────────────────────
 
 export const POST_IMAGE_URL_PREFIX = '/api/uploads/posts/';
 const POST_IMAGE_DIR = path.join(UPLOAD_ROOT, 'posts');
@@ -115,7 +115,7 @@ export function isPostImageFileName(name: string): boolean {
   return POST_IMAGE_FILE_RE.test(name);
 }
 
-/** แปลง data URL เป็น webp ด้านยาวไม่เกิน 1600px (ตัด EXIF/GPS ทิ้ง) แล้วคืน path สำหรับเก็บใน post_images */
+/** แปลง data URL เป็น webp ด้านยาวไม่เกิน 1600px (ตัด EXIF/GPS ทิ้ง) แล้วคืน path สำหรับเก็บใน tr_post_images */
 export async function savePostImageFromDataUrl(dataUrl: string): Promise<string> {
   const match = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl);
   if (!match) throw new Error('รองรับเฉพาะรูป JPG, PNG หรือ WebP');
@@ -153,6 +153,58 @@ export async function readPostImageFile(fileName: string): Promise<{ data: Buffe
   if (!isPostImageFileName(fileName)) return null;
   try {
     return { data: await readFile(path.join(POST_IMAGE_DIR, fileName)), contentType: 'image/webp' };
+  } catch {
+    return null;
+  }
+}
+
+// ─── รูปสติกเกอร์ (ms_stickers) — แอดมินอัปโหลด ─────────────────────────────
+
+export const STICKER_URL_PREFIX = '/api/uploads/stickers/';
+const STICKER_DIR = path.join(UPLOAD_ROOT, 'stickers');
+const STICKER_FILE_RE = /^[a-f0-9-]{36}\.webp$/;
+const MAX_STICKER_BYTES = 2 * 1024 * 1024;
+const STICKER_SIDE = 512;
+
+export function isStickerFileName(name: string): boolean {
+  return STICKER_FILE_RE.test(name);
+}
+
+/** แปลงเป็น webp จัตุรัส 512px คงพื้นโปร่งใสไว้ (PNG ไดคัทหน้าอาจารย์) */
+export async function saveStickerFromDataUrl(dataUrl: string): Promise<string> {
+  const match = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl);
+  if (!match) throw new Error('รองรับเฉพาะรูป PNG, JPG หรือ WebP');
+  const buffer = Buffer.from(match[2], 'base64');
+  if (buffer.length === 0) throw new Error('ไฟล์รูปภาพว่างเปล่า');
+  if (buffer.length > MAX_STICKER_BYTES) throw new Error('รูปสติกเกอร์ต้องมีขนาดไม่เกิน 2MB');
+
+  let output: Buffer;
+  try {
+    output = await sharp(buffer)
+      .rotate()
+      .resize(STICKER_SIDE, STICKER_SIDE, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .webp({ quality: 88 })
+      .toBuffer();
+  } catch {
+    throw new Error('ไม่สามารถอ่านไฟล์รูปภาพนี้ได้');
+  }
+  const fileName = `${randomUUID()}.webp`;
+  await mkdir(STICKER_DIR, { recursive: true });
+  await writeFile(path.join(STICKER_DIR, fileName), output);
+  return `${STICKER_URL_PREFIX}${fileName}`;
+}
+
+export async function deleteStickerFile(imageUrl: string | null | undefined): Promise<void> {
+  if (!imageUrl?.startsWith(STICKER_URL_PREFIX)) return;
+  const fileName = imageUrl.slice(STICKER_URL_PREFIX.length);
+  if (!isStickerFileName(fileName)) return;
+  await unlink(path.join(STICKER_DIR, fileName)).catch(() => {});
+}
+
+export async function readStickerFile(fileName: string): Promise<{ data: Buffer; contentType: string } | null> {
+  if (!isStickerFileName(fileName)) return null;
+  try {
+    return { data: await readFile(path.join(STICKER_DIR, fileName)), contentType: 'image/webp' };
   } catch {
     return null;
   }

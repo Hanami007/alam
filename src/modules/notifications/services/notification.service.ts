@@ -11,7 +11,7 @@ export class NotificationDbService {
     referenceId?: string
   ) {
     const { rows } = await pool.query(
-      `INSERT INTO notifications (user_id, type, title, message, link, reference_id)
+      `INSERT INTO tr_notifications (user_id, type, title, message, link, reference_id)
        VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING *`,
       [userId, type, title, message, link ?? null, referenceId ? String(referenceId) : null]
@@ -21,7 +21,7 @@ export class NotificationDbService {
 
   /** แจ้งเตือนแอดมินทุกคนเมื่อมีคนสมัครใหม่ */
   async notifyAdminNewRegistration(newUserId: number, applicantName: string, generationLabel?: string) {
-    const { rows: admins } = await pool.query(`SELECT id FROM users WHERE role = 'admin'`);
+    const { rows: admins } = await pool.query(`SELECT id FROM ms_users WHERE role = 'admin'`);
     const genText = generationLabel ? ` (${generationLabel})` : '';
     for (const admin of admins) {
       await this.createNotification(
@@ -47,13 +47,13 @@ export class NotificationDbService {
     let batchmates: { id: number }[] = [];
     try {
       ({ rows: batchmates } = await pool.query(
-        `SELECT u.id FROM generation_leaders gl
-         JOIN users u ON u.id = gl.user_id
-         WHERE gl.generation_option_id = $1 AND u.status = 'approved' AND u.id != $2`,
+        `SELECT u.id FROM ms_generation_leaders gl
+         JOIN ms_users u ON u.id = gl.user_id
+         WHERE gl.generation_id = $1 AND u.status = 'approved' AND u.id != $2`,
         [generationOptionId, newUserId]
       ));
     } catch {
-      return; // ยังไม่ได้รัน migration generation_leaders
+      return; // ยังไม่ได้รัน migration ms_generation_leaders
     }
 
     const studentIdText = studentId ? ` (รหัส ${studentId})` : '';
@@ -73,7 +73,7 @@ export class NotificationDbService {
   async getUserNotifications(userId: number, limit = 20) {
     const { rows } = await pool.query(
       `SELECT id, user_id, type, title, message, link, reference_id, is_read, created_at
-       FROM notifications
+       FROM tr_notifications
        WHERE user_id = $1
        ORDER BY created_at DESC
        LIMIT $2`,
@@ -85,7 +85,7 @@ export class NotificationDbService {
   /** นับจำนวนการแจ้งเตือนที่ยังไม่ได้อ่าน */
   async getUnreadNotificationCount(userId: number): Promise<number> {
     const { rows } = await pool.query(
-      `SELECT COUNT(*)::int as count FROM notifications WHERE user_id = $1 AND is_read = false`,
+      `SELECT COUNT(*)::int as count FROM tr_notifications WHERE user_id = $1 AND is_read = false`,
       [userId]
     );
     return rows[0]?.count ?? 0;
@@ -94,7 +94,7 @@ export class NotificationDbService {
   /** ทำเครื่องหมายว่าอ่านแล้ว */
   async markNotificationAsRead(notifId: number, userId: number) {
     const { rows } = await pool.query(
-      `UPDATE notifications SET is_read = true WHERE id = $1 AND user_id = $2 RETURNING id, is_read`,
+      `UPDATE tr_notifications SET is_read = true WHERE id = $1 AND user_id = $2 RETURNING id, is_read`,
       [notifId, userId]
     );
     return rows[0] ?? null;
@@ -102,7 +102,7 @@ export class NotificationDbService {
 
   /** ทำเครื่องหมายว่าอ่านทั้งหมดแล้ว */
   async markAllNotificationsAsRead(userId: number) {
-    await pool.query(`UPDATE notifications SET is_read = true WHERE user_id = $1 AND is_read = false`, [userId]);
+    await pool.query(`UPDATE tr_notifications SET is_read = true WHERE user_id = $1 AND is_read = false`, [userId]);
     return { success: true };
   }
 }

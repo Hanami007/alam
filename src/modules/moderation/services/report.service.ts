@@ -5,7 +5,7 @@ import { FIELD_LIMITS } from '@/lib/field-limits';
 
 /**
  * รายงานเนื้อหา (Report) — สำหรับโพสต์/ความคิดเห็นที่หลุดตัวกรองคำ
- * ผู้ใช้กดรายงาน → เข้าคิว content_reports → แอดมินเลือก ซ่อน / ลบ / ยกเลิกรายงาน
+ * ผู้ใช้กดรายงาน → เข้าคิว tr_content_reports → แอดมินเลือก ซ่อน / ลบ / ยกเลิกรายงาน
  * การตัดสินใจทำทีละ "เนื้อหา" (รายงานที่ค้างทุกอันของเนื้อหาเดียวกันปิดพร้อมกัน)
  */
 
@@ -52,14 +52,14 @@ export class ReportDbService {
 
     const ownerSql =
       targetType === 'post'
-        ? `SELECT COALESCE(requested_by, published_by) AS owner_id FROM posts WHERE id = $1`
-        : `SELECT user_id AS owner_id FROM post_interactions WHERE id = $1 AND type = 'comment'`;
+        ? `SELECT COALESCE(requested_by, published_by) AS owner_id FROM tr_posts WHERE id = $1`
+        : `SELECT user_id AS owner_id FROM tr_post_interactions WHERE id = $1 AND type = 'comment'`;
     const { rows } = await pool.query(ownerSql, [targetId]);
     if (rows.length === 0) throw new Error('ไม่พบเนื้อหาที่ต้องการรายงาน');
     if (rows[0].owner_id === reporterId) throw new Error('ไม่สามารถรายงานเนื้อหาของตัวเองได้');
 
     const result = await pool.query(
-      `INSERT INTO content_reports (target_type, target_id, reported_by, reason, detail)
+      `INSERT INTO tr_content_reports (target_type, target_id, reported_by, reason, detail)
        VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (target_type, target_id, reported_by) DO NOTHING`,
       [targetType, targetId, reporterId, reason, cleanDetail]
@@ -86,10 +86,10 @@ export class ReportDbService {
          CASE WHEN r.target_type = 'post' THEN COALESCE(p.requested_by, p.published_by)
               ELSE c.user_id END AS author_id,
          CASE WHEN r.target_type = 'post' THEN p.is_hidden ELSE c.is_hidden END AS is_hidden
-       FROM content_reports r
-       JOIN users ru ON ru.id = r.reported_by
-       LEFT JOIN posts p ON r.target_type = 'post' AND p.id = r.target_id
-       LEFT JOIN post_interactions c ON r.target_type = 'comment' AND c.id = r.target_id
+       FROM tr_content_reports r
+       JOIN ms_users ru ON ru.id = r.reported_by
+       LEFT JOIN tr_posts p ON r.target_type = 'post' AND p.id = r.target_id
+       LEFT JOIN tr_post_interactions c ON r.target_type = 'comment' AND c.id = r.target_id
        WHERE ${statusFilter}
        GROUP BY r.target_type, r.target_id, p.id, c.id
        ORDER BY first_reported_at ASC
@@ -99,7 +99,7 @@ export class ReportDbService {
     const authorIds = [...new Set(rows.map((r) => r.author_id).filter(Boolean))];
     const authorNames = new Map<number, string>();
     if (authorIds.length > 0) {
-      const { rows: authors } = await pool.query(`SELECT id, name FROM users WHERE id = ANY($1::int[])`, [
+      const { rows: authors } = await pool.query(`SELECT id, name FROM ms_users WHERE id = ANY($1::int[])`, [
         authorIds,
       ]);
       for (const a of authors) authorNames.set(a.id, a.name);
@@ -123,7 +123,7 @@ export class ReportDbService {
 
   async countPending(): Promise<number> {
     const { rows } = await pool.query(
-      `SELECT COUNT(DISTINCT (target_type, target_id))::int AS n FROM content_reports WHERE status = 'pending'`
+      `SELECT COUNT(DISTINCT (target_type, target_id))::int AS n FROM tr_content_reports WHERE status = 'pending'`
     );
     return rows[0]?.n ?? 0;
   }
@@ -137,7 +137,7 @@ export class ReportDbService {
 
       let reportStatus: 'hidden' | 'deleted' | 'dismissed' | null = null;
       if (action === 'hide' || action === 'unhide') {
-        const table = targetType === 'post' ? 'posts' : 'post_interactions';
+        const table = targetType === 'post' ? 'tr_posts' : 'tr_post_interactions';
         const { rowCount } = await client.query(`UPDATE ${table} SET is_hidden = $1 WHERE id = $2`, [
           action === 'hide',
           targetId,
@@ -146,10 +146,10 @@ export class ReportDbService {
         reportStatus = action === 'hide' ? 'hidden' : null;
       } else if (action === 'delete') {
         if (targetType === 'post') {
-          // ใช้ขั้นตอนลบเดียวกับปุ่มลบในฟีด — ไฟล์รูปลบหลัง COMMIT (เดิมแถว post_images หายตาม cascade แต่ไฟล์ค้างบนดิสก์)
+          // ใช้ขั้นตอนลบเดียวกับปุ่มลบในฟีด — ไฟล์รูปลบหลัง COMMIT (เดิมแถว tr_post_images หายตาม cascade แต่ไฟล์ค้างบนดิสก์)
           imageUrls = (await deletePostCascade(client, targetId)).imageUrls;
         } else {
-          await client.query(`DELETE FROM post_interactions WHERE id = $1 AND type = 'comment'`, [targetId]);
+          await client.query(`DELETE FROM tr_post_interactions WHERE id = $1 AND type = 'comment'`, [targetId]);
         }
         reportStatus = 'deleted';
       } else if (action === 'dismiss') {
@@ -160,7 +160,7 @@ export class ReportDbService {
 
       if (reportStatus) {
         await client.query(
-          `UPDATE content_reports
+          `UPDATE tr_content_reports
            SET status = $1, resolved_by = $2, resolved_at = now()
            WHERE target_type = $3 AND target_id = $4 AND status = 'pending'`,
           [reportStatus, adminId, targetType, targetId]
@@ -168,9 +168,9 @@ export class ReportDbService {
       }
 
       await client.query(
-        `INSERT INTO audit_logs (actor_id, action, target_type, target_id, metadata)
+        `INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id, metadata)
          VALUES ($1, $2, $3, $4, $5)`,
-        [adminId, `report_${action}`, targetType, targetId, JSON.stringify({ source: 'content_reports' })]
+        [adminId, `report_${action}`, targetType, targetId, JSON.stringify({ source: 'tr_content_reports' })]
       );
 
       await client.query('COMMIT');

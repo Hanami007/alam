@@ -44,9 +44,9 @@ const USER_COLUMNS = `
   ct.label as career_type`;
 
 const USER_JOINS = `
-  LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
-  LEFT JOIN lookup_options prov ON prov.id = u.hometown_province_id
-  LEFT JOIN lookup_options ct ON ct.id = u.career_option_id`;
+  LEFT JOIN ms_generations gen ON gen.id = u.generation_id
+  LEFT JOIN ms_locations prov ON prov.id = u.hometown_location_id
+  LEFT JOIN ms_career_types ct ON ct.id = u.career_type_id`;
 
 function generationNumberOf(label: string | null | undefined): number | null {
   const n = parseInt(String(label ?? '').replace(/[^0-9]/g, ''), 10);
@@ -95,7 +95,7 @@ export class AlumniAggregatorService {
     const isAdmin = viewer?.role === 'admin';
     const mjuStudents = await apimju.searchStudents({ query: params.query, generation: params.generation });
 
-    const { rows: dbUsers } = await pool.query(`SELECT ${USER_COLUMNS} FROM users u ${USER_JOINS} WHERE u.status = 'approved'`);
+    const { rows: dbUsers } = await pool.query(`SELECT ${USER_COLUMNS} FROM ms_users u ${USER_JOINS} WHERE u.status = 'approved'`);
     const dbUserByStudentId = new Map<string, any>();
     for (const u of dbUsers) if (u.student_id) dbUserByStudentId.set(u.student_id, u);
 
@@ -151,7 +151,7 @@ export class AlumniAggregatorService {
 
     if (typeof studentIdOrDbId === 'number' || /^\d+$/.test(String(studentIdOrDbId))) {
       const id = Number(studentIdOrDbId);
-      const { rows } = await pool.query(`SELECT ${USER_COLUMNS} FROM users u ${USER_JOINS} WHERE u.id = $1`, [id]);
+      const { rows } = await pool.query(`SELECT ${USER_COLUMNS} FROM ms_users u ${USER_JOINS} WHERE u.id = $1`, [id]);
       const dbUser = rows[0];
       if (dbUser) {
         const isOwner = viewer?.id === dbUser.id;

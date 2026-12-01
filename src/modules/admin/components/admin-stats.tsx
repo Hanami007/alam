@@ -13,7 +13,6 @@ import {
   Heart,
   HeartHandshake,
   Image as ImageIcon,
-  Layers,
   Loader2,
   LogIn,
   MapPin,
@@ -41,7 +40,7 @@ import type { AdminStats as AdminStatsData, CountItem } from '@/modules/admin/se
 
 const nf = new Intl.NumberFormat('th-TH');
 
-type AdminTab = 'users' | 'reports' | 'posts' | 'members';
+type AdminTab = 'users' | 'reports' | 'members';
 
 function monthLabel(yyyyMm: string, withYear = false) {
   const [y, m] = yyyyMm.split('-').map(Number);
@@ -106,26 +105,79 @@ function Empty({ text = 'ยังไม่มีข้อมูล' }: { text?:
   return <p className="rounded-2xl bg-slate-50 py-8 text-center text-xs text-slate-400">{text}</p>;
 }
 
-/** แท่งแนวนอนบนแถบพื้น (ขั้นสีอ่อนของ ramp เดียวกัน) — ตัวเลขอยู่ท้ายแถว ใช้แทนตาราง */
-function HBarChart({ items, unit = 'คน', empty }: { items: CountItem[]; unit?: string; empty?: string }) {
+/**
+ * กราฟแท่งแนวตั้ง — แท่งสูงสุดสีเข้ม ที่เหลือสีอ่อนของ ramp เดียวกัน ตัวเลขอยู่บนหัวแท่ง
+ * sort='asc' เรียงจากน้อยไปมาก (ซ้าย→ขวา) ส่วนข้อมูลที่มีลำดับในตัวอยู่แล้ว (เช่น รุ่น) ใช้ 'none'
+ * stripPrefix ตัดคำซ้ำหน้าป้าย (เช่น "รุ่น ") ให้ป้ายใต้แท่งสั้นลง แล้วไปบอกครั้งเดียวที่ axisLabel
+ */
+function VBarChart({
+  items,
+  unit = 'คน',
+  empty,
+  sort = 'asc',
+  stripPrefix,
+  axisLabel,
+}: {
+  items: CountItem[];
+  unit?: string;
+  empty?: string;
+  sort?: 'asc' | 'none';
+  stripPrefix?: string;
+  axisLabel?: string;
+}) {
   if (items.length === 0) return <Empty text={empty} />;
-  const max = Math.max(...items.map((i) => i.count), 1);
+  const rows = sort === 'asc' ? [...items].sort((a, b) => a.count - b.count) : items;
+  const max = Math.max(...rows.map((i) => i.count), 1);
+  // แท่งเยอะ (> 12) ตัวเลขบนหัวแท่งจะชนกัน — แสดงเฉพาะแท่งสูงสุด ที่เหลือดูจาก tooltip
+  const dense = rows.length > 12;
+  const shortLabel = (label: string) => (stripPrefix && label.startsWith(stripPrefix) ? label.slice(stripPrefix.length) : label);
+
   return (
-    <ul className="space-y-3">
-      {items.map((item) => (
-        <li key={item.label} title={`${item.label}: ${nf.format(item.count)} ${unit}`}>
-          <div className="mb-1 flex items-baseline justify-between gap-3">
-            <span className="truncate text-xs font-medium text-slate-600">{item.label}</span>
-            <span className="shrink-0 text-xs font-bold tabular-nums text-slate-800">
-              {nf.format(item.count)} <span className="font-normal text-slate-400">{unit}</span>
-            </span>
-          </div>
-          <div className="h-2.5 w-full rounded-[4px] bg-indigo-50">
-            <div className="h-full rounded-[4px] bg-indigo-500" style={{ width: `${Math.max((item.count / max) * 100, 3)}%` }} />
-          </div>
-        </li>
-      ))}
-    </ul>
+    <div>
+      <div className="relative h-48">
+        {[1 / 3, 2 / 3].map((f) => (
+          <div key={f} className="absolute inset-x-0 border-t border-slate-100" style={{ bottom: `${f * 80}%` }} />
+        ))}
+        <div className="relative flex h-full items-end gap-2 border-b border-slate-200 sm:gap-3">
+          {rows.map((item) => {
+            const isMax = item.count === max;
+            return (
+              <div
+                key={item.label}
+                className="group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end"
+                title={`${item.label}: ${nf.format(item.count)} ${unit}`}
+              >
+                {(!dense || isMax) && (
+                  <span className={`mb-1 text-[11px] font-bold tabular-nums ${isMax ? 'text-indigo-700' : 'text-slate-500'}`}>
+                    {nf.format(item.count)}
+                  </span>
+                )}
+                <div
+                  className={`w-full max-w-10 rounded-t-[6px] transition-colors ${
+                    isMax ? 'bg-indigo-500 group-hover:bg-indigo-600' : 'bg-indigo-200 group-hover:bg-indigo-300'
+                  }`}
+                  style={{ height: `${Math.max((item.count / max) * 80, 2)}%` }}
+                />
+                <div className="pointer-events-none absolute bottom-full z-10 mb-1 hidden whitespace-nowrap rounded-lg bg-slate-900 px-2 py-1 text-[11px] text-white shadow-lg group-hover:block">
+                  {item.label} · {nf.format(item.count)} {unit}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div className="mt-2 flex gap-2 sm:gap-3">
+        {rows.map((item) => (
+          <span
+            key={item.label}
+            className="line-clamp-2 min-w-0 flex-1 break-words text-center text-[10px] leading-tight text-slate-500 sm:text-[11px]"
+          >
+            {shortLabel(item.label)}
+          </span>
+        ))}
+      </div>
+      {axisLabel && <p className="mt-1.5 text-center text-[10px] font-semibold text-slate-400">{axisLabel}</p>}
+    </div>
   );
 }
 
@@ -227,14 +279,13 @@ function AttentionChip({
 
 const ENGAGEMENT_LABELS: Record<keyof AdminStatsData['engagement'], string> = {
   publishedPosts: 'โพสต์ที่เผยแพร่',
-  pendingPostRequests: 'คำขอโพสต์รอตรวจ',
   comments: 'ความคิดเห็น',
   postReactions: 'ถูกใจโพสต์',
   commentReactions: 'ถูกใจความคิดเห็น',
   pollVotes: 'โหวตโพล',
-  yearbookLikes: 'ถูกใจหนังสือรุ่น',
+  yearbookStars: 'ดาวหนังสือรุ่น',
   hofVotesCurrentCampaign: 'โหวต HOF รอบปัจจุบัน',
-  photos: 'รูปภาพในระบบ',
+  photos: 'รูป NAS ที่มีการแท็ก',
   postsLast30Days: 'โพสต์ใหม่ 30 วัน',
   commentsLast30Days: 'ความคิดเห็นใหม่ 30 วัน',
 };
@@ -414,10 +465,9 @@ export function AdminStats({ onNavigate }: { onNavigate?: (tab: AdminTab) => voi
       </section>
 
       {/* ── งานค้าง ───────────────────────────────────────────────────── */}
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         <AttentionChip icon={UserCheck} label="สมาชิกรออนุมัติ" value={m.pending} onClick={onNavigate && (() => onNavigate('users'))} />
         <AttentionChip icon={Flag} label="รายงานเนื้อหา" value={stats.moderation.pendingReports} onClick={onNavigate && (() => onNavigate('reports'))} />
-        <AttentionChip icon={Layers} label="คำขอโพสต์" value={e.pendingPostRequests} onClick={onNavigate && (() => onNavigate('posts'))} />
       </div>
 
       {/* ── สมาชิก ───────────────────────────────────────────────────── */}
@@ -439,16 +489,16 @@ export function AdminStats({ onNavigate }: { onNavigate?: (tab: AdminTab) => voi
         <SectionTitle icon={MapPin} title="ข้อมูลศิษย์เก่า" caption="นับเฉพาะสมาชิกที่อนุมัติแล้ว" />
         <div className="grid gap-4 lg:grid-cols-2">
           <Card title="สมาชิกตามรุ่น" subtitle="เรียงตามรุ่น">
-            <HBarChart items={stats.byGeneration} />
+            <VBarChart items={stats.byGeneration} sort="none" stripPrefix="รุ่น " axisLabel="รุ่น" />
           </Card>
-          <Card title="ประเภทสายงาน" subtitle="เฉพาะคนที่กรอกที่ทำงาน">
-            <HBarChart items={stats.careerTypes} empty="ยังไม่มีใครกรอกที่ทำงาน" />
+          <Card title="ประเภทสายงาน" subtitle="เฉพาะคนที่กรอกที่ทำงาน · เรียงน้อยไปมาก">
+            <VBarChart items={stats.careerTypes} empty="ยังไม่มีใครกรอกที่ทำงาน" />
           </Card>
-          <Card title="จังหวัดภูมิลำเนา" subtitle="8 อันดับแรก">
-            <HBarChart items={stats.hometownProvinces} />
+          <Card title="จังหวัดภูมิลำเนา" subtitle="8 อันดับแรก · เรียงน้อยไปมาก">
+            <VBarChart items={stats.hometownProvinces} />
           </Card>
-          <Card title="สถานที่ทำงาน" subtitle="8 อันดับแรก รวมต่างประเทศ">
-            <HBarChart items={stats.workLocations} empty="ยังไม่มีใครกรอกที่ทำงาน" />
+          <Card title="สถานที่ทำงาน" subtitle="8 อันดับแรก รวมต่างประเทศ · เรียงน้อยไปมาก">
+            <VBarChart items={stats.workLocations} empty="ยังไม่มีใครกรอกที่ทำงาน" />
           </Card>
         </div>
         <div className="grid gap-4 lg:grid-cols-2">
@@ -499,7 +549,7 @@ export function AdminStats({ onNavigate }: { onNavigate?: (tab: AdminTab) => voi
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <StatTile icon={Newspaper} tone="bg-indigo-50 text-indigo-600" label="โพสต์ที่เผยแพร่" value={e.publishedPosts} hint={`ใหม่ ${nf.format(e.postsLast30Days)} ใน 30 วัน`} />
           <StatTile icon={MessageCircle} tone="bg-sky-50 text-sky-600" label="ความคิดเห็น" value={e.comments} hint={`ใหม่ ${nf.format(e.commentsLast30Days)} ใน 30 วัน`} />
-          <StatTile icon={Heart} tone="bg-rose-50 text-rose-500" label="ถูกใจโพสต์" value={e.postReactions} hint={`ความคิดเห็น ${nf.format(e.commentReactions)} · หนังสือรุ่น ${nf.format(e.yearbookLikes)}`} />
+          <StatTile icon={Heart} tone="bg-rose-50 text-rose-500" label="ถูกใจโพสต์" value={e.postReactions} hint={`ความคิดเห็น ${nf.format(e.commentReactions)} · ดาวหนังสือรุ่น ${nf.format(e.yearbookStars)}`} />
           <StatTile icon={Vote} tone="bg-amber-50 text-amber-600" label="โหวตโพล" value={e.pollVotes} hint={`โหวต HOF รอบนี้ ${nf.format(e.hofVotesCurrentCampaign)}`} />
         </div>
       </div>

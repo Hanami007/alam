@@ -25,6 +25,7 @@ import {
   Sparkles,
   BookOpen,
   PartyPopper,
+  Coins,
 } from 'lucide-react';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { ReactNode } from 'react';
@@ -46,7 +47,11 @@ const NOTIF_ICON_MAP: Record<string, { icon: any; bg: string; color: string }> =
   admin_pending: { icon: Shield, bg: 'bg-amber-100', color: 'text-amber-600' },
   batchmate_pending: { icon: User, bg: 'bg-indigo-100', color: 'text-indigo-600' },
   system: { icon: Bell, bg: 'bg-slate-100', color: 'text-slate-600' },
-  comment: { icon: MessageSquare, bg: 'bg-slate-100', color: 'text-slate-600' },
+  comment: { icon: MessageSquare, bg: 'bg-sky-100', color: 'text-sky-600' },
+  comment_reply: { icon: MessageSquare, bg: 'bg-indigo-100', color: 'text-indigo-600' },
+  shop_star: { icon: Star, bg: 'bg-amber-100', color: 'text-amber-600' },
+  shop_title: { icon: Award, bg: 'bg-purple-100', color: 'text-purple-600' },
+  shop_sticker: { icon: PartyPopper, bg: 'bg-pink-100', color: 'text-pink-600' },
   general: { icon: MessageSquare, bg: 'bg-slate-100', color: 'text-slate-600' },
 };
 const DEFAULT_NOTIF_ICON = NOTIF_ICON_MAP.general;
@@ -85,6 +90,7 @@ const MAIN_NAV = [
   { href: '/map', label: 'แผนที่ศิษย์เก่า', icon: MapPin },
   { href: '/gallery', label: 'คลังภาพเก่า', icon: ImageIcon },
   { href: '/search', label: 'หนังสือรุ่น', icon: BookOpen },
+  { href: '/shop', label: 'ละลายแต้ม', icon: Coins },
 ];
 
 interface NavItem {
@@ -198,7 +204,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       .then((u) => {
         if (u && !u.error) {
           const points = u.totalPoints ?? u.total_points ?? 0;
-          const level = Math.floor(points / 20) + 1;
+          // เลเวลคิดจากแต้มสะสมตลอดกาล (ใช้แต้มในเมนูละลายแต้มแล้วเลเวลไม่ลด)
+          const level = Math.floor((u.lifetimePoints ?? u.lifetime_points ?? points) / 20) + 1;
           setCurrentUser({
             id: u.id,
             name: u.name,
@@ -233,11 +240,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       setCurrentUser((prev: any) => {
         const newPoints = (prev.points ?? 0) + added;
-        const newLevel = Math.floor(newPoints / 20) + 1;
+        // เลเวลคิดจากแต้มสะสม (ดึงค่าจริงจาก DB ด้านล่าง) — ระหว่างรอ ห้ามให้เลเวลลดตอนใช้แต้ม
         return {
           ...prev,
           points: newPoints,
-          level: newLevel,
+          level: added > 0 ? Math.max(prev.level ?? 1, Math.floor(newPoints / 20) + 1) : prev.level,
         };
       });
 
@@ -856,6 +863,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {[
           { href: '/feed', label: 'วอลล์', icon: Sparkles },
           { href: '/search', label: 'หนังสือรุ่น', icon: BookOpen },
+          { href: '/shop', label: 'ละลายแต้ม', icon: Coins },
           { href: '/hall-of-fame', label: 'ดีเด่น', icon: Star },
           { href: '/map', label: 'แผนที่', icon: MapPin },
           { href: '/gallery', label: 'ภาพเก่า', icon: ImageIcon },
@@ -867,7 +875,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 px-2 transition-all active:scale-90 ${
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 px-1 transition-all active:scale-90 ${
                 isActive ? 'text-primary font-bold' : 'text-slate-500 hover:text-slate-800 font-medium'
               }`}
             >

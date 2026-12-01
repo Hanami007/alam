@@ -90,7 +90,7 @@ export async function POST(req: Request) {
 
     // ตรวจสอบความซ้ำซ้อนของ student_id และ email
     const { rows: existing } = await pool.query(
-      `SELECT id, student_id, email FROM users WHERE student_id = $1 OR email = $2`,
+      `SELECT id, student_id, email FROM ms_users WHERE student_id = $1 OR email = $2`,
       [trimmedStudentId, trimmedEmail]
     );
 
@@ -119,7 +119,7 @@ export async function POST(req: Request) {
     const genCode = `gen-${genNumber}`;
     let resolvedGenerationId: number;
     const { rows: autoGenRows } = await pool.query(
-      `SELECT id FROM lookup_options WHERE category = 'generation' AND code = $1 LIMIT 1`,
+      `SELECT id FROM ms_generations WHERE code = $1 LIMIT 1`,
       [genCode]
     );
     if (autoGenRows.length > 0) {
@@ -129,20 +129,18 @@ export async function POST(req: Request) {
       // แทนที่จะปล่อยให้สมัครไม่ได้แล้วต้องรอโปรแกรมเมอร์มา insert เพิ่มด้วยมือทุกปีไปตลอดกาล
       // ON CONFLICT กันแถวซ้ำกรณีมีคนรุ่นเดียวกันสมัครพร้อมกันหลายคน (race condition)
       const { rows: createdGenRows } = await pool.query(
-        `INSERT INTO lookup_options (category, code, label, extra)
-         VALUES ('generation', $1, $2, $3::jsonb)
-         ON CONFLICT (category, code) DO UPDATE SET category = EXCLUDED.category
+        `INSERT INTO ms_generations (code, label, gen_number, entry_year_be, student_id_prefix, year_start, year_end)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (code) DO UPDATE SET code = EXCLUDED.code
          RETURNING id`,
         [
           genCode,
           `รุ่น ${genNumber}`,
-          JSON.stringify({
-            prefix: String(genNumber + 37),
-            gen_number: genNumber,
-            entry_year_be: parsedId.entryYearBE,
-            year_start: parsedId.entryYearBE - 543,
-            year_end: parsedId.entryYearBE - 543 + 4,
-          }),
+          genNumber,
+          parsedId.entryYearBE,
+          String(genNumber + 37),
+          parsedId.entryYearBE - 543,
+          parsedId.entryYearBE - 543 + 4,
         ]
       );
       resolvedGenerationId = createdGenRows[0].id;
@@ -196,23 +194,22 @@ export async function POST(req: Request) {
     // บันทึกลงฐานข้อมูล users ด้วยสถานะ pending — ต้องให้เพื่อนร่วมรุ่นหรือแอดมินยืนยันตัวตนก่อน
     // (เดิมให้ approved ทันที ใครก็กรอกรหัสนักศึกษาของคนอื่นแล้วเข้าระบบได้เลย)
     const { rows: newUserRows } = await pool.query(
-      `INSERT INTO users (
+      `INSERT INTO ms_users (
         student_id,
         name,
         email,
         password_hash,
         avatar_url,
-        generation_option_id,
-        province_option_id,
-        hometown_province_id,
+        generation_id,
+        hometown_location_id,
         show_hometown_on_map,
         student_status,
         admission_year,
         expected_graduation_year,
         company,
         position,
-        career_option_id,
-        work_province_id,
+        career_type_id,
+        work_location_id,
         show_workplace_on_map,
         bio,
         is_available_for_mentorship,
@@ -229,9 +226,9 @@ export async function POST(req: Request) {
         phone,
         role,
         status
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21,
                 $22, $23, $24, $25, $26, $27, $28, $29, 'alumni', 'pending')
-      RETURNING id, student_id, name, email, student_status, generation_option_id, province_option_id, status`,
+      RETURNING id, student_id, name, email, student_status, generation_id, hometown_location_id, status`,
       [
         trimmedStudentId,
         name.trim(),
@@ -270,8 +267,8 @@ export async function POST(req: Request) {
 
     // ดึงชื่อรุ่นสำหรับข้อความแจ้งเตือน
     const { rows: genRows } = await pool.query(
-      `SELECT label FROM lookup_options WHERE id = $1`,
-      [newUser.generation_option_id]
+      `SELECT label FROM ms_generations WHERE id = $1`,
+      [newUser.generation_id]
     );
     const genLabel = genRows[0]?.label;
 
@@ -285,7 +282,7 @@ export async function POST(req: Request) {
     // 2. ส่ง Notification แจ้งเตือนไปยังเพื่อนร่วมรุ่นที่อนุมัติแล้ว
     try {
       await notificationDbService.notifyBatchmatesNewRegistration(
-        newUser.generation_option_id,
+        newUser.generation_id,
         newUser.id,
         newUser.name,
         newUser.student_id
@@ -297,7 +294,7 @@ export async function POST(req: Request) {
     // 3. บันทึกประวัติความยินยอม (Consent Audit Trail)
     try {
       await pool.query(
-        `INSERT INTO audit_logs (actor_id, action, target_type, target_id, metadata)
+        `INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id, metadata)
          VALUES ($1, $2, $3, $4, $5)`,
         [
           newUser.id,

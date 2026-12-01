@@ -66,6 +66,8 @@ import {
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { PostImagePicker } from './post-image-picker';
 import { PostImageGrid } from './post-image-grid';
+import { PostEditDialog, type PostEditResult } from './post-edit-dialog';
+import { StickerFace } from '@/modules/shop/components/shop-parts';
 
 interface Comment {
   id: number;
@@ -74,11 +76,27 @@ interface Comment {
   author: string;
   userAvatar?: string;
   isAvailableForMentorship?: boolean;
-  parentCommentId?: number | null;
+  /** ผู้เขียนความคิดเห็น (ใช้ตรวจสิทธิ์แก้ไข/ลบฝั่งหน้าเว็บ — server ตรวจซ้ำ) */
+  userId?: number;
+  /** ความคิดเห็นหลักที่คำตอบนี้อยู่ใต้ (ไม่มี = ความคิดเห็นหลัก) */
+  parentId?: number | null;
+  replyToName?: string;
+  editedAt?: string;
+  /** ความคิดเห็นชั่วคราวที่กำลังส่ง ยังไม่มี id จริงใน DB */
+  pending?: boolean;
+  /** สติกเกอร์จากเมนูละลายแต้ม */
+  sticker?: FeedSticker;
   likeCount?: number;
   likedByMe?: boolean;
   myEmoji?: string;
   topEmoji?: string;
+}
+
+interface FeedSticker {
+  id: number;
+  name: string;
+  imageUrl: string | null;
+  emoji: string | null;
 }
 
 interface CommentLikeState {
@@ -132,6 +150,9 @@ interface Post {
   isAvailableForMentorship?: boolean;
   poll?: PollData;
   images?: string[];
+  authorId?: number;
+  authorRole?: string;
+  editedAt?: string;
 }
 
 
@@ -243,6 +264,22 @@ export function FeedList({
   const [submittingComment, setSubmittingComment] = useState<Record<number, boolean>>({});
   const [copiedId, setCopiedId] = useState<number | null>(null);
 
+  // เปิดจากการแจ้งเตือน (/feed#post-12) — โพสต์โหลดทีหลังหน้า เบราว์เซอร์จึงเลื่อนไปเองไม่ได้
+  // รอให้โพสต์นั้นมาถึงแล้วเปิดกล่องความคิดเห็นและเลื่อนไปหา (ทำครั้งเดียวต่อ hash)
+  const handledHashRef = useRef<string | null>(null);
+  useEffect(() => {
+    const match = window.location.hash.match(/^#post-(\d+)$/);
+    if (!match || handledHashRef.current === window.location.hash) return;
+    const postId = Number(match[1]);
+    if (!posts.some((p) => p.id === postId)) return;
+    handledHashRef.current = window.location.hash;
+    const timer = setTimeout(() => {
+      setOpenComments((prev) => ({ ...prev, [postId]: true }));
+      document.getElementById(`post-${postId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [posts]);
+
   // Reaction Picker Popover State
   const [activeReactionPicker, setActiveReactionPicker] = useState<number | null>(null);
   // หน่วงการปิดไว้ให้เลื่อนเมาส์จากปุ่มขึ้นไปที่แถบอีโมจิทัน (ระหว่างนั้นเมาส์อยู่นอกทั้งสองชิ้น)
@@ -274,7 +311,20 @@ export function FeedList({
   // ค่าที่ผู้ใช้กดในหน้านี้ (ทับค่าจาก server) — ค่าตั้งต้นมาจาก commentLikeFromServer
   const [commentLikes, setCommentLikes] = useState<Record<number, CommentLikeState>>({});
   const [activeCommentReactionPicker, setActiveCommentReactionPicker] = useState<number | null>(null);
-  const [replyTargets, setReplyTargets] = useState<Record<number, { commentId: number; authorName: string } | null>>({});
+  const [replyTargets, setReplyTargets] = useState<
+    Record<number, { commentId: number; threadId: number; authorName: string } | null>
+  >({});
+  const commentInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
+  // id ชั่วคราวของความคิดเห็นที่กำลังส่ง — ติดลบไว้ ไม่ชนกับ id จริงใน DB
+  const nextTempCommentId = useRef(-1);
+  const [editingComment, setEditingComment] = useState<{ id: number; text: string } | null>(null);
+  const [savingCommentEdit, setSavingCommentEdit] = useState(false);
+  const [confirmDeleteCommentId, setConfirmDeleteCommentId] = useState<number | null>(null);
+  const [editingPost, setEditingPost] = useState<Post | null>(null);
+  // สติกเกอร์ในคอมเมนต์ — โหลดคลังของฉันครั้งแรกที่เปิดกล่องเลือก
+  const [stickerPickerPostId, setStickerPickerPostId] = useState<number | null>(null);
+  const [myStickers, setMyStickers] = useState<(FeedSticker & { quantity: number })[] | null>(null);
+  const [pendingStickers, setPendingStickers] = useState<Record<number, FeedSticker | null>>({});
 
   // ─── Post Request Form State (Supports Normal & Poll) ─────────────
   const [showRequestForm, setShowRequestForm] = useState<boolean>(false);
@@ -830,6 +880,8 @@ export function FeedList({
   }
 
   function revertTempComment(postId: number, tempId: number, text: string) {
+    const failed = feedPosts.find((p) => p.id === postId)?.commentsList?.find((c) => c.id === tempId);
+    if (failed?.sticker) setPendingStickers((prev) => ({ ...prev, [postId]: failed.sticker ?? null }));
     setFeedPosts((prev) =>
       prev.map((post) =>
         post.id !== postId
@@ -845,21 +897,40 @@ export function FeedList({
   }
 
   // Handle Add Comment
+  async function toggleStickerPicker(postId: number) {
+    setStickerPickerPostId((cur) => (cur === postId ? null : postId));
+    if (myStickers !== null) return;
+    try {
+      const res = await fetch('/api/shop/sticker');
+      const data = await res.json();
+      setMyStickers(Array.isArray(data?.stickers) ? data.stickers : []);
+    } catch {
+      setMyStickers([]);
+    }
+  }
+
   async function handleAddComment(postId: number) {
-    const text = commentInputs[postId]?.trim();
-    if (!text) return;
+    const text = commentInputs[postId]?.trim() ?? '';
+    const sticker = pendingStickers[postId] ?? null;
+    if (!text && !sticker) return;
 
     setSubmittingComment((prev) => ({ ...prev, [postId]: true }));
 
-    const parentCommentId = replyTargets[postId]?.commentId ?? null;
+    const replyTarget = replyTargets[postId] ?? null;
+    const parentCommentId = replyTarget?.commentId ?? null;
 
     const tempComment: Comment = {
-      id: Date.now(),
+      id: nextTempCommentId.current--,
       content: text,
       created_at: new Date().toISOString(),
       author: currentUserName || 'ศิษย์เก่า',
       isAvailableForMentorship: currentUserMentorship,
-      parentCommentId,
+      userId: currentUserId,
+      // ตอบกลับ → แสดงใต้ความคิดเห็นหลักของเธรดทันที (server คำนวณ parent จริงอีกครั้ง)
+      parentId: replyTarget?.threadId ?? null,
+      replyToName: replyTarget?.authorName,
+      sticker: sticker ?? undefined,
+      pending: true,
     };
 
     setFeedPosts((prev) =>
@@ -873,27 +944,48 @@ export function FeedList({
       })
     );
     setCommentInputs((prev) => ({ ...prev, [postId]: '' }));
+    setPendingStickers((prev) => ({ ...prev, [postId]: null }));
 
     try {
       const res = await fetch('/api/feed/comment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ postId, userId: currentUserId, content: text, parentCommentId }),
+        body: JSON.stringify({ postId, content: text, parentCommentId, stickerId: sticker?.id }),
       });
       const data = await res.json().catch(() => null);
       if (data?.success && data?.comment) {
-        notifyPointsUpdated(1);
+        const saved = data.comment;
         setFeedPosts((prev) =>
           prev.map((post) => {
             if (post.id !== postId) return post;
             const updatedList = (post.commentsList || []).map((c) =>
-              c.id === tempComment.id ? { ...data.comment, parentCommentId } : c
+              c.id === tempComment.id
+                ? {
+                    ...tempComment,
+                    id: saved.id,
+                    content: saved.content,
+                    created_at: saved.created_at,
+                    userAvatar: saved.avatar_url || undefined,
+                    parentId: saved.parentId ?? null,
+                    replyToName: saved.replyToName ?? undefined,
+                    sticker: saved.sticker ?? undefined,
+                    pending: false,
+                  }
+                : c
             );
             return { ...post, commentsList: updatedList };
           })
         );
-        setDeleteToast({ message: '💬 ส่งความคิดเห็นสำเร็จ! คุณได้รับ +1 แต้มกิจกรรม ✨', type: 'success' });
-        setTimeout(() => setDeleteToast(null), 3500);
+        if (sticker) {
+          setMyStickers((prev) =>
+            prev ? prev.map((x) => (x.id === sticker.id ? { ...x, quantity: x.quantity - 1 } : x)).filter((x) => x.quantity > 0) : prev
+          );
+        }
+        // แต้มได้เฉพาะความคิดเห็นแรกของโพสต์ — เดิมขึ้น "+1 แต้ม" ทุกครั้งทั้งที่ไม่ได้จริง
+        if (data.pointsAwarded > 0) {
+          notifyPointsUpdated(data.pointsAwarded);
+          showFeedToast('💬 ส่งความคิดเห็นสำเร็จ! คุณได้รับ +1 แต้มกิจกรรม ✨', 'success');
+        }
       } else {
         // ส่งไม่ผ่าน — ถอนความคิดเห็นชั่วคราวออก แล้วคืนข้อความให้แก้ไขต่อ
         // (เดิมความคิดเห็นที่ถูกปฏิเสธยังค้างโชว์อยู่ในฟีดจนกว่าจะรีเฟรช)
@@ -911,6 +1003,330 @@ export function FeedList({
       revertTempComment(postId, tempComment.id, text);
     } finally {
       setSubmittingComment((prev) => ({ ...prev, [postId]: false }));
+    }
+  }
+
+  // ─── แก้ไข / ลบความคิดเห็น ─────────────────────────────────────────
+  function patchComments(postId: number, update: (list: Comment[]) => Comment[], countDelta = 0) {
+    setFeedPosts((prev) =>
+      prev.map((post) =>
+        post.id !== postId
+          ? post
+          : {
+              ...post,
+              comments: Math.max(0, post.comments + countDelta),
+              commentsList: update(post.commentsList || []),
+            }
+      )
+    );
+  }
+
+  async function handleSaveCommentEdit(postId: number) {
+    if (!editingComment) return;
+    const text = editingComment.text.trim();
+    if (!text) return;
+    setSavingCommentEdit(true);
+    try {
+      const res = await fetch('/api/feed/comment', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commentId: editingComment.id, content: text }),
+      });
+      const data = await res.json().catch(() => null);
+      if (data?.success) {
+        patchComments(postId, (list) =>
+          list.map((c) => (c.id === editingComment.id ? { ...c, content: data.comment.content, editedAt: data.comment.editedAt } : c))
+        );
+        setEditingComment(null);
+      } else {
+        const warning = toContentWarning(data);
+        if (warning) setContentWarning(warning);
+        else showFeedToast(data?.error || 'แก้ไขความคิดเห็นไม่สำเร็จ', 'error');
+      }
+    } catch {
+      showFeedToast('แก้ไขความคิดเห็นไม่สำเร็จ', 'error');
+    } finally {
+      setSavingCommentEdit(false);
+    }
+  }
+
+  async function handleDeleteComment(postId: number, commentId: number) {
+    setConfirmDeleteCommentId(null);
+    try {
+      const res = await fetch('/api/feed/comment', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commentId }),
+      });
+      const data = await res.json().catch(() => null);
+      if (data?.success) {
+        const removed: number[] = data.removedIds ?? [commentId];
+        patchComments(postId, (list) => list.filter((c) => !removed.includes(c.id)), -removed.length);
+        showFeedToast('ลบความคิดเห็นแล้ว', 'success');
+      } else {
+        showFeedToast(data?.error || 'ลบความคิดเห็นไม่สำเร็จ', 'error');
+      }
+    } catch {
+      showFeedToast('ลบความคิดเห็นไม่สำเร็จ', 'error');
+    }
+  }
+
+  function showFeedToast(message: string, type: 'success' | 'error') {
+    setDeleteToast({ message, type });
+    setTimeout(() => setDeleteToast(null), 3500);
+  }
+
+  /** ความคิดเห็น 1 อัน (ใช้ทั้งความคิดเห็นหลักและคำตอบ — คำตอบรูปโปรไฟล์เล็กกว่า) */
+  function renderCommentItem(post: Post, comment: Comment, isReply: boolean) {
+    const cLike = commentLikes[comment.id] ?? commentLikeFromServer(comment);
+    const isCommentPickerOpen = activeCommentReactionPicker === comment.id;
+    const isMine = comment.userId === currentUserId;
+    const isPending = Boolean(comment.pending);
+    const canDelete = isMine || post.authorId === currentUserId || activeRole === 'admin';
+    const isEditing = editingComment?.id === comment.id;
+    const avatarSize = isReply ? 'h-6 w-6 text-[10px]' : 'h-8 w-8 text-xs';
+
+    return (
+      <div key={comment.id} className="flex items-start gap-2.5">
+        {comment.userAvatar ? (
+          <img
+            src={comment.userAvatar}
+            alt={comment.author || 'ผู้แสดงความคิดเห็น'}
+            className={`${avatarSize} shrink-0 rounded-full object-cover mt-0.5 shadow-sm`}
+          />
+        ) : (
+          <div className={`flex ${avatarSize} shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-indigo-300 to-purple-300 font-bold text-white mt-0.5 shadow-sm`}>
+            {comment.author ? comment.author.substring(0, 2) : 'CS'}
+          </div>
+        )}
+        <div className="flex-1 min-w-0">
+          <div className="relative inline-block max-w-full">
+            {isCommentPickerOpen && (
+              <div
+                className="absolute left-0 -top-11 z-30 flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 shadow-lg border border-slate-200 animate-fade-in"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {COMMENT_REACTION_EMOJIS.map((item) => (
+                  <button
+                    key={item.emoji}
+                    title={item.label}
+                    onClick={() => {
+                      setActiveCommentReactionPicker(null);
+                      handleCommentReaction(comment, item.emoji);
+                    }}
+                    className="text-lg hover:scale-125 transition-transform"
+                  >
+                    {item.emoji}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="rounded-2xl rounded-tl-xs bg-white px-4 py-2.5 shadow-sm border border-slate-100">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <p className="text-xs font-bold text-indigo-700">{comment.author}</p>
+                {comment.isAvailableForMentorship && (
+                  <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 shadow-2xs">
+                    💬 ยินดีให้คำแนะนำ
+                  </span>
+                )}
+              </div>
+              {isEditing ? (
+                <div className="mt-1.5 w-[min(28rem,70vw)] max-w-full">
+                  <input
+                    autoFocus
+                    value={editingComment.text}
+                    maxLength={FIELD_LIMITS.comment}
+                    onChange={(e) => setEditingComment({ id: comment.id, text: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSaveCommentEdit(post.id);
+                      } else if (e.key === 'Escape') {
+                        setEditingComment(null);
+                      }
+                    }}
+                    className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                  />
+                  <div className="mt-1.5 flex items-center gap-2 text-[11px]">
+                    <button
+                      onClick={() => handleSaveCommentEdit(post.id)}
+                      disabled={savingCommentEdit || !editingComment.text.trim()}
+                      className="rounded-full bg-indigo-600 px-3 py-1 font-bold text-white hover:bg-indigo-700 disabled:opacity-40"
+                    >
+                      {savingCommentEdit ? 'กำลังบันทึก…' : 'บันทึก'}
+                    </button>
+                    <button onClick={() => setEditingComment(null)} className="font-semibold text-slate-400 hover:text-slate-600">
+                      ยกเลิก
+                    </button>
+                    <span className="text-slate-300">Esc เพื่อยกเลิก</span>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs sm:text-sm text-slate-700 mt-0.5 whitespace-pre-line break-words">
+                  {isReply && comment.replyToName && (
+                    <span className="mr-1 font-semibold text-indigo-600">@{comment.replyToName}</span>
+                  )}
+                  {comment.content}
+                </p>
+              )}
+              {comment.sticker && !isEditing && (
+                <div className="mt-1" title={comment.sticker.name}>
+                  <StickerFace sticker={comment.sticker} size={72} />
+                </div>
+              )}
+              {cLike.count > 0 && !isEditing && (
+                <span className="inline-flex items-center gap-0.5 mt-1.5 rounded-full bg-rose-50 border border-rose-100 px-1.5 py-0.5 text-xs text-rose-500 font-semibold">
+                  {cLike.emoji} {cLike.count}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* แถวปุ่ม: เวลา · ถูกใจ · ตอบกลับ · แก้ไข · ลบ · รายงาน */}
+          {!isEditing && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 pl-1">
+              <span className="text-xs text-slate-400">
+                {isPending
+                  ? 'กำลังส่ง…'
+                  : new Date(comment.created_at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}
+                {comment.editedAt && ' · แก้ไขแล้ว'}
+              </span>
+
+              <div className="relative">
+                <button
+                  onMouseEnter={() => setActiveCommentReactionPicker(comment.id)}
+                  onMouseLeave={() =>
+                    setTimeout(() => setActiveCommentReactionPicker((cur) => (cur === comment.id ? null : cur)), 300)
+                  }
+                  // ความคิดเห็นที่ยังส่งไม่เสร็จยังไม่มี id จริงใน DB
+                  disabled={isPending}
+                  onClick={() => handleCommentReaction(comment)}
+                  className={`text-xs font-semibold transition-colors ${
+                    cLike.likedByMe ? 'text-rose-500' : 'text-slate-400 hover:text-rose-400'
+                  }`}
+                >
+                  {cLike.likedByMe ? `${cLike.emoji} ถูกใจแล้ว` : '❤️ ถูกใจ'}
+                </button>
+              </div>
+
+              <button
+                disabled={isPending}
+                onClick={() => {
+                  setReplyTargets((prev) => ({
+                    ...prev,
+                    [post.id]: { commentId: comment.id, threadId: comment.parentId ?? comment.id, authorName: comment.author },
+                  }));
+                  commentInputRefs.current[post.id]?.focus();
+                }}
+                className="text-xs font-semibold text-slate-400 hover:text-indigo-500 transition-colors"
+              >
+                ↩ ตอบกลับ
+              </button>
+
+              {isMine && !isPending && (
+                <button
+                  onClick={() => {
+                    setConfirmDeleteCommentId(null);
+                    setEditingComment({ id: comment.id, text: comment.content });
+                  }}
+                  className="text-xs font-semibold text-slate-400 hover:text-indigo-500 transition-colors"
+                >
+                  แก้ไข
+                </button>
+              )}
+
+              {canDelete && !isPending &&
+                (confirmDeleteCommentId === comment.id ? (
+                  <span className="inline-flex items-center gap-1.5 text-xs">
+                    <span className="font-semibold text-rose-600">
+                      {comment.parentId ? 'ลบคำตอบนี้?' : 'ลบความคิดเห็นนี้และคำตอบทั้งหมด?'}
+                    </span>
+                    <button
+                      onClick={() => handleDeleteComment(post.id, comment.id)}
+                      className="rounded-full bg-rose-600 px-2.5 py-0.5 font-bold text-white hover:bg-rose-700"
+                    >
+                      ลบ
+                    </button>
+                    <button onClick={() => setConfirmDeleteCommentId(null)} className="font-semibold text-slate-400 hover:text-slate-600">
+                      ยกเลิก
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    onClick={() => setConfirmDeleteCommentId(comment.id)}
+                    className="text-xs font-semibold text-slate-400 hover:text-rose-500 transition-colors"
+                  >
+                    ลบ
+                  </button>
+                ))}
+
+              {/* รายงาน (ซ่อนกับความคิดเห็นของตัวเอง และความคิดเห็นชั่วคราวที่ยังส่งไม่เสร็จ) */}
+              {!isMine && !isPending && activeRole !== 'admin' && (
+                <button
+                  onClick={() =>
+                    setReportTarget({
+                      targetType: 'comment',
+                      targetId: comment.id,
+                      preview: comment.content,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-rose-500 transition-colors"
+                  title="รายงานความคิดเห็นไม่เหมาะสม"
+                >
+                  <Flag className="h-3 w-3" /> รายงาน
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  /** ความคิดเห็นหลัก + คำตอบเยื้องอยู่ใต้ (ซ้อน 1 ชั้นแบบ Facebook) */
+  function renderCommentThreads(post: Post) {
+    const list = post.commentsList || [];
+    if (list.length === 0) {
+      return <p className="text-center text-xs text-slate-400 py-3">ยังไม่มีคอมเมนต์ มาส่งความคิดเห็นคนแรกกันเถอะ ✨</p>;
+    }
+    const ids = new Set(list.map((c) => c.id));
+    // คำตอบที่ความคิดเห็นหลักหายไป (ไม่ควรเกิด เพราะลบแบบ CASCADE) แสดงเป็นความคิดเห็นหลักแทนการซ่อนเงียบ
+    const roots = list.filter((c) => !c.parentId || !ids.has(c.parentId));
+    return roots.map((root) => {
+      const replies = list.filter((c) => c.parentId === root.id);
+      return (
+        <div key={root.id} className="space-y-2">
+          {renderCommentItem(post, root, false)}
+          {replies.length > 0 && (
+            <div className="ml-10 space-y-2 border-l-2 border-indigo-100/70 pl-3">
+              {replies.map((reply) => renderCommentItem(post, reply, true))}
+            </div>
+          )}
+        </div>
+      );
+    });
+  }
+
+  async function handlePostEdited(postId: number, result: PostEditResult) {
+    setEditingPost(null);
+    setFeedPosts((prev) =>
+      prev.map((p) =>
+        p.id === postId
+          ? { ...p, title: result.title, body: result.body, category: result.category, images: result.images, editedAt: result.editedAt }
+          : p
+      )
+    );
+    showFeedToast('บันทึกการแก้ไขโพสต์แล้ว', 'success');
+    // ตัวเลือกโพลถูกสร้างใหม่ (id เปลี่ยน) — โหลดฟีดใหม่ให้ปุ่มโหวตชี้ตัวเลือกที่ถูกต้อง
+    if (result.pollChanged) {
+      try {
+        const res = await fetch(feedUrl);
+        const data = await res.json();
+        if (Array.isArray(data?.posts)) setFeedPosts(data.posts);
+        else if (Array.isArray(data)) setFeedPosts(data);
+      } catch {
+        // โหลดใหม่ไม่ได้ก็ยังแสดงข้อความที่แก้แล้ว
+      }
     }
   }
 
@@ -1353,6 +1769,7 @@ export function FeedList({
                         </div>
                         <div className="flex items-center gap-1.5 text-xs text-slate-400 mt-1 flex-wrap">
                           <span className="whitespace-nowrap">{formatPostDateTime(post.created_at)}</span>
+                          {post.editedAt && <span className="whitespace-nowrap">· แก้ไขแล้ว</span>}
                           <span>•</span>
                           {post.category && (
                             <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600 shrink-0 whitespace-nowrap">
@@ -1407,6 +1824,20 @@ export function FeedList({
                             <Share2 className="h-4 w-4 text-slate-400" />
                             <span>คัดลอกลิงก์โพสต์</span>
                           </button>
+
+                          {/* แก้ไขโพสต์ — เฉพาะเจ้าของโพสต์ (server ตรวจซ้ำ) */}
+                          {post.authorId === currentUserId && (
+                            <button
+                              onClick={() => {
+                                setActivePostMenuId(null);
+                                setEditingPost(post);
+                              }}
+                              className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition-colors text-left"
+                            >
+                              <Edit3 className="h-4 w-4 text-slate-400" />
+                              <span>แก้ไขโพสต์</span>
+                            </button>
+                          )}
 
                           {activeRole !== 'admin' && (
                             <button
@@ -1681,136 +2112,7 @@ export function FeedList({
                     <div className="mt-5 border-t border-slate-100 pt-4 space-y-4 bg-slate-50/40 rounded-2xl p-4 sm:p-5">
                       {/* Comments List */}
                       <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
-                        {post.commentsList && post.commentsList.length > 0 ? (
-                          post.commentsList.map((comment) => {
-                            const cLike = commentLikes[comment.id] ?? commentLikeFromServer(comment);
-                            const isCommentPickerOpen = activeCommentReactionPicker === comment.id;
-                            return (
-                              <div key={comment.id} className="flex items-start gap-2.5">
-                                {/* Avatar */}
-                                {comment.userAvatar ? (
-                                  <img
-                                    src={comment.userAvatar}
-                                    alt={comment.author || 'ผู้แสดงความคิดเห็น'}
-                                    className="h-8 w-8 shrink-0 rounded-full object-cover mt-0.5 shadow-sm"
-                                  />
-                                ) : (
-                                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-indigo-300 to-purple-300 font-bold text-white text-xs mt-0.5 shadow-sm">
-                                    {comment.author ? comment.author.substring(0, 2) : 'CS'}
-                                  </div>
-                                )}
-                                {/* Bubble + actions */}
-                                <div className="flex-1 min-w-0">
-                                  <div className="relative inline-block max-w-full">
-                                    {/* Emoji Picker for comment */}
-                                    {isCommentPickerOpen && (
-                                      <div
-                                        className="absolute left-0 -top-11 z-30 flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 shadow-lg border border-slate-200 animate-fade-in"
-                                        onClick={(e) => e.stopPropagation()}
-                                      >
-                                        {COMMENT_REACTION_EMOJIS.map((item) => (
-                                          <button
-                                            key={item.emoji}
-                                            title={item.label}
-                                            onClick={() => {
-                                              setActiveCommentReactionPicker(null);
-                                              handleCommentReaction(comment, item.emoji);
-                                            }}
-                                            className="text-lg hover:scale-125 transition-transform"
-                                          >
-                                            {item.emoji}
-                                          </button>
-                                        ))}
-                                      </div>
-                                    )}
-                                    {/* Comment bubble */}
-                                    <div className="rounded-2xl rounded-tl-xs bg-white px-4 py-2.5 shadow-sm border border-slate-100">
-                                      <div className="flex items-center gap-1.5 flex-wrap">
-                                        <p className="text-xs font-bold text-indigo-700">{comment.author}</p>
-                                        {comment.isAvailableForMentorship && (
-                                          <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 shadow-2xs">
-                                            💬 ยินดีให้คำแนะนำ
-                                          </span>
-                                        )}
-                                      </div>
-                                      <p className="text-xs sm:text-sm text-slate-700 mt-0.5 whitespace-pre-line">{comment.content}</p>
-                                      {/* Like count badge on bubble */}
-                                      {cLike.count > 0 && (
-                                        <span className="inline-flex items-center gap-0.5 mt-1.5 rounded-full bg-rose-50 border border-rose-100 px-1.5 py-0.5 text-xs text-rose-500 font-semibold">
-                                          {cLike.emoji} {cLike.count}
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-
-                                  {/* Sub-actions row: time · like · reply */}
-                                  <div className="flex items-center gap-3 mt-1 pl-1">
-                                    <span className="text-xs text-slate-400">
-                                      {new Date(comment.created_at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })}
-                                    </span>
-
-                                    {/* Like button with emoji picker on hover */}
-                                    <div className="relative">
-                                      <button
-                                        onMouseEnter={() => setActiveCommentReactionPicker(comment.id)}
-                                        onMouseLeave={() =>
-                                          setTimeout(() => setActiveCommentReactionPicker((cur) => (cur === comment.id ? null : cur)), 300)
-                                        }
-                                        // ความคิดเห็นที่ยังส่งไม่เสร็จยังไม่มี id จริงใน DB
-                                        disabled={Boolean(submittingComment[post.id])}
-                                        onClick={() => handleCommentReaction(comment)}
-                                        className={`text-xs font-semibold transition-colors ${
-                                          cLike.likedByMe ? 'text-rose-500' : 'text-slate-400 hover:text-rose-400'
-                                        }`}
-                                      >
-                                        {cLike.likedByMe ? `${cLike.emoji} ถูกใจแล้ว` : '❤️ ถูกใจ'}
-                                      </button>
-                                    </div>
-
-                                    {/* Reply button */}
-                                    <button
-                                      onClick={() => {
-                                        setReplyTargets((prev) => ({
-                                          ...prev,
-                                          [post.id]: { commentId: comment.id, authorName: comment.author },
-                                        }));
-                                        setCommentInputs((prev) => ({
-                                          ...prev,
-                                          [post.id]: `@${comment.author} `,
-                                        }));
-                                      }}
-                                      className="text-xs font-semibold text-slate-400 hover:text-indigo-500 transition-colors"
-                                    >
-                                      ↩ ตอบกลับ
-                                    </button>
-
-                                    {/* Report comment (ซ่อนกับความคิดเห็นของตัวเอง และความคิดเห็นชั่วคราวที่ยังส่งไม่เสร็จ) */}
-                                    <button
-                                      hidden={
-                                        activeRole === 'admin' ||
-                                        comment.author === currentUserName ||
-                                        Boolean(submittingComment[post.id])
-                                      }
-                                      onClick={() =>
-                                        setReportTarget({
-                                          targetType: 'comment',
-                                          targetId: comment.id,
-                                          preview: comment.content,
-                                        })
-                                      }
-                                      className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-rose-500 transition-colors"
-                                      title="รายงานความคิดเห็นไม่เหมาะสม"
-                                    >
-                                      <Flag className="h-3 w-3" /> รายงาน
-                                    </button>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })
-                        ) : (
-                          <p className="text-center text-xs text-slate-400 py-3">ยังไม่มีคอมเมนต์ มาส่งความคิดเห็นคนแรกกันเถอะ ✨</p>
-                        )}
+                        {renderCommentThreads(post)}
                       </div>
 
                       {/* Reply Target Banner */}
@@ -1820,10 +2122,7 @@ export function FeedList({
                             ↩ กำลังตอบกลับ <span className="font-bold">{replyTargets[post.id]?.authorName}</span>
                           </span>
                           <button
-                            onClick={() => {
-                              setReplyTargets((prev) => ({ ...prev, [post.id]: null }));
-                              setCommentInputs((prev) => ({ ...prev, [post.id]: '' }));
-                            }}
+                            onClick={() => setReplyTargets((prev) => ({ ...prev, [post.id]: null }))}
                             className="text-xs text-slate-400 hover:text-slate-600 ml-2"
                           >
                             ✕ ยกเลิก
@@ -1837,7 +2136,61 @@ export function FeedList({
                           CS
                         </div>
                         <div className="relative flex-1">
+                          {pendingStickers[post.id] && (
+                            <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-2xl bg-indigo-50 py-1 pl-1.5 pr-2 text-[11px] font-semibold text-indigo-700">
+                              <StickerFace sticker={pendingStickers[post.id]!} size={28} />
+                              {pendingStickers[post.id]!.name}
+                              <button
+                                onClick={() => setPendingStickers((prev) => ({ ...prev, [post.id]: null }))}
+                                className="ml-0.5 text-slate-400 hover:text-slate-600"
+                                aria-label="เอาสติกเกอร์ออก"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
+                          {stickerPickerPostId === post.id && (
+                            <div className="absolute bottom-full left-0 z-30 mb-2 w-72 rounded-2xl border border-slate-200 bg-white p-3 shadow-hero animate-fade-in">
+                              <div className="mb-2 flex items-center justify-between">
+                                <p className="text-xs font-extrabold text-slate-700">สติกเกอร์ของฉัน</p>
+                                <a href="/shop" className="text-[11px] font-bold text-indigo-600 hover:underline">
+                                  สุ่มเพิ่ม →
+                                </a>
+                              </div>
+                              {myStickers === null ? (
+                                <p className="py-4 text-center text-xs text-slate-400">กำลังโหลด…</p>
+                              ) : myStickers.length === 0 ? (
+                                <p className="py-4 text-center text-xs text-slate-400">
+                                  ยังไม่มีสติกเกอร์ ไปสุ่มที่เมนูละลายแต้มได้เลย
+                                </p>
+                              ) : (
+                                <div className="grid max-h-48 grid-cols-4 gap-1.5 overflow-y-auto">
+                                  {myStickers.map((st) => (
+                                    <button
+                                      key={st.id}
+                                      title={`${st.name} (เหลือ ${st.quantity})`}
+                                      onClick={() => {
+                                        setPendingStickers((prev) => ({ ...prev, [post.id]: st }));
+                                        setStickerPickerPostId(null);
+                                        commentInputRefs.current[post.id]?.focus();
+                                      }}
+                                      className="relative flex items-center justify-center rounded-xl p-1 hover:bg-indigo-50"
+                                    >
+                                      <StickerFace sticker={st} size={48} />
+                                      <span className="absolute bottom-0 right-0 rounded-full bg-slate-700 px-1 text-[9px] font-bold text-white">
+                                        ×{st.quantity}
+                                      </span>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                              <p className="mt-2 text-[10px] text-slate-400">ใช้สติกเกอร์ 1 ชิ้นต่อคอมเมนต์ ไม่เสียแต้ม</p>
+                            </div>
+                          )}
                           <input
+                            ref={(el) => {
+                              commentInputRefs.current[post.id] = el;
+                            }}
                             type="text"
                             value={commentInputs[post.id] || ''}
                             maxLength={FIELD_LIMITS.comment}
@@ -1852,15 +2205,25 @@ export function FeedList({
                               }
                             }}
                             placeholder={replyTargets[post.id] ? `ตอบกลับ ${replyTargets[post.id]?.authorName}...` : 'เขียนความคิดเห็น...'}
-                            className="w-full rounded-full border border-slate-200 bg-white py-2 pl-4 pr-10 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                            className="w-full rounded-full border border-slate-200 bg-white py-2 pl-4 pr-[4.5rem] text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-100"
                           />
+                          <button
+                            aria-label="เลือกสติกเกอร์"
+                            title="สติกเกอร์ (จากเมนูละลายแต้ม)"
+                            onClick={() => toggleStickerPicker(post.id)}
+                            className={`absolute bottom-1 right-9 rounded-full p-1 transition-all ${
+                              stickerPickerPostId === post.id ? 'bg-indigo-50 text-indigo-600' : 'text-slate-400 hover:bg-slate-50 hover:text-indigo-500'
+                            }`}
+                          >
+                            <Smile className="h-4 w-4" />
+                          </button>
                           <button aria-label="ส่งความคิดเห็น"
                             onClick={() => {
                               handleAddComment(post.id);
                               setReplyTargets((prev) => ({ ...prev, [post.id]: null }));
                             }}
-                            disabled={submittingComment[post.id] || !commentInputs[post.id]?.trim()}
-                            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-indigo-500 hover:bg-indigo-50 disabled:opacity-30 transition-all"
+                            disabled={submittingComment[post.id] || (!commentInputs[post.id]?.trim() && !pendingStickers[post.id])}
+                            className="absolute bottom-1 right-1.5 rounded-full p-1 text-indigo-500 hover:bg-indigo-50 disabled:opacity-30 transition-all"
                           >
                             <Send className="h-4 w-4" />
                           </button>
@@ -1890,6 +2253,16 @@ export function FeedList({
         <BirthdayWidget alumni={birthdayAlumni} wishedIds={wishedIds} onSendWish={handleSendWish} />
         <LeaderboardWidget entries={leaderboard} />
       </aside>
+
+      {editingPost && (
+        <PostEditDialog
+          post={editingPost}
+          adminLimits={editingPost.authorRole === 'admin'}
+          onClose={() => setEditingPost(null)}
+          onContentWarning={setContentWarning}
+          onSaved={(result) => handlePostEdited(editingPost.id, result)}
+        />
+      )}
 
       {/* ===== CUTE FLOATING TOAST NOTIFICATION ===== */}
       {deleteToast && (
@@ -2030,4 +2403,4 @@ export function FeedList({
       )}
     </div>
   );
-}
+}

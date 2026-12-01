@@ -7,7 +7,6 @@ export interface AdminOverviewStats {
   totalGenerations: number;
   outstandingAlumni: number;
   pendingApprovals: number;
-  pendingPostRequests: number;
 }
 
 export interface PendingUserVerification {
@@ -17,6 +16,8 @@ export interface PendingUserVerification {
   email: string;
   generation: string | null;
   province: string | null;
+  studentStatus: 'studying' | 'alumni';
+  avatarUrl: string | null;
   status: string;
   createdAt: string;
 }
@@ -39,28 +40,8 @@ export interface AdminMemberSummary {
   avatarUrl: string | null;
   totalPoints: number;
   createdAt: string;
-  /** เป็นหัวหน้ารุ่นของรุ่นตัวเองอยู่ (generation_leaders) */
+  /** เป็นหัวหน้ารุ่นของรุ่นตัวเองอยู่ (ms_generation_leaders) */
   isGenerationLeader: boolean;
-}
-
-export interface PendingPostRequest {
-  id: number;
-  authorId: number;
-  authorName: string;
-  authorStudentId?: string;
-  authorRole: string;
-  title: string;
-  body: string;
-  category: string;
-  postType?: 'normal' | 'poll';
-  imageUrl?: string;
-  createdAt: string;
-  poll?: {
-    id: number;
-    question: string;
-    pointsPerVote: number;
-    options: { id: number; text: string }[];
-  };
 }
 
 export class AdminDbService {
@@ -71,27 +52,24 @@ export class AdminDbService {
     try {
       const { rows: alumniCount } = await pool.query(
         // ศิษย์เก่าจริง = จบแล้ว (role 'alumni' รวมนักศึกษาปัจจุบันด้วย)
-        `SELECT COUNT(*)::int as count FROM users WHERE role <> 'admin' AND status = 'approved' AND student_status = 'alumni'`
+        `SELECT COUNT(*)::int as count FROM ms_users WHERE role <> 'admin' AND status = 'approved' AND student_status = 'alumni'`
       );
       // เดิมนับ COUNT(*) ของ "ตัวเลือกรุ่น" ทั้งหมดใน dropdown สมัครสมาชิก (ปัจจุบัน 44 ตัวเลือก)
       // ซึ่งเป็นค่าคงที่ของ dropdown ไม่ใช่จำนวนรุ่นที่มีศิษย์เก่าจริงอยู่เลย — เปลี่ยนมานับจำนวน
       // รุ่นที่แตกต่างกันจริงจากศิษย์เก่าที่อนุมัติแล้วแทน ให้ตรงกับความหมายของป้าย "รุ่นศิษย์เก่าทั้งหมด"
       const { rows: genCount } = await pool.query(
-        `SELECT COUNT(DISTINCT generation_option_id)::int as count
-         FROM users WHERE status = 'approved' AND generation_option_id IS NOT NULL`
+        `SELECT COUNT(DISTINCT generation_id)::int as count
+         FROM ms_users WHERE status = 'approved' AND generation_id IS NOT NULL`
       );
-      // เดิมนับ COUNT(*) ของ hof_candidates ทุกแคมเปญสะสมตลอดกาล ซึ่งมีแต่จะโตขึ้นเรื่อยๆ ไม่เคย
+      // เดิมนับ COUNT(*) ของ tr_hof_candidates ทุกแคมเปญสะสมตลอดกาล ซึ่งมีแต่จะโตขึ้นเรื่อยๆ ไม่เคย
       // ลดลง และไม่ได้แปลว่า "ดีเด่น/ชนะแล้ว" จริง (ระบบนี้ไม่มีสถานะผู้ชนะเลย) — จำกัดเฉพาะ
       // แคมเปญล่าสุดแทน ให้สื่อถึง "ผู้เข้าชิงรอบปัจจุบัน" ซึ่งมีความหมายและเปลี่ยนแปลงตามจริง
       const { rows: candidateCount } = await pool.query(
-        `SELECT COUNT(*)::int as count FROM hof_candidates
-         WHERE campaign_id = (SELECT id FROM hof_campaigns ORDER BY id DESC LIMIT 1)`
+        `SELECT COUNT(*)::int as count FROM tr_hof_candidates
+         WHERE campaign_id = (SELECT id FROM ms_hof_campaigns ORDER BY id DESC LIMIT 1)`
       );
       const { rows: pendingUsers } = await pool.query(
-        `SELECT COUNT(*)::int as count FROM users WHERE status = 'pending'`
-      );
-      const { rows: pendingPosts } = await pool.query(
-        `SELECT COUNT(*)::int as count FROM posts WHERE status IN ('pending', 'pending_request')`
+        `SELECT COUNT(*)::int as count FROM ms_users WHERE status = 'pending'`
       );
 
       return {
@@ -99,7 +77,6 @@ export class AdminDbService {
         totalGenerations: genCount[0]?.count || 0,
         outstandingAlumni: candidateCount[0]?.count || 0,
         pendingApprovals: pendingUsers[0]?.count || 0,
-        pendingPostRequests: pendingPosts[0]?.count || 0,
       };
     } catch (err) {
       console.error('[AdminDbService] getOverviewStats error:', err);
@@ -108,7 +85,6 @@ export class AdminDbService {
         totalGenerations: 0,
         outstandingAlumni: 0,
         pendingApprovals: 0,
-        pendingPostRequests: 0,
       };
     }
   }
@@ -120,11 +96,11 @@ export class AdminDbService {
     try {
       const { rows } = await pool.query(`
         SELECT 
-          u.id, u.student_id, u.name, u.email, u.status, u.created_at,
+          u.id, u.student_id, u.name, u.email, u.status, u.created_at, u.student_status, u.avatar_url,
           gen.label as generation, prov.label as province
-        FROM users u
-        LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
-        LEFT JOIN lookup_options prov ON prov.id = u.province_option_id
+        FROM ms_users u
+        LEFT JOIN ms_generations gen ON gen.id = u.generation_id
+        LEFT JOIN ms_locations prov ON prov.id = u.hometown_location_id
         WHERE u.status = 'pending'
         ORDER BY u.created_at ASC
       `);
@@ -136,6 +112,8 @@ export class AdminDbService {
         email: r.email,
         generation: r.generation,
         province: r.province,
+        studentStatus: r.student_status,
+        avatarUrl: r.avatar_url,
         status: r.status,
         createdAt: r.created_at,
       }));
@@ -155,10 +133,10 @@ export class AdminDbService {
           u.id, u.student_id, u.name, u.email, u.phone, u.role, u.status, u.student_status,
           u.company, u.position, u.avatar_url, u.total_points, u.created_at,
           gen.label as generation, prov.label as province, ct.label as career_type
-        FROM users u
-        LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
-        LEFT JOIN lookup_options prov ON prov.id = u.province_option_id
-        LEFT JOIN lookup_options ct ON ct.id = u.career_option_id
+        FROM ms_users u
+        LEFT JOIN ms_generations gen ON gen.id = u.generation_id
+        LEFT JOIN ms_locations prov ON prov.id = u.hometown_location_id
+        LEFT JOIN ms_career_types ct ON ct.id = u.career_type_id
         ORDER BY u.created_at DESC
       `);
       const leaderIds = new Set((await leaderService.listLeaders()).map((l) => l.userId));
@@ -201,8 +179,8 @@ export class AdminDbService {
       return { success: false, error: 'สถานะนักศึกษาไม่ถูกต้อง' };
     }
     const { rows } = await pool.query(
-      `UPDATE users u SET student_status = $2
-       FROM (SELECT id, student_status AS previous FROM users WHERE id = $1) old
+      `UPDATE ms_users u SET student_status = $2
+       FROM (SELECT id, student_status AS previous FROM ms_users WHERE id = $1) old
        WHERE u.id = old.id
        RETURNING u.name, old.previous`,
       [userId, studentStatus]
@@ -211,7 +189,7 @@ export class AdminDbService {
 
     try {
       await pool.query(
-        `INSERT INTO audit_logs (actor_id, action, target_type, target_id, metadata)
+        `INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id, metadata)
          VALUES ($1, 'set_student_status', 'user', $2, $3)`,
         [actorId, userId, JSON.stringify({ name: rows[0].name, from: rows[0].previous, to: studentStatus })]
       );
@@ -234,45 +212,39 @@ export class AdminDbService {
       await client.query('BEGIN');
 
       // เก็บชื่อไว้ก่อนลบ เพื่อบันทึกลง audit log — หลังลบแล้ว user row จะหายไป join หาชื่อย้อนหลังไม่ได้
-      const { rows: targetRows } = await client.query(`SELECT name, student_id FROM users WHERE id = $1`, [userId]);
+      const { rows: targetRows } = await client.query(`SELECT name, student_id FROM ms_users WHERE id = $1`, [userId]);
       const targetName = targetRows[0]?.name || null;
 
       // ล้างอ้างอิงที่สมาชิกคนนี้เป็นเพียง "ผู้ดำเนินการ" ให้คนอื่น — ไม่ลบข้อมูลของคนอื่น
-      await client.query(`UPDATE posts SET published_by = NULL WHERE published_by = $1`, [userId]);
-      await client.query(`UPDATE user_verifications SET verified_by = NULL WHERE verified_by = $1`, [userId]);
+      await client.query(`UPDATE tr_posts SET published_by = NULL WHERE published_by = $1`, [userId]);
+      await client.query(`UPDATE tr_user_verifications SET verified_by = NULL WHERE verified_by = $1`, [userId]);
 
       // ลบโพสต์ที่สมาชิกคนนี้ร้องขอเอง (ลบโพลของโพสต์ก่อน เพราะไม่มี cascade จาก posts)
-      // แถว post_images ลบตาม cascade ส่วนไฟล์บนดิสก์เก็บ path ไว้ลบหลัง COMMIT
+      // แถว tr_post_images ลบตาม cascade ส่วนไฟล์บนดิสก์เก็บ path ไว้ลบหลัง COMMIT
       const { rows: postImageRows } = await client.query(
-        `SELECT pi.image_url FROM post_images pi JOIN posts p ON p.id = pi.post_id WHERE p.requested_by = $1`,
+        `SELECT pi.image_url FROM tr_post_images pi JOIN tr_posts p ON p.id = pi.post_id WHERE p.requested_by = $1`,
         [userId]
       );
       await client.query(
-        `DELETE FROM polls WHERE post_id IN (SELECT id FROM posts WHERE requested_by = $1)`,
+        `DELETE FROM tr_polls WHERE post_id IN (SELECT id FROM tr_posts WHERE requested_by = $1)`,
         [userId]
       );
-      await client.query(`DELETE FROM posts WHERE requested_by = $1`, [userId]);
+      await client.query(`DELETE FROM tr_posts WHERE requested_by = $1`, [userId]);
 
       // ลบกิจกรรมของสมาชิกคนนี้บนโพสต์/โพลของคนอื่น
-      await client.query(`DELETE FROM post_interactions WHERE user_id = $1`, [userId]);
-      await client.query(`DELETE FROM poll_votes WHERE user_id = $1`, [userId]);
-      await client.query(`DELETE FROM hof_votes WHERE voter_id = $1`, [userId]);
+      await client.query(`DELETE FROM tr_post_interactions WHERE user_id = $1`, [userId]);
+      await client.query(`DELETE FROM tr_poll_votes WHERE user_id = $1`, [userId]);
+      await client.query(`DELETE FROM tr_hof_votes WHERE voter_id = $1`, [userId]);
 
       // ลบการเป็นผู้สมัคร HOF ของสมาชิกคนนี้ (cascade ลบโหวตที่ตนเองได้รับไปด้วย)
-      await client.query(`DELETE FROM hof_candidates WHERE user_id = $1`, [userId]);
+      await client.query(`DELETE FROM tr_hof_candidates WHERE user_id = $1`, [userId]);
 
-      // ลบรูปที่อัปโหลด (cascade ลบแท็ก/ประวัติปลดล็อกของรูปนั้นไปด้วย) และแท็กที่เกี่ยวข้องกับตัวเอง
-      await client.query(`DELETE FROM media_assets WHERE uploaded_by = $1`, [userId]);
-      await client.query(
-        `DELETE FROM photo_tags WHERE tagged_user_id = $1 OR tagged_by = $1`,
-        [userId]
-      );
-      await client.query(`DELETE FROM photo_view_verifications WHERE user_id = $1`, [userId]);
+      // แท็กรูป NAS: คนในรูปลบตาม (CASCADE) ส่วนแท็กที่คนนี้แท็กให้คนอื่นคงไว้ (tagged_by → NULL)
 
       // ลบประวัติการยืนยันตัวตนของสมาชิกคนนี้เอง
-      await client.query(`DELETE FROM user_verifications WHERE user_id = $1`, [userId]);
+      await client.query(`DELETE FROM tr_user_verifications WHERE user_id = $1`, [userId]);
 
-      const { rowCount } = await client.query(`DELETE FROM users WHERE id = $1`, [userId]);
+      const { rowCount } = await client.query(`DELETE FROM ms_users WHERE id = $1`, [userId]);
       if (!rowCount) {
         await client.query('ROLLBACK');
         return { success: false, error: 'ไม่พบสมาชิกที่ต้องการลบ' };
@@ -284,7 +256,7 @@ export class AdminDbService {
         await client.query('SAVEPOINT audit_log');
         try {
           await client.query(
-            `INSERT INTO audit_logs (actor_id, action, target_type, target_id, metadata)
+            `INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id, metadata)
              VALUES ($1, 'delete_user', 'user', $2, $3)`,
             [actorId, userId, JSON.stringify({ name: targetName, studentId: targetRows[0]?.student_id || null })]
           );
@@ -318,13 +290,13 @@ export class AdminDbService {
   ) {
     try {
       const { rows } = await pool.query(
-        `UPDATE users SET status = $1 WHERE id = $2 RETURNING id, name, status`,
+        `UPDATE ms_users SET status = $1 WHERE id = $2 RETURNING id, name, status`,
         [decision, userId]
       );
 
       try {
         await pool.query(
-          `INSERT INTO audit_logs (actor_id, action, target_type, target_id, metadata)
+          `INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id, metadata)
            VALUES ($1, $2, 'user', $3, $4)`,
           [
             adminId,
@@ -342,126 +314,18 @@ export class AdminDbService {
     }
   }
 
-  /**
-   * ดึงโพสต์ที่เผยแพร่แล้วเพื่อให้แอดมินจัดการ (ลบ) — เรียงล่าสุดก่อน
-   */
-  async getPendingPostRequests(): Promise<PendingPostRequest[]> {
-    try {
-      const { rows: posts } = await pool.query(`
-        SELECT 
-          p.id, p.title, p.content as body, p.category, p.post_type, p.created_at,
-          COALESCE(u.id, 1) as author_id,
-          COALESCE(u.name, 'ศิษย์เก่า') as author_name,
-          u.student_id as author_student_id,
-          COALESCE(u.role, 'alumni') as author_role
-        FROM posts p
-        LEFT JOIN users u ON u.id = p.requested_by
-        WHERE p.status = 'published'
-        ORDER BY p.created_at DESC
-        LIMIT 100
-      `);
-
-      const postIds = posts.map((p) => p.id);
-      if (postIds.length === 0) return [];
-
-      const { rows: polls } = await pool.query(
-        `SELECT pl.id, pl.post_id, pl.question, pl.points_per_vote
-         FROM polls pl
-         WHERE pl.post_id = ANY($1::int[])`,
-        [postIds]
-      );
-
-      const pollIds = polls.map((pl) => pl.id);
-      let pollOptions: any[] = [];
-      if (pollIds.length > 0) {
-        const { rows: opts } = await pool.query(
-          `SELECT po.id, po.poll_id, po.option_text as text
-           FROM poll_options po
-           WHERE po.poll_id = ANY($1::int[])
-           ORDER BY po.id ASC`,
-          [pollIds]
-        );
-        pollOptions = opts;
-      }
-
-      return posts.map((r) => {
-        const poll = polls.find((pl) => pl.post_id === r.id);
-        let pollData = undefined;
-        if (poll) {
-          const options = pollOptions.filter((opt) => opt.poll_id === poll.id);
-          pollData = {
-            id: poll.id,
-            question: poll.question,
-            pointsPerVote: poll.points_per_vote || 5,
-            options,
-          };
-        }
-
-        return {
-          id: r.id,
-          authorId: r.author_id,
-          authorName: r.author_name,
-          authorStudentId: r.author_student_id,
-          authorRole: r.author_role,
-          title: r.title,
-          body: r.body,
-          category: r.category,
-          postType: r.post_type === 'poll' ? 'poll' : 'normal',
-          createdAt: r.created_at,
-          poll: pollData,
-        };
-      });
-    } catch (err) {
-      console.error('[AdminDbService] getPendingPostRequests error:', err);
-      return [];
-    }
-  }
-
-  /**
-   * อนุมัติ หรือ ปฏิเสธโพสต์
-   */
-  async decidePostRequest(
-    postId: number,
-    adminId: number,
-    decision: 'approved' | 'rejected'
-  ) {
-    try {
-      const targetStatus = decision === 'approved' ? 'published' : 'rejected';
-      const { rows } = await pool.query(
-        `UPDATE posts 
-         SET status = $1, published_by = $2, published_at = NOW()
-         WHERE id = $3 
-         RETURNING id, title, status`,
-        [targetStatus, adminId || 1, postId]
-      );
-
-      try {
-        await pool.query(
-          `INSERT INTO audit_logs (actor_id, action, target_type, target_id)
-           VALUES ($1, $2, 'post', $3)`,
-          [adminId || 1, decision === 'approved' ? 'approve_post' : 'reject_post', postId]
-        );
-      } catch {}
-
-      return rows[0] || null;
-    } catch (err) {
-      console.error('[AdminDbService] decidePostRequest error:', err);
-      return null;
-    }
-  }
-
   // ---------------------------------------------------------------
   // Banned Keywords (Keyword Filter) — จัดการรายการคำใน /api/admin/keywords
   // การตรวจข้อความ (ตัดคำภาษาไทย) อยู่ที่ src/lib/content-filter.ts
-  // ตาราง banned_keywords สร้างโดย migration 1750000017000 (เดิมสร้างเองตอน runtime)
+  // ตาราง ms_banned_keywords สร้างโดย migration 1750000017000 (เดิมสร้างเองตอน runtime)
   // ---------------------------------------------------------------
 
   /** ดึงรายการคำต้องห้ามทั้งหมด */
   async getBannedKeywords() {
     const { rows } = await pool.query(
       `SELECT bk.id, bk.keyword, bk.created_at, u.name AS added_by_name
-       FROM banned_keywords bk
-       LEFT JOIN users u ON u.id = bk.added_by
+       FROM ms_banned_keywords bk
+       LEFT JOIN ms_users u ON u.id = bk.added_by
        ORDER BY bk.created_at DESC`
     );
     return rows;
@@ -470,7 +334,7 @@ export class AdminDbService {
   /** เพิ่มคำต้องห้ามใหม่ */
   async addBannedKeyword(keyword: string, adminId: number) {
     const { rows } = await pool.query(
-      `INSERT INTO banned_keywords (keyword, added_by)
+      `INSERT INTO ms_banned_keywords (keyword, added_by)
        VALUES ($1, $2)
        ON CONFLICT (keyword) DO NOTHING
        RETURNING *`,
@@ -481,7 +345,7 @@ export class AdminDbService {
 
   /** ลบคำต้องห้าม */
   async removeBannedKeyword(id: number) {
-    const { rows } = await pool.query(`DELETE FROM banned_keywords WHERE id = $1 RETURNING *`, [id]);
+    const { rows } = await pool.query(`DELETE FROM ms_banned_keywords WHERE id = $1 RETURNING *`, [id]);
     return rows[0] ?? null;
   }
 
@@ -495,7 +359,7 @@ export class AdminDbService {
   /** สร้างตารางวิดเจ็ตหน้าวอลล์หากยังไม่มี (auto-migrate) */
   private async ensureWallWidgetsTables() {
     await pool.query(`
-      CREATE TABLE IF NOT EXISTS wall_fortunes (
+      CREATE TABLE IF NOT EXISTS ms_wall_fortunes (
         id         SERIAL PRIMARY KEY,
         message    TEXT NOT NULL,
         created_at TIMESTAMPTZ DEFAULT now()
@@ -507,7 +371,7 @@ export class AdminDbService {
   async getWallFortunes() {
     await this.ensureWallWidgetsTables();
     const { rows } = await pool.query(
-      `SELECT id, message, created_at FROM wall_fortunes ORDER BY created_at DESC`
+      `SELECT id, message, created_at FROM ms_wall_fortunes ORDER BY created_at DESC`
     );
     return rows;
   }
@@ -516,7 +380,7 @@ export class AdminDbService {
   async addWallFortune(message: string) {
     await this.ensureWallWidgetsTables();
     const { rows } = await pool.query(
-      `INSERT INTO wall_fortunes (message) VALUES ($1) RETURNING *`,
+      `INSERT INTO ms_wall_fortunes (message) VALUES ($1) RETURNING *`,
       [message.trim()]
     );
     return rows[0];
@@ -525,7 +389,7 @@ export class AdminDbService {
   /** ลบข้อความเซียมซี */
   async removeWallFortune(id: number) {
     await this.ensureWallWidgetsTables();
-    const { rows } = await pool.query(`DELETE FROM wall_fortunes WHERE id = $1 RETURNING *`, [id]);
+    const { rows } = await pool.query(`DELETE FROM ms_wall_fortunes WHERE id = $1 RETURNING *`, [id]);
     return rows[0] ?? null;
   }
 
@@ -536,8 +400,8 @@ export class AdminDbService {
   async getTodaysBirthdays() {
     const { rows } = await pool.query(`
       SELECT u.id, u.name, u.birth_date, gen.label as generation
-      FROM users u
-      LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
+      FROM ms_users u
+      LEFT JOIN ms_generations gen ON gen.id = u.generation_id
       WHERE u.status = 'approved'
         AND u.birth_date IS NOT NULL
         AND u.show_birth_date
@@ -568,11 +432,11 @@ export class AdminDbService {
               CASE WHEN al.target_type = 'user' THEN tu.name ELSE NULL END AS target_user_name,
               CASE WHEN al.target_type = 'post' THEN tp.title ELSE NULL END AS target_post_title,
               CASE WHEN al.target_type = 'campaign' THEN tc.title ELSE NULL END AS target_campaign_title
-       FROM audit_logs al
-       LEFT JOIN users u ON u.id = al.actor_id
-       LEFT JOIN users tu ON al.target_type = 'user' AND tu.id = al.target_id
-       LEFT JOIN posts tp ON al.target_type = 'post' AND tp.id = al.target_id
-       LEFT JOIN hof_campaigns tc ON al.target_type = 'campaign' AND tc.id = al.target_id
+       FROM tr_audit_logs al
+       LEFT JOIN ms_users u ON u.id = al.actor_id
+       LEFT JOIN ms_users tu ON al.target_type = 'user' AND tu.id = al.target_id
+       LEFT JOIN tr_posts tp ON al.target_type = 'post' AND tp.id = al.target_id
+       LEFT JOIN ms_hof_campaigns tc ON al.target_type = 'campaign' AND tc.id = al.target_id
        ORDER BY al.created_at DESC
        LIMIT $1`,
       [limit]

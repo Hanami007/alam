@@ -1,7 +1,7 @@
 /**
  * อีโมจิที่ใช้กดถูกใจความคิดเห็น — ใช้ร่วมกันทั้งหน้าเว็บ (feed-list) และ API (/api/feed/comment/like)
  * API ปฏิเสธอีโมจิที่ไม่อยู่ในรายการนี้ ถ้าเพิ่มอีโมจิใหม่ต้องไม่ยาวเกิน varchar(10)
- * ของ comment_reactions.emoji (migration 1750000021000_comment-reactions)
+ * ของ tr_comment_reactions.emoji (migration 1750000021000_comment-reactions)
  */
 export const DEFAULT_COMMENT_EMOJI = '❤️';
 

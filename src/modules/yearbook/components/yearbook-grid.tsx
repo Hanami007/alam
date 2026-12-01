@@ -15,7 +15,7 @@ import {
   MapPin,
   Grid,
   List,
-  Heart,
+  Star,
   Laugh,
   Filter,
   UserCheck,
@@ -28,6 +28,8 @@ import {
   CalendarDays,
 } from 'lucide-react';
 import { api } from '@/lib/api-client';
+import { notifyPointsUpdated } from '@/lib/events';
+import { shortenTitle } from '@/lib/title-text';
 import { resizeImageToDataUrl } from '@/lib/image-resize';
 import { FIELD_LIMITS } from '@/lib/field-limits';
 import { ModalPortal } from '@/components/ui/modal-portal';
@@ -52,7 +54,10 @@ export interface YearbookAlumnus {
   quote: string;
   bio: string;
   skills: string[];
-  likesCount?: number;
+  /** ดาวสะสมของคำคม (ระบบเดียวกับเมนูละลายแต้ม) */
+  starCount?: number;
+  /** ฉายาที่ติดตัวแล้ว (เพื่อนเห็นด้วยครบ 3 คน) เรียงจากเสียงเห็นด้วยมากสุด */
+  titles?: { label: string; isFeatured: boolean; voteCount: number }[];
   isAvailableForMentorship?: boolean;
 }
 
@@ -64,6 +69,8 @@ export function YearbookGrid() {
   const [viewMode, setViewMode] = useState<'grid' | 'compact'>('grid');
 
   const [selectedAlumnus, setSelectedAlumnus] = useState<YearbookAlumnus | null>(null);
+  // ฉายายาวที่ผู้ใช้กดขยายในป๊อปอัป (key = `${id คนนั้น}:${ฉายา}` เปิดคนอื่นแล้วกลับเป็นแบบย่อเอง)
+  const [expandedTitleKeys, setExpandedTitleKeys] = useState<Set<string>>(new Set());
   const [alumniList, setAlumniList] = useState<YearbookAlumnus[]>([]);
   const [isListLoading, setIsListLoading] = useState(true);
   // รุ่นที่มีข้อมูลจริงในระบบเท่านั้น (ดึงจาก lookup_options) ใช้เป็นตัวเลือกในฟอร์มแก้ไขของฉัน
@@ -117,8 +124,10 @@ export function YearbookGrid() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isGenModalOpen]);
 
-  // ถูกใจ: ยอดอยู่ใน alumniList[].likesCount, likedIds = หน้าที่ฉันกดถูกใจไว้ (มาจาก server)
-  const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
+  // ดาว: ยอดอยู่ใน alumniList[].starCount, starredTodayIds = คนที่วันนี้ฉันให้ดาวแล้ว (มาจาก server)
+  const [starredTodayIds, setStarredTodayIds] = useState<Set<string>>(new Set());
+  const [givingStarId, setGivingStarId] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<'latest' | 'stars'>('latest');
 
   // Current logged in user state & My Yearbook Entry form state
   const [currentUser, setCurrentUser] = useState<any>(null);
@@ -170,12 +179,13 @@ export function YearbookGrid() {
               quote: item.quote || '',
               bio: item.quote || '',
               skills: [],
-              likesCount: item.likeCount ?? 0,
+              starCount: item.starCount ?? 0,
+              titles: Array.isArray(item.titles) ? item.titles : [],
               isAvailableForMentorship: Boolean(item.isAvailableForMentorship),
             };
           });
           setAlumniList(formatted);
-          setLikedIds(new Set(data.filter((item: any) => item.likedByMe).map((item: any) => String(item.id))));
+          setStarredTodayIds(new Set(data.filter((item: any) => item.starredToday).map((item: any) => String(item.id))));
         }
         setIsListLoading(false);
 
@@ -206,40 +216,72 @@ export function YearbookGrid() {
 
   const isOwnEntry = (alumnus: YearbookAlumnus) => Boolean(currentUser) && String(alumnus.id) === String(currentUser.id);
 
-  // ถูกใจหนังสือรุ่น — อัปเดตหน้าจอทันที แล้วบันทึกที่ /api/yearbook/like (ไม่สำเร็จ = ย้อนกลับ)
-  const handleReact = async (e: React.MouseEvent, alumnus: YearbookAlumnus) => {
+  // ให้ดาวคำคม — ระบบเดียวกับเมนูละลายแต้ม (2 แต้ม คำคมเดียวกันวันละ 1 ดวง สะสมได้)
+  // ใช้แต้มจริง จึงรอผลจาก server ก่อนค่อยเพิ่มตัวเลข (ไม่อัปเดตล่วงหน้าแบบหัวใจเดิม)
+  const handleGiveStar = async (e: React.MouseEvent, alumnus: YearbookAlumnus) => {
     e.stopPropagation();
-    if (isOwnEntry(alumnus)) return;
     const key = String(alumnus.id);
-    const wasLiked = likedIds.has(key);
-    const prevCount = alumnus.likesCount ?? 0;
-
-    const apply = (liked: boolean, count: number) => {
-      setLikedIds((prev) => {
-        const next = new Set(prev);
-        if (liked) next.add(key);
-        else next.delete(key);
-        return next;
-      });
-      setAlumniList((prev) => prev.map((a) => (String(a.id) === key ? { ...a, likesCount: count } : a)));
-      setSelectedAlumnus((prev) => (prev && String(prev.id) === key ? { ...prev, likesCount: count } : prev));
-    };
-
-    apply(!wasLiked, wasLiked ? Math.max(0, prevCount - 1) : prevCount + 1);
+    if (isOwnEntry(alumnus) || starredTodayIds.has(key) || givingStarId) return;
+    setGivingStarId(key);
     try {
-      const res = await fetch('/api/yearbook/like', {
+      const res = await fetch('/api/shop/star', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: alumnus.id }),
+        body: JSON.stringify({ receiverId: alumnus.id }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.success) throw new Error(data?.error || 'บันทึกการถูกใจไม่สำเร็จ');
-      apply(data.liked, data.count);
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'ให้ดาวไม่สำเร็จ');
+      setStarredTodayIds((prev) => new Set(prev).add(key));
+      const bump = (a: YearbookAlumnus) => (String(a.id) === key ? { ...a, starCount: (a.starCount ?? 0) + 1 } : a);
+      setAlumniList((prev) => prev.map(bump));
+      setSelectedAlumnus((prev) => (prev ? bump(prev) : prev));
+      setStatusAlert({ type: 'success', message: `ให้ดาวกับคำคมของ ${alumnus.name} แล้ว ⭐ (ใช้ 2 แต้ม)` });
+      notifyPointsUpdated(0);
     } catch (err: any) {
-      apply(wasLiked, prevCount);
-      setStatusAlert({ type: 'error', message: err.message || 'บันทึกการถูกใจไม่สำเร็จ' });
+      setStatusAlert({ type: 'error', message: err.message || 'ให้ดาวไม่สำเร็จ' });
+    } finally {
+      setGivingStarId(null);
     }
   };
+
+  /** ฉายาจากเพื่อน — แสดงสูงสุด max อัน ที่เหลือรวมเป็น +N (ดูครบในหน้าต่างรายละเอียด) */
+  const renderTitleChips = (titles: YearbookAlumnus['titles'], max: number, showVotes = false) => {
+    if (!titles || titles.length === 0) return null;
+    // การ์ด/รายการ: ฉายาที่เจ้าของเลือกโชว์ขึ้นก่อน · ป๊อปอัป (showVotes): เรียงเสียงมากสุดตามที่ API ส่งมา
+    const ordered = showVotes ? titles : [...titles].sort((a, b) => Number(b.isFeatured) - Number(a.isFeatured));
+    const shown = ordered.slice(0, max);
+    return (
+      <div className="flex flex-wrap items-center gap-1">
+        {shown.map((t) => (
+          <span
+            key={t.label}
+            title={t.isFeatured ? `ฉายาที่เจ้าของเลือกโชว์: ${t.label}` : `ฉายาจากเพื่อน: ${t.label}`}
+            className={`inline-flex max-w-full items-center truncate rounded-full px-2 py-0.5 text-[10px] sm:text-[11px] font-bold border ${
+              t.isFeatured
+                ? 'bg-gradient-to-r from-purple-500 to-pink-500 text-white border-transparent shadow-xs'
+                : 'bg-white/80 text-purple-700 border-purple-200'
+            }`}
+          >
+            🏷️ {shortenTitle(t.label).text}
+            {showVotes && <span className="ml-1 opacity-70">· {t.voteCount}</span>}
+          </span>
+        ))}
+        {showVotes && titles.length > max && (
+          <span className="rounded-full bg-white/70 px-1.5 py-0.5 text-[10px] font-bold text-slate-500 border border-slate-200">
+            +{titles.length - max}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  /** ป้ายปุ่มดาว: ของตัวเอง / วันนี้ให้แล้ว / ให้ได้ */
+  const starButtonTitle = (alumnus: YearbookAlumnus) =>
+    isOwnEntry(alumnus)
+      ? 'ดาวที่คำคมของคุณได้รับ'
+      : starredTodayIds.has(String(alumnus.id))
+        ? 'วันนี้ให้ดาวคำคมนี้แล้ว พรุ่งนี้ให้ได้อีก'
+        : 'ให้ดาวคำคมนี้ (2 แต้ม · วันละ 1 ดวง)';
 
   const myExistingEntry = useMemo(() => {
     if (!currentUser) return null;
@@ -359,7 +401,7 @@ export function YearbookGrid() {
             quote: myEntryForm.quote.trim(),
             bio: myEntryForm.quote.trim(),
             skills: [],
-            likesCount: 0,
+            starCount: 0,
             isAvailableForMentorship: myEntryForm.isAvailableForMentorship,
           };
           return [newEntry, ...prevList];
@@ -403,7 +445,7 @@ export function YearbookGrid() {
   }, [alumniList]);
 
   const filteredAlumni = useMemo(() => {
-    return alumniList.filter((alumnus) => {
+    const matched = alumniList.filter((alumnus) => {
       if (selectedGeneration !== 'all' && alumnus.generationNumber.toString() !== selectedGeneration) {
         return false;
       }
@@ -424,7 +466,9 @@ export function YearbookGrid() {
         alumnus.company.toLowerCase().includes(q)
       );
     });
-  }, [searchQuery, selectedGeneration, selectedCareer, selectedProvince, alumniList]);
+    // ดาวมากสุด → น้อยสุด (ดาวเท่ากันคงลำดับเดิม = ล่าสุดก่อน)
+    return sortBy === 'stars' ? [...matched].sort((a, b) => (b.starCount ?? 0) - (a.starCount ?? 0)) : matched;
+  }, [searchQuery, selectedGeneration, selectedCareer, selectedProvince, alumniList, sortBy]);
 
   const isFiltered =
     searchQuery.trim() !== '' ||
@@ -590,6 +634,25 @@ export function YearbookGrid() {
           )}
         </div>
 
+        {/* เรียงลำดับ: ล่าสุด / ดาวมากสุด → น้อยสุด */}
+        <div className="ml-auto mr-1 inline-flex shrink-0 rounded-full border border-violet-200 bg-white p-0.5 shadow-sm" role="group" aria-label="เรียงลำดับ">
+          {([
+            { id: 'latest', label: 'ล่าสุด' },
+            { id: 'stars', label: '★ ดาวมากสุด' },
+          ] as const).map((opt) => (
+            <button
+              key={opt.id}
+              onClick={() => setSortBy(opt.id)}
+              aria-pressed={sortBy === opt.id}
+              className={`rounded-full px-2.5 py-1.5 text-[11px] font-bold transition-all sm:px-3.5 sm:text-xs cursor-pointer ${
+                sortBy === opt.id ? (opt.id === 'stars' ? 'bg-amber-400 text-white shadow-xs' : 'bg-violet-600 text-white shadow-xs') : 'text-slate-500 hover:text-violet-700'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
         {/* ปุ่มเพิ่ม / แก้ไขข้อมูลหนังสือรุ่นของฉัน */}
         <button
           onClick={handleOpenMyModal}
@@ -662,13 +725,15 @@ export function YearbookGrid() {
                   )}
                 </div>
 
-                {/* RIGHT: badge + ชื่อ + คำคม + ปุ่มใจ */}
-                <div className="flex flex-col min-w-0 flex-1 gap-1.5 relative z-10 px-4 py-3.5 justify-center">
+                {/* RIGHT: badge + ชื่อ + คำคม · ปุ่มดาวตรึงมุมขวาล่างทุกการ์ด (เว้นที่ด้านล่างไว้ให้) */}
+                <div className="flex flex-col min-w-0 flex-1 gap-1.5 relative z-10 px-4 pt-3.5 pb-11 justify-center">
                   {/* 2. รุ่น Badge + สถานะ */}
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={`inline-block text-[10px] sm:text-[11px] font-extrabold tracking-wider uppercase px-2.5 py-0.5 rounded-full border ${pastelBadge}`}>
-                      {alumnus.generation}
-                    </span>
+                    {alumnus.generation && (
+                      <span className={`inline-block text-[10px] sm:text-[11px] font-extrabold tracking-wider uppercase px-2.5 py-0.5 rounded-full border ${pastelBadge}`}>
+                        {alumnus.generation}
+                      </span>
+                    )}
                     {alumnus.studentStatus === 'studying' && (
                       <span className="inline-block text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-100">
                         ศิษย์ปัจจุบัน
@@ -692,6 +757,9 @@ export function YearbookGrid() {
                     {alumnus.nickname ? <span className="text-xs sm:text-sm font-medium text-slate-500 ml-1">({alumnus.nickname})</span> : null}
                   </h3>
 
+                  {/* 3.1 ฉายาหลัก (ฉายาเดียว ไม่ให้การ์ดรก — ดูทั้งหมดในป๊อปอัป) */}
+                  {renderTitleChips(alumnus.titles, 1)}
+
                   {/* 4. คำคม */}
                   {alumnus.quote && (
                     <p className="text-xs sm:text-sm text-slate-600 leading-relaxed line-clamp-2 italic">
@@ -699,25 +767,29 @@ export function YearbookGrid() {
                     </p>
                   )}
 
-                  {/* 5. ปุ่มกดใจ */}
+                  {/* 5. ปุ่มให้ดาว (ดาวสะสม) */}
                   <button
-                    onClick={(e) => handleReact(e, alumnus)}
-                    disabled={isOwnEntry(alumnus)}
-                    title={isOwnEntry(alumnus) ? 'กดถูกใจหนังสือรุ่นของตัวเองไม่ได้' : undefined}
-                    className={`self-start mt-1 inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full transition-all duration-200 active:scale-90 ${
-                      likedIds.has(String(alumnus.id))
-                        ? 'bg-rose-100 text-rose-600 border border-rose-200 shadow-xs'
-                        : 'bg-white/80 text-slate-500 hover:bg-rose-50 hover:text-rose-500 border border-white shadow-xs'
+                    onClick={(e) => handleGiveStar(e, alumnus)}
+                    disabled={isOwnEntry(alumnus) || starredTodayIds.has(String(alumnus.id)) || givingStarId !== null}
+                    title={starButtonTitle(alumnus)}
+                    className={`absolute bottom-3 right-3 inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full transition-all duration-200 active:scale-90 disabled:cursor-default ${
+                      starredTodayIds.has(String(alumnus.id))
+                        ? 'bg-amber-100 text-amber-700 border border-amber-200 shadow-xs'
+                        : 'bg-white/80 text-slate-500 hover:bg-amber-50 hover:text-amber-600 border border-white shadow-xs'
                     }`}
                   >
-                    <Heart
-                      className={`h-3.5 w-3.5 transition-all duration-200 ${
-                        likedIds.has(String(alumnus.id))
-                          ? 'fill-rose-500 text-rose-500 scale-110'
-                          : 'fill-transparent text-rose-300'
-                      }`}
-                    />
-                    <span>{alumnus.likesCount ?? 0}</span>
+                    {givingStarId === String(alumnus.id) ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-500" />
+                    ) : (
+                      <Star
+                        className={`h-3.5 w-3.5 transition-all duration-200 ${
+                          starredTodayIds.has(String(alumnus.id)) || (alumnus.starCount ?? 0) > 0
+                            ? 'fill-amber-400 text-amber-400'
+                            : 'fill-transparent text-amber-300'
+                        }`}
+                      />
+                    )}
+                    <span>{alumnus.starCount ?? 0}</span>
                   </button>
                 </div>
               </div>
@@ -768,6 +840,7 @@ export function YearbookGrid() {
                           ✨ ฉัน
                         </span>
                       )}
+                      {renderTitleChips(alumnus.titles, 1)}
                     </div>
                     {alumnus.quote && (
                       <p className="text-xs sm:text-sm text-slate-600 italic mt-0.5 truncate max-w-xs sm:max-w-md leading-relaxed">
@@ -777,22 +850,22 @@ export function YearbookGrid() {
                   </div>
                 </div>
 
-                {/* Like button */}
+                {/* ปุ่มให้ดาว */}
                 <div className="flex items-center justify-end shrink-0">
                   <button
-                    onClick={(e) => handleReact(e, alumnus)}
-                    disabled={isOwnEntry(alumnus)}
-                    title={isOwnEntry(alumnus) ? 'กดถูกใจหนังสือรุ่นของตัวเองไม่ได้' : undefined}
-                    className={`inline-flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-full transition-all cursor-pointer ${
-                      likedIds.has(String(alumnus.id))
-                        ? 'bg-rose-100 text-rose-600 border border-rose-200'
-                        : 'bg-slate-50 text-slate-500 hover:bg-rose-50 hover:text-rose-500 border border-slate-200'
+                    onClick={(e) => handleGiveStar(e, alumnus)}
+                    disabled={isOwnEntry(alumnus) || starredTodayIds.has(String(alumnus.id)) || givingStarId !== null}
+                    title={starButtonTitle(alumnus)}
+                    className={`inline-flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-full transition-all cursor-pointer disabled:cursor-default ${
+                      starredTodayIds.has(String(alumnus.id))
+                        ? 'bg-amber-100 text-amber-700 border border-amber-200'
+                        : 'bg-slate-50 text-slate-500 hover:bg-amber-50 hover:text-amber-600 border border-slate-200'
                     }`}
                   >
-                    <Heart className={`h-3.5 w-3.5 transition-all ${
-                      likedIds.has(String(alumnus.id)) ? 'fill-rose-500 text-rose-500' : 'fill-transparent text-rose-400'
+                    <Star className={`h-3.5 w-3.5 transition-all ${
+                      starredTodayIds.has(String(alumnus.id)) || (alumnus.starCount ?? 0) > 0 ? 'fill-amber-400 text-amber-400' : 'fill-transparent text-amber-300'
                     }`} />
-                    <span>{alumnus.likesCount ?? 0}</span>
+                    <span>{alumnus.starCount ?? 0}</span>
                   </button>
                 </div>
               </div>
@@ -1096,8 +1169,84 @@ export function YearbookGrid() {
                       รหัส: {selectedAlumnus.studentId}
                     </p>
                   )}
+                  {/* ฉายาจากเพื่อน: แถวบน = ฉายาหลัก (ที่เจ้าของเลือกโชว์ ไม่มีใช้อันที่เห็นด้วยมากสุด)
+                      แถวล่าง = อีก 2 อันดับที่เห็นด้วยมากสุด ซ้าย-ขวา ที่เหลือ +N · ยาวเกิน 15 ตัวย่อเป็น … กดขยายได้ */}
+                  {selectedAlumnus.titles && selectedAlumnus.titles.length > 0 && (() => {
+                    const all = selectedAlumnus.titles;
+                    const main = all.find((t) => t.isFeatured) ?? all[0];
+                    const others = all.filter((t) => t !== main);
+                    const renderChip = (t: (typeof all)[number], isMain: boolean) => {
+                      const key = `${selectedAlumnus.id}:${t.label}`;
+                      const short = shortenTitle(t.label);
+                      const expanded = expandedTitleKeys.has(key);
+                      const chipClass = `inline-flex max-w-full items-center rounded-full border font-bold text-left ${
+                        isMain ? 'px-3 py-1 text-xs' : 'px-2 py-0.5 text-[11px]'
+                      } ${
+                        t.isFeatured
+                          ? 'bg-gradient-to-r from-purple-500 to-pink-500 text-white border-transparent shadow-xs'
+                          : 'bg-white text-purple-700 border-purple-200'
+                      }`;
+                      const content = (
+                        <>
+                          <span className="break-words">🏷️ {expanded ? t.label : short.text}</span>
+                          <span className="ml-1 shrink-0 opacity-70">· {t.voteCount}</span>
+                        </>
+                      );
+                      return short.truncated ? (
+                        <button
+                          key={key}
+                          type="button"
+                          aria-expanded={expanded}
+                          title={expanded ? 'กดเพื่อย่อ' : 'กดเพื่อดูฉายาเต็ม'}
+                          onClick={() =>
+                            setExpandedTitleKeys((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(key)) next.delete(key);
+                              else next.add(key);
+                              return next;
+                            })
+                          }
+                          className={`${chipClass} cursor-pointer hover:brightness-95`}
+                        >
+                          {content}
+                        </button>
+                      ) : (
+                        <span key={key} className={chipClass} title="ตัวเลข = จำนวนเพื่อนที่เห็นด้วย">
+                          {content}
+                        </span>
+                      );
+                    };
+                    return (
+                      <div className="mt-2 space-y-1.5">
+                        <div className="flex justify-center">{renderChip(main, true)}</div>
+                        {others.length > 0 && (
+                          <div className="flex flex-wrap items-center justify-center gap-1.5">
+                            {others.slice(0, 2).map((t) => renderChip(t, false))}
+                            {others.length > 2 && (
+                              <span
+                                className="rounded-full border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-bold text-slate-500"
+                                title={others.slice(2).map((t) => t.label).join(', ')}
+                              >
+                                +{others.length - 2}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
+
+              {/* Senior Quote (คำคมประจำใจ) */}
+              {selectedAlumnus.quote && (
+                <div className="rounded-2xl bg-amber-50/80 p-4 border border-amber-200/60 text-center shadow-2xs relative">
+                  <Quote className="h-4 w-4 text-amber-500 mx-auto mb-1" />
+                  <p className="text-sm font-serif italic font-bold text-amber-950 leading-relaxed">
+                    &ldquo;{selectedAlumnus.quote}&rdquo;
+                  </p>
+                </div>
+              )}
 
               {/* Workplace & Position Info Card (ข้อมูลที่ทำงานและตำแหน่งงาน) */}
               <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 space-y-3 text-left">
@@ -1140,38 +1289,37 @@ export function YearbookGrid() {
                 )}
               </div>
 
-              {/* Senior Quote (คำคมประจำใจ) */}
-              {selectedAlumnus.quote && (
-                <div className="rounded-2xl bg-amber-50/80 p-4 border border-amber-200/60 text-center shadow-2xs relative">
-                  <Quote className="h-4 w-4 text-amber-500 mx-auto mb-1" />
-                  <p className="text-sm font-serif italic font-bold text-amber-950 leading-relaxed">
-                    &ldquo;{selectedAlumnus.quote}&rdquo;
-                  </p>
-                </div>
-              )}
-
-              {/* ถูกใจ — ตัวเดียวกับปุ่มบนการ์ด */}
+              {/* ให้ดาว — ตัวเดียวกับปุ่มบนการ์ด */}
               <div className="flex justify-center">
                 <button
-                  onClick={(e) => handleReact(e, selectedAlumnus)}
-                  disabled={isOwnEntry(selectedAlumnus)}
+                  onClick={(e) => handleGiveStar(e, selectedAlumnus)}
+                  disabled={isOwnEntry(selectedAlumnus) || starredTodayIds.has(String(selectedAlumnus.id)) || givingStarId !== null}
+                  title={starButtonTitle(selectedAlumnus)}
                   className={`inline-flex items-center gap-2 rounded-full px-5 py-2 text-sm font-bold transition-all active:scale-95 disabled:cursor-default ${
-                    likedIds.has(String(selectedAlumnus.id))
-                      ? 'bg-rose-100 text-rose-600 border border-rose-200'
-                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-rose-50 hover:text-rose-500 hover:border-rose-200'
+                    starredTodayIds.has(String(selectedAlumnus.id))
+                      ? 'bg-amber-100 text-amber-700 border border-amber-200'
+                      : isOwnEntry(selectedAlumnus)
+                        ? 'bg-white text-slate-600 border border-slate-200'
+                        : 'bg-gradient-to-r from-amber-400 to-orange-400 text-white shadow-sm hover:brightness-105'
                   }`}
                 >
-                  <Heart
-                    className={`h-4 w-4 transition-all ${
-                      likedIds.has(String(selectedAlumnus.id)) ? 'fill-rose-500 text-rose-500 scale-110' : 'fill-transparent text-rose-400'
-                    }`}
-                  />
+                  {givingStarId === String(selectedAlumnus.id) ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Star
+                      className={`h-4 w-4 ${
+                        starredTodayIds.has(String(selectedAlumnus.id)) || isOwnEntry(selectedAlumnus)
+                          ? 'fill-amber-400 text-amber-400'
+                          : 'fill-white text-white'
+                      }`}
+                    />
+                  )}
                   <span>
                     {isOwnEntry(selectedAlumnus)
-                      ? `มีคนถูกใจ ${selectedAlumnus.likesCount ?? 0} คน`
-                      : likedIds.has(String(selectedAlumnus.id))
-                        ? `ถูกใจแล้ว · ${selectedAlumnus.likesCount ?? 0}`
-                        : `ถูกใจ · ${selectedAlumnus.likesCount ?? 0}`}
+                      ? `คำคมของคุณได้ ${selectedAlumnus.starCount ?? 0} ดาว`
+                      : starredTodayIds.has(String(selectedAlumnus.id))
+                        ? `วันนี้ให้ดาวแล้ว · ★ ${selectedAlumnus.starCount ?? 0}`
+                        : `ให้ดาว · 2 แต้ม · ★ ${selectedAlumnus.starCount ?? 0}`}
                   </span>
                 </button>
               </div>

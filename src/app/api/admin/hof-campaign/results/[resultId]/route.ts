@@ -42,7 +42,7 @@ export async function PUT(req: Request, { params }: RouteParams) {
 
 /**
  * DELETE /api/admin/hof-campaign/results/[resultId]
- * ลบ record ออกจาก TOP 10 (ยังคง hof_votes ไว้ ไม่กระทบผลโหวตจริง)
+ * ลบ record ออกจาก TOP 10 (ยังคง tr_hof_votes ไว้ ไม่กระทบผลโหวตจริง)
  */
 export async function DELETE(_req: Request, { params }: RouteParams) {
   const admin = await requireAdmin();

@@ -2,7 +2,7 @@ import { pool } from '@/lib/db';
 import { notificationDbService } from '@/modules/notifications/services/notification.service';
 
 /**
- * หัวหน้ารุ่น (generation_leaders) และคำถามปลดล็อกคลังภาพของรุ่น (generation_unlock_questions)
+ * หัวหน้ารุ่น (ms_generation_leaders) และคำถามปลดล็อกคลังภาพของรุ่น (ms_generation_unlock_questions)
  * ดู migration 1750000023000_generation-leaders-and-activity
  *
  * หัวหน้ารุ่นแยกจาก users.role และ users.student_status — เป็นตำแหน่งที่ผูกกับรุ่น
@@ -34,8 +34,8 @@ export class LeaderService {
   async getLeaderGeneration(userId: number): Promise<{ id: number; label: string } | null> {
     try {
       const { rows } = await pool.query(
-        `SELECT g.id, g.label FROM generation_leaders gl
-         JOIN lookup_options g ON g.id = gl.generation_option_id
+        `SELECT g.id, g.label FROM ms_generation_leaders gl
+         JOIN ms_generations g ON g.id = gl.generation_id
          WHERE gl.user_id = $1`,
         [userId]
       );
@@ -48,12 +48,12 @@ export class LeaderService {
   async listLeaders(): Promise<GenerationLeader[]> {
     try {
       const { rows } = await pool.query(
-        `SELECT gl.generation_option_id, g.label, gl.user_id, u.name
-         FROM generation_leaders gl
-         JOIN lookup_options g ON g.id = gl.generation_option_id
-         JOIN users u ON u.id = gl.user_id`
+        `SELECT gl.generation_id, g.label, gl.user_id, u.name
+         FROM ms_generation_leaders gl
+         JOIN ms_generations g ON g.id = gl.generation_id
+         JOIN ms_users u ON u.id = gl.user_id`
       );
-      return rows.map((r) => ({ generationId: r.generation_option_id, generationLabel: r.label, userId: r.user_id, name: r.name }));
+      return rows.map((r) => ({ generationId: r.generation_id, generationLabel: r.label, userId: r.user_id, name: r.name }));
     } catch {
       return [];
     }
@@ -68,8 +68,8 @@ export class LeaderService {
     try {
       await client.query('BEGIN');
       const { rows: target } = await client.query(
-        `SELECT u.id, u.name, u.role, u.status, u.generation_option_id, g.label AS generation
-         FROM users u LEFT JOIN lookup_options g ON g.id = u.generation_option_id
+        `SELECT u.id, u.name, u.role, u.status, u.generation_id, g.label AS generation
+         FROM ms_users u LEFT JOIN ms_generations g ON g.id = u.generation_id
          WHERE u.id = $1`,
         [userId]
       );
@@ -77,22 +77,22 @@ export class LeaderService {
       if (!t) throw new Error('ไม่พบสมาชิก');
       if (t.role === 'admin') throw new Error('บัญชีแอดมินมีสิทธิ์ทุกอย่างอยู่แล้ว ไม่ต้องเป็นหัวหน้ารุ่น');
       if (t.status !== 'approved') throw new Error('แต่งตั้งได้เฉพาะสมาชิกที่อนุมัติแล้ว');
-      if (!t.generation_option_id) throw new Error('สมาชิกคนนี้ยังไม่ได้ระบุรุ่น');
+      if (!t.generation_id) throw new Error('สมาชิกคนนี้ยังไม่ได้ระบุรุ่น');
 
       const { rows: previous } = await client.query(
-        `DELETE FROM generation_leaders WHERE generation_option_id = $1 AND user_id <> $2
-         RETURNING (SELECT name FROM users WHERE id = generation_leaders.user_id) AS name`,
-        [t.generation_option_id, userId]
+        `DELETE FROM ms_generation_leaders WHERE generation_id = $1 AND user_id <> $2
+         RETURNING (SELECT name FROM ms_users WHERE id = ms_generation_leaders.user_id) AS name`,
+        [t.generation_id, userId]
       );
       await client.query(
-        `INSERT INTO generation_leaders (generation_option_id, user_id, appointed_by)
+        `INSERT INTO ms_generation_leaders (generation_id, user_id, appointed_by)
          VALUES ($1, $2, $3)
          ON CONFLICT (user_id) DO UPDATE
-           SET generation_option_id = EXCLUDED.generation_option_id, appointed_by = EXCLUDED.appointed_by, appointed_at = now()`,
-        [t.generation_option_id, userId, actorId]
+           SET generation_id = EXCLUDED.generation_id, appointed_by = EXCLUDED.appointed_by, appointed_at = now()`,
+        [t.generation_id, userId, actorId]
       );
       await client.query(
-        `INSERT INTO audit_logs (actor_id, action, target_type, target_id, metadata)
+        `INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id, metadata)
          VALUES ($1, 'appoint_generation_leader', 'user', $2, $3)`,
         [actorId, userId, JSON.stringify({ name: t.name, generation: t.generation, replaced: previous[0]?.name ?? null })]
       );
@@ -119,14 +119,14 @@ export class LeaderService {
 
   async remove(userId: number, actorId: number): Promise<boolean> {
     const { rows } = await pool.query(
-      `DELETE FROM generation_leaders WHERE user_id = $1
-       RETURNING (SELECT label FROM lookup_options WHERE id = generation_leaders.generation_option_id) AS generation`,
+      `DELETE FROM ms_generation_leaders WHERE user_id = $1
+       RETURNING (SELECT label FROM ms_generations WHERE id = ms_generation_leaders.generation_id) AS generation`,
       [userId]
     );
     if (rows.length === 0) return false;
     await pool
       .query(
-        `INSERT INTO audit_logs (actor_id, action, target_type, target_id, metadata)
+        `INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id, metadata)
          VALUES ($1, 'remove_generation_leader', 'user', $2, $3)`,
         [actorId, userId, JSON.stringify({ generation: rows[0].generation })]
       )
@@ -139,14 +139,14 @@ export class LeaderService {
   async getQuestion(generationId: number): Promise<UnlockQuestion | null> {
     try {
       const { rows } = await pool.query(
-        `SELECT q.generation_option_id, g.label, q.question, q.accepted_answers, q.updated_at
-         FROM generation_unlock_questions q JOIN lookup_options g ON g.id = q.generation_option_id
-         WHERE q.generation_option_id = $1`,
+        `SELECT q.generation_id, g.label, q.question, q.accepted_answers, q.updated_at
+         FROM ms_generation_unlock_questions q JOIN ms_generations g ON g.id = q.generation_id
+         WHERE q.generation_id = $1`,
         [generationId]
       );
       const r = rows[0];
       return r
-        ? { generationId: r.generation_option_id, generationLabel: r.label, question: r.question, acceptedAnswers: r.accepted_answers, updatedAt: r.updated_at }
+        ? { generationId: r.generation_id, generationLabel: r.label, question: r.question, acceptedAnswers: r.accepted_answers, updatedAt: r.updated_at }
         : null;
     } catch {
       return null;
@@ -157,8 +157,8 @@ export class LeaderService {
   async getQuestionsByLabel(): Promise<Map<string, string>> {
     try {
       const { rows } = await pool.query(
-        `SELECT g.label, q.question FROM generation_unlock_questions q
-         JOIN lookup_options g ON g.id = q.generation_option_id`
+        `SELECT g.label, q.question FROM ms_generation_unlock_questions q
+         JOIN ms_generations g ON g.id = q.generation_id`
       );
       return new Map(rows.map((r) => [r.label, r.question]));
     } catch {
@@ -175,9 +175,9 @@ export class LeaderService {
     if (cleanAnswers.length > 10) throw new Error('ใส่คำตอบที่ยอมรับได้ไม่เกิน 10 แบบ');
 
     await pool.query(
-      `INSERT INTO generation_unlock_questions (generation_option_id, question, accepted_answers, updated_by)
+      `INSERT INTO ms_generation_unlock_questions (generation_id, question, accepted_answers, updated_by)
        VALUES ($1, $2, $3, $4)
-       ON CONFLICT (generation_option_id) DO UPDATE
+       ON CONFLICT (generation_id) DO UPDATE
          SET question = EXCLUDED.question, accepted_answers = EXCLUDED.accepted_answers,
              updated_by = EXCLUDED.updated_by, updated_at = now()`,
       [generationId, cleanQuestion, cleanAnswers, actorId]
@@ -193,9 +193,9 @@ export class LeaderService {
     let accepted: string[] | null = null;
     try {
       const { rows } = await pool.query(
-        `SELECT q.accepted_answers FROM generation_unlock_questions q
-         JOIN lookup_options g ON g.id = q.generation_option_id
-         WHERE g.category = 'generation' AND g.label = $1`,
+        `SELECT q.accepted_answers FROM ms_generation_unlock_questions q
+         JOIN ms_generations g ON g.id = q.generation_id
+         WHERE g.label = $1`,
         [generationLabel]
       );
       accepted = rows[0]?.accepted_answers ?? null;

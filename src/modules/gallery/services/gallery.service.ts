@@ -28,7 +28,7 @@ export class GalleryDbService {
     try {
       const { rows } = await pool.query(
         `SELECT reference_id as generation
-         FROM point_transactions
+         FROM tr_point_transactions
          WHERE user_id = $1 AND reason = 'unlock_generation'`,
         [userId]
       );
@@ -40,7 +40,7 @@ export class GalleryDbService {
 
   /**
    * ปลดล็อกทำเนียบรุ่นเมื่อตอบคำถามประจำรุ่นถูกต้อง (+10 แต้ม)
-   * คำถาม/คำตอบตั้งโดยหัวหน้ารุ่น (generation_unlock_questions) — รุ่นที่ยังไม่มีคำถามปลดล็อกได้เลย
+   * คำถาม/คำตอบตั้งโดยหัวหน้ารุ่น (ms_generation_unlock_questions) — รุ่นที่ยังไม่มีคำถามปลดล็อกได้เลย
    */
   async unlockGeneration(
     userId: number,
@@ -51,7 +51,7 @@ export class GalleryDbService {
       // ต้องเป็นรุ่นที่มีอยู่จริง — เดิมรับชื่อรุ่นอะไรก็ได้ และรุ่นที่ไม่มีคำถามปลดล็อกได้ทันที
       // ส่ง "x1", "x2", ... ไปเรื่อยๆ ได้แต้มครั้งละ 10 ไม่จำกัด
       const { rows: gen } = await pool.query(
-        `SELECT 1 FROM lookup_options WHERE category = 'generation' AND label = $1`,
+        `SELECT 1 FROM ms_generations WHERE label = $1`,
         [generation]
       );
       if (gen.length === 0) {
@@ -59,7 +59,7 @@ export class GalleryDbService {
       }
 
       const { rows: existing } = await pool.query(
-        `SELECT id FROM point_transactions WHERE user_id = $1 AND reason = 'unlock_generation' AND reference_id = $2`,
+        `SELECT id FROM tr_point_transactions WHERE user_id = $1 AND reason = 'unlock_generation' AND reference_id = $2`,
         [userId, generation]
       );
       if (existing.length > 0) {
@@ -77,11 +77,11 @@ export class GalleryDbService {
         return { success: false, pointsEarned: 0, alreadyUnlocked: false, error: 'คำตอบไม่ถูกต้อง ลองใหม่อีกครั้ง' };
       }
 
-      // users.total_points คำนวณใหม่จาก point_transactions อัตโนมัติ (trigger trg_sync_total_points)
+      // users.total_points คำนวณใหม่จาก tr_point_transactions อัตโนมัติ (trigger trg_sync_total_points)
       // ON CONFLICT: กดปลดล็อกซ้อนกัน 2 ครั้งพร้อมกันได้แต้มครั้งเดียว (unique index จาก migration 028)
       const points = 10;
       const { rows: inserted } = await pool.query(
-        `INSERT INTO point_transactions (user_id, points, reason, reference_id)
+        `INSERT INTO tr_point_transactions (user_id, points, reason, reference_id)
          VALUES ($1, $2, 'unlock_generation', $3)
          ON CONFLICT (user_id, reason, reference_id) WHERE reason IN ('unlock_generation', 'birthday_wish') DO NOTHING
          RETURNING id`,

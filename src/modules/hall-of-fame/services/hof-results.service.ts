@@ -66,11 +66,11 @@ export class HofResultsService {
         hr.snapshot_position    AS position,
         hr.snapshot_generation  AS generation,
         hr.snapshot_achievement AS achievement
-      FROM hof_results hr
-      JOIN hof_campaigns hc ON hc.id = hr.campaign_id
+      FROM tr_hof_results hr
+      JOIN ms_hof_campaigns hc ON hc.id = hr.campaign_id
       WHERE hc.finalized_at IS NOT NULL
         AND hc.id = (
-          SELECT id FROM hof_campaigns
+          SELECT id FROM ms_hof_campaigns
           WHERE finalized_at IS NOT NULL
           ORDER BY finalized_at DESC
           LIMIT 1
@@ -104,8 +104,8 @@ export class HofResultsService {
         hr.snapshot_position    AS position,
         hr.snapshot_generation  AS generation,
         hr.snapshot_achievement AS achievement
-      FROM hof_results hr
-      JOIN hof_campaigns hc ON hc.id = hr.campaign_id
+      FROM tr_hof_results hr
+      JOIN ms_hof_campaigns hc ON hc.id = hr.campaign_id
       WHERE hr.campaign_id = $1
       ORDER BY hr.rank ASC
     `, [campaignId]);
@@ -131,9 +131,9 @@ export class HofResultsService {
         hc.finalized_at::text,
         COUNT(DISTINCT hv.id)::int   AS total_votes,
         COUNT(DISTINCT hcand.id)::int AS total_candidates
-      FROM hof_campaigns hc
-      LEFT JOIN hof_candidates hcand ON hcand.campaign_id = hc.id
-      LEFT JOIN hof_votes hv ON hv.campaign_id = hc.id
+      FROM ms_hof_campaigns hc
+      LEFT JOIN tr_hof_candidates hcand ON hcand.campaign_id = hc.id
+      LEFT JOIN tr_hof_votes hv ON hv.campaign_id = hc.id
       GROUP BY hc.id, hc.title, hc.status, hc.cycle_number, hc.quarter,
                hc.period_start, hc.period_end, hc.auto_close_at, hc.finalized_at
       ORDER BY hc.id DESC
@@ -149,8 +149,8 @@ export class HofResultsService {
         hc.title AS campaign_title, hc.quarter,
         hc.period_start::text, hc.period_end::text,
         hr.finalized_at::text
-      FROM hof_results hr
-      JOIN hof_campaigns hc ON hc.id = hr.campaign_id
+      FROM tr_hof_results hr
+      JOIN ms_hof_campaigns hc ON hc.id = hr.campaign_id
       WHERE hr.campaign_id = ANY($1::int[])
       ORDER BY hr.campaign_id DESC, hr.rank ASC
     `, [campaignIds]);
@@ -180,7 +180,7 @@ export class HofResultsService {
   }
 
   /**
-   * Finalize campaign: ดึง TOP 10 จาก hof_votes แล้ว Snapshot เข้า hof_results
+   * Finalize campaign: ดึง TOP 10 จาก tr_hof_votes แล้ว Snapshot เข้า tr_hof_results
    * Admin เท่านั้น
    */
   async finalizeCampaign(campaignId: number, adminId: number): Promise<HofResultRecord[]> {
@@ -190,13 +190,13 @@ export class HofResultsService {
 
       // ตรวจสอบ campaign
       const { rows: campaignRows } = await client.query(
-        `SELECT id, status, finalized_at FROM hof_campaigns WHERE id = $1`,
+        `SELECT id, status, finalized_at FROM ms_hof_campaigns WHERE id = $1`,
         [campaignId]
       );
       if (campaignRows.length === 0) throw new Error('ไม่พบ campaign');
       if (campaignRows[0].finalized_at) throw new Error('campaign นี้ประกาศผลไปแล้ว');
 
-      // ดึง TOP 10 จาก hof_votes พร้อม snapshot ข้อมูล user
+      // ดึง TOP 10 จาก tr_hof_votes พร้อม snapshot ข้อมูล user
       const { rows: top10 } = await client.query(`
         SELECT
           hcand.id        AS candidate_id,
@@ -209,10 +209,10 @@ export class HofResultsService {
           hcand.description AS snapshot_achievement,
           COUNT(hv.id)::int    AS total_votes,
           COALESCE(SUM(hv.points), 0)::int AS total_points
-        FROM hof_candidates hcand
-        JOIN users u ON u.id = hcand.user_id
-        LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
-        LEFT JOIN hof_votes hv ON hv.candidate_id = hcand.id AND hv.campaign_id = $1
+        FROM tr_hof_candidates hcand
+        JOIN ms_users u ON u.id = hcand.user_id
+        LEFT JOIN ms_generations gen ON gen.id = u.generation_id
+        LEFT JOIN tr_hof_votes hv ON hv.candidate_id = hcand.id AND hv.campaign_id = $1
         WHERE hcand.campaign_id = $1 AND u.student_status = 'alumni'
         GROUP BY hcand.id, u.id, u.name, u.avatar_url, u.company, u.position, gen.label, hcand.description
         ORDER BY total_votes DESC, total_points DESC
@@ -222,13 +222,13 @@ export class HofResultsService {
       if (top10.length === 0) throw new Error('ไม่มีผู้ได้รับการเสนอชื่อในรอบนี้');
 
       // ลบ results เก่าถ้ามี (กรณี re-finalize)
-      await client.query(`DELETE FROM hof_results WHERE campaign_id = $1`, [campaignId]);
+      await client.query(`DELETE FROM tr_hof_results WHERE campaign_id = $1`, [campaignId]);
 
       // Insert TOP 10 snapshot
       for (let i = 0; i < top10.length; i++) {
         const r = top10[i];
         await client.query(`
-          INSERT INTO hof_results
+          INSERT INTO tr_hof_results
             (campaign_id, candidate_id, user_id, rank, total_votes, total_points,
              snapshot_name, snapshot_avatar, snapshot_company, snapshot_position,
              snapshot_generation, snapshot_achievement)
@@ -243,7 +243,7 @@ export class HofResultsService {
 
       // อัปเดต campaign status → closed + finalized_at
       await client.query(`
-        UPDATE hof_campaigns
+        UPDATE ms_hof_campaigns
         SET status = 'closed', finalized_at = now()
         WHERE id = $1
       `, [campaignId]);
@@ -253,7 +253,7 @@ export class HofResultsService {
       await client.query('SAVEPOINT audit_log');
       try {
         await client.query(`
-          INSERT INTO audit_logs (actor_id, action, target_type, target_id, metadata)
+          INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id, metadata)
           VALUES ($1, 'hof_finalize', 'campaign', $2, $3)
         `, [adminId, campaignId, JSON.stringify({ top10Count: top10.length })]);
         await client.query('RELEASE SAVEPOINT audit_log');
@@ -288,21 +288,21 @@ export class HofResultsService {
 
       // นับรอบถัดไป
       const { rows: countRows } = await client.query(
-        `SELECT COALESCE(MAX(cycle_number), 0) + 1 AS next_cycle FROM hof_campaigns`
+        `SELECT COALESCE(MAX(cycle_number), 0) + 1 AS next_cycle FROM ms_hof_campaigns`
       );
       const nextCycle = countRows[0].next_cycle;
 
       // ปิด campaign เก่าที่ยังค้าง open
-      await client.query(`UPDATE hof_campaigns SET status = 'closed' WHERE status = 'open'`);
+      await client.query(`UPDATE ms_hof_campaigns SET status = 'closed' WHERE status = 'open'`);
 
       const { rows } = await client.query(`
-        INSERT INTO hof_campaigns (title, status, cycle_number, quarter, period_start, period_end, auto_close_at)
+        INSERT INTO ms_hof_campaigns (title, status, cycle_number, quarter, period_start, period_end, auto_close_at)
         VALUES ($1, 'open', $2, $3, $4, $5, $5::date + interval '1 day')
         RETURNING id, title, status, cycle_number, quarter
       `, [opts.title, nextCycle, opts.quarter ?? null, opts.periodStart, opts.periodEnd]);
 
       await client.query(`
-        INSERT INTO audit_logs (actor_id, action, target_type, target_id, metadata)
+        INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id, metadata)
         VALUES ($1, 'hof_create_cycle', 'campaign', $2, $3)
       `, [adminId, rows[0].id, JSON.stringify({ cycleNumber: nextCycle })]);
 
@@ -340,19 +340,19 @@ export class HofResultsService {
     values.push(resultId);
 
     await pool.query(
-      `UPDATE hof_results SET ${updates.join(', ')} WHERE id = $${idx}`,
+      `UPDATE tr_hof_results SET ${updates.join(', ')} WHERE id = $${idx}`,
       values
     );
   }
 
   async deleteResult(resultId: number): Promise<void> {
-    await pool.query(`DELETE FROM hof_results WHERE id = $1`, [resultId]);
+    await pool.query(`DELETE FROM tr_hof_results WHERE id = $1`, [resultId]);
   }
 
-  /** ดึงค่า public_api_key ปัจจุบันจาก system_settings สำหรับให้แอดมินคัดลอกไปตั้งค่าเว็บภายนอก */
+  /** ดึงค่า public_api_key ปัจจุบันจาก sys_settings สำหรับให้แอดมินคัดลอกไปตั้งค่าเว็บภายนอก */
   async getPublicApiKey(): Promise<string | null> {
     const { rows } = await pool.query(
-      `SELECT value FROM system_settings WHERE key = 'public_api_key' LIMIT 1`
+      `SELECT value FROM sys_settings WHERE key = 'public_api_key' LIMIT 1`
     );
     return rows[0]?.value ?? null;
   }
@@ -365,7 +365,7 @@ export class HofResultsService {
   async regeneratePublicApiKey(): Promise<string> {
     const newKey = randomBytes(24).toString('hex');
     await pool.query(
-      `INSERT INTO system_settings (key, value, updated_at)
+      `INSERT INTO sys_settings (key, value, updated_at)
        VALUES ('public_api_key', $1, now())
        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
       [newKey]
@@ -374,7 +374,7 @@ export class HofResultsService {
   }
 
   /**
-   * ตรวจสอบ Public API Key จาก system_settings
+   * ตรวจสอบ Public API Key จาก sys_settings
    */
   async verifyPublicApiKey(key: string): Promise<boolean> {
     if (!key) return false;
@@ -389,10 +389,10 @@ export class HofResultsService {
     if (process.env.PUBLIC_HOF_API_KEY) {
       return safeEqual(key, process.env.PUBLIC_HOF_API_KEY);
     }
-    // Fallback: ดูจาก system_settings
+    // Fallback: ดูจาก sys_settings
     try {
       const { rows } = await pool.query(
-        `SELECT value FROM system_settings WHERE key = 'public_api_key' LIMIT 1`
+        `SELECT value FROM sys_settings WHERE key = 'public_api_key' LIMIT 1`
       );
       return typeof rows[0]?.value === 'string' && rows[0].value !== '' && safeEqual(key, rows[0].value);
     } catch {

@@ -296,8 +296,10 @@ export function ProfileCard({
     );
   }
 
-  const level = Math.floor((user.total_points ?? 0) / POINTS_PER_LEVEL) + 1;
-  const progressInLevel = (user.total_points ?? 0) % POINTS_PER_LEVEL;
+  // เลเวลคิดจากแต้มสะสมตลอดกาล — ใช้แต้มในเมนูละลายแต้มแล้วเลเวลไม่ลด
+  const lifetimePoints: number = user.lifetime_points ?? user.total_points ?? 0;
+  const level = Math.floor(lifetimePoints / POINTS_PER_LEVEL) + 1;
+  const progressInLevel = lifetimePoints % POINTS_PER_LEVEL;
   const progressPct = Math.round((progressInLevel / POINTS_PER_LEVEL) * 100);
 
   return (
@@ -350,7 +352,7 @@ export function ProfileCard({
             label: 'กิจกรรม & แต้ม',
             shortLabel: 'กิจกรรม',
             icon: Sparkles,
-            badge: `${user.total_points ?? 0}`,
+            badge: `${lifetimePoints}`,
           },
         ]
           // อัลบั้มเป็นของส่วนตัว — ดูโปรไฟล์คนอื่นไม่เห็นแท็บนี้
@@ -618,7 +620,8 @@ export function ProfileCard({
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-slate-500 uppercase">คะแนนสะสม</p>
-                <p className="text-base sm:text-lg font-black text-slate-900">{user.total_points ?? 0} แต้ม</p>
+                <p className="text-base sm:text-lg font-black text-slate-900">{lifetimePoints} แต้ม</p>
+                {isOwner && <p className="text-[11px] text-slate-400">คงเหลือใช้ได้ {user.total_points ?? 0} แต้ม</p>}
               </div>
             </div>
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex items-center gap-3.5">
@@ -866,7 +869,7 @@ export function ProfileCard({
                 </div>
               </div>
               <div className="text-right sm:text-right">
-                <span className="text-base sm:text-lg font-black text-indigo-600">{user.total_points ?? 0} แต้มสะสม</span>
+                <span className="text-base sm:text-lg font-black text-indigo-600">{lifetimePoints} แต้มสะสม</span>
                 <p className="text-[11px] text-slate-400">ความคืบหน้า {progressPct}%</p>
               </div>
             </div>

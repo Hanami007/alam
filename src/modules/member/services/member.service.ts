@@ -10,10 +10,10 @@ export class MemberDbService {
     const { rows } = await pool.query(
       `SELECT u.id, u.student_id, u.name, u.email, u.student_status, u.admission_year,
               u.created_at, gen.label as generation, prov.label as province
-       FROM users u
-       LEFT JOIN lookup_options gen ON gen.id = u.generation_option_id
-       LEFT JOIN lookup_options prov ON prov.id = u.province_option_id
-       WHERE u.generation_option_id = $1 AND u.status = 'pending'
+       FROM ms_users u
+       LEFT JOIN ms_generations gen ON gen.id = u.generation_id
+       LEFT JOIN ms_locations prov ON prov.id = u.hometown_location_id
+       WHERE u.generation_id = $1 AND u.status = 'pending'
        ORDER BY u.created_at DESC`,
       [generationOptionId]
     );
@@ -22,14 +22,14 @@ export class MemberDbService {
 
   /**
    * ยืนยันตัวตนผู้สมัคร — ทำได้ 2 แบบ:
-   *  - หัวหน้ารุ่น (generation_leaders) ของรุ่นผู้สมัคร: ยืนยันได้เฉพาะผู้สมัครที่ยัง pending
+   *  - หัวหน้ารุ่น (ms_generation_leaders) ของรุ่นผู้สมัคร: ยืนยันได้เฉพาะผู้สมัครที่ยัง pending
    *    (เดิมเพื่อนร่วมรุ่นทุกคนยืนยันได้ เปลี่ยนเป็นหัวหน้ารุ่นเท่านั้นเพื่อความน่าเชื่อถือ)
    *  - แอดมิน: ยืนยันได้ทุกรุ่น รวมถึงคนที่เคยถูกปฏิเสธไปแล้ว (เปลี่ยนใจได้)
    * หัวหน้ารุ่นห้ามอนุมัติคนที่แอดมินปฏิเสธไปแล้ว ไม่งั้นการปฏิเสธของแอดมินไม่มีผล
    */
   async approveBatchmate(applicantId: number, approverUserId: number) {
     const { rows: approver } = await pool.query(
-      `SELECT id, name, role, status, generation_option_id FROM users WHERE id = $1`,
+      `SELECT id, name, role, status, generation_id FROM ms_users WHERE id = $1`,
       [approverUserId]
     );
     if (!approver.length) throw new Error('ไม่พบข้อมูลผู้กดยืนยัน');
@@ -37,7 +37,7 @@ export class MemberDbService {
     const isAdmin = approver[0].role === 'admin';
 
     const { rows: applicant } = await pool.query(
-      `SELECT id, name, generation_option_id, status FROM users WHERE id = $1`,
+      `SELECT id, name, generation_id, status FROM ms_users WHERE id = $1`,
       [applicantId]
     );
     if (!applicant.length) throw new Error('ไม่พบข้อมูลผู้สมัคร');
@@ -49,14 +49,14 @@ export class MemberDbService {
         throw new Error('ผู้สมัครรายนี้ถูกผู้ดูแลระบบปฏิเสธแล้ว เฉพาะผู้ดูแลระบบเท่านั้นที่เปลี่ยนสถานะได้');
       }
       const leaderOf = await leaderService.getLeaderGeneration(approver[0].id);
-      if (!leaderOf || leaderOf.id !== applicant[0].generation_option_id) {
+      if (!leaderOf || leaderOf.id !== applicant[0].generation_id) {
         throw new Error('เฉพาะหัวหน้ารุ่นของผู้สมัครหรือผู้ดูแลระบบเท่านั้นที่ยืนยันตัวตนได้');
       }
     }
 
     // เงื่อนไข status ใน WHERE กันกรณีแอดมินปฏิเสธพร้อมกับที่เพื่อนกดยืนยัน (race)
     const { rows: updated } = await pool.query(
-      `UPDATE users SET status = 'approved'
+      `UPDATE ms_users SET status = 'approved'
        WHERE id = $1 AND (status = 'pending' OR $2::boolean)
        RETURNING id, name, status, email`,
       [applicantId, isAdmin]
@@ -65,7 +65,7 @@ export class MemberDbService {
 
     const approverLabel = isAdmin ? 'ผู้ดูแลระบบ' : 'หัวหน้ารุ่น';
     await pool.query(
-      `INSERT INTO user_verifications (user_id, verified_by, source, status, remark)
+      `INSERT INTO tr_user_verifications (user_id, verified_by, source, status, remark)
        VALUES ($1, $2, $3, 'approved', $4)`,
       [
         applicantId,
@@ -84,7 +84,7 @@ export class MemberDbService {
     );
 
     if (!isAdmin) {
-      const { rows: admins } = await pool.query(`SELECT id FROM users WHERE role = 'admin'`);
+      const { rows: admins } = await pool.query(`SELECT id FROM ms_users WHERE role = 'admin'`);
       for (const admin of admins) {
         await notificationDbService.createNotification(
           admin.id,
@@ -102,16 +102,16 @@ export class MemberDbService {
   /** แอดมินปฏิเสธผู้สมัคร (เพื่อนร่วมรุ่นปฏิเสธไม่ได้ ทำได้แค่ยืนยัน) — ลบ session ที่ค้างอยู่ทิ้งด้วย */
   async rejectApplicant(applicantId: number, adminUserId: number, remark?: string) {
     const { rows: updated } = await pool.query(
-      `UPDATE users SET status = 'rejected'
+      `UPDATE ms_users SET status = 'rejected'
        WHERE id = $1 AND role <> 'admin' AND status <> 'rejected'
        RETURNING id, name, status`,
       [applicantId]
     );
     if (!updated.length) throw new Error('ไม่พบผู้สมัคร หรือผู้สมัครถูกปฏิเสธไปแล้ว');
 
-    await pool.query(`DELETE FROM sessions WHERE user_id = $1`, [applicantId]);
+    await pool.query(`DELETE FROM sys_sessions WHERE user_id = $1`, [applicantId]);
     await pool.query(
-      `INSERT INTO user_verifications (user_id, verified_by, source, status, remark)
+      `INSERT INTO tr_user_verifications (user_id, verified_by, source, status, remark)
        VALUES ($1, $2, 'admin_manual', 'rejected', $3)`,
       [applicantId, adminUserId, remark || null]
     );

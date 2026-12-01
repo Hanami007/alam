@@ -53,7 +53,7 @@ export function matchBannedWords(texts: string[], keywords: string[]): string[] 
 }
 
 export async function findBannedWords(texts: string[]): Promise<string[]> {
-  const { rows } = await pool.query<{ keyword: string }>(`SELECT keyword FROM banned_keywords`);
+  const { rows } = await pool.query<{ keyword: string }>(`SELECT keyword FROM ms_banned_keywords`);
   return matchBannedWords(
     texts,
     rows.map((r) => r.keyword)

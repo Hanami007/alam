@@ -27,7 +27,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านเดิม' }, { status: 400 });
     }
 
-    const { rows } = await pool.query(`SELECT password_hash FROM users WHERE id = $1`, [user.id]);
+    const { rows } = await pool.query(`SELECT password_hash FROM ms_users WHERE id = $1`, [user.id]);
     const isValid = await verifyPassword(String(currentPassword), rows[0]?.password_hash);
     if (!isValid) {
       return NextResponse.json({ error: 'รหัสผ่านเดิมไม่ถูกต้อง' }, { status: 400 });
@@ -38,10 +38,10 @@ export async function POST(req: Request) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [newHash, user.id]);
-      await client.query(`DELETE FROM sessions WHERE user_id = $1 AND id <> $2`, [user.id, sessionId]);
+      await client.query(`UPDATE ms_users SET password_hash = $1 WHERE id = $2`, [newHash, user.id]);
+      await client.query(`DELETE FROM sys_sessions WHERE user_id = $1 AND id <> $2`, [user.id, sessionId]);
       await client.query(
-        `INSERT INTO audit_logs (actor_id, action, target_type, target_id) VALUES ($1, 'change_password', 'user', $1)`,
+        `INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id) VALUES ($1, 'change_password', 'user', $1)`,
         [user.id]
       );
       await client.query('COMMIT');

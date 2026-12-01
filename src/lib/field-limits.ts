@@ -16,7 +16,7 @@ export const FIELD_LIMITS = {
   // polls
   pollQuestion: 100,
   pollOption: 60,
-  // post_interactions (comment)
+  // tr_post_interactions (comment)
   comment: 50,
   // users
   name: 50,
@@ -33,9 +33,9 @@ export const FIELD_LIMITS = {
   lineId: 20,
   phone: 10, // ตัวเลขล้วน 10 หลัก (ช่องกรอกยาว 12 รวมขีด — ดู src/lib/phone.ts)
   avatarPath: 255,
-  // content_reports
+  // tr_content_reports
   reportDetail: 500,
-  // banned_keywords
+  // ms_banned_keywords
   bannedKeyword: 50,
 } as const;
 
