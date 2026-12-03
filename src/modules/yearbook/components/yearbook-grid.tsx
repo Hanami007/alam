@@ -35,7 +35,7 @@ import { resizeImageToDataUrl } from '@/lib/image-resize';
 import { FIELD_LIMITS } from '@/lib/field-limits';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
-import { StickerFace } from '@/modules/shop/components/shop-parts';
+import { StickerFace, StickerScatter } from '@/modules/shop/components/shop-parts';
 import { DatePicker } from '@/components/ui/date-picker';
 
 export interface YearbookAlumnus {
@@ -1139,10 +1139,9 @@ export function YearbookGrid() {
             onClick={() => setSelectedAlumnus(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm animate-fade-in"
           >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="relative w-full max-w-md bg-white p-6 sm:p-7 shadow-2xl rounded-[36px] border border-slate-100 space-y-4 animate-scale-up max-h-[90vh] overflow-y-auto"
-            >
+            {/* กรอบนอก (ไม่ตัดขอบ) ให้สติกเกอร์ยื่นออกนอกการ์ดได้ · การ์ดจริงเลื่อนได้อยู่ข้างใน */}
+            <div onClick={(e) => e.stopPropagation()} className="relative w-full max-w-md animate-scale-up">
+            <div className="relative bg-white p-6 sm:p-7 shadow-2xl rounded-[36px] border border-slate-100 space-y-4 max-h-[90vh] overflow-y-auto">
               <button aria-label="ปิด"
                 onClick={() => setSelectedAlumnus(null)}
                 className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 transition-colors cursor-pointer z-10"
@@ -1266,12 +1265,6 @@ export function YearbookGrid() {
                   <p className="text-sm font-serif italic font-bold text-amber-950 leading-relaxed">
                     &ldquo;{selectedAlumnus.quote}&rdquo;
                   </p>
-                  {(selectedAlumnus.stickers?.length ?? 0) > 0 && (
-                    <div className="mt-3 border-t border-dashed border-amber-200 pt-2.5">
-                      <p className="mb-1.5 text-xs font-bold text-amber-700">✨ สติกเกอร์จากเพื่อน</p>
-                      <QuoteStickers stickers={selectedAlumnus.stickers} size={30} showNames className="justify-center" />
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -1350,6 +1343,10 @@ export function YearbookGrid() {
                   </span>
                 </button>
               </div>
+            </div>
+
+            {/* สติกเกอร์ที่เพื่อนแปะ — อยู่นอกกล่องที่เลื่อนได้ จึงยื่นออกนอกขอบการ์ดได้ */}
+            <StickerScatter key={String(selectedAlumnus.id)} stickers={selectedAlumnus.stickers} />
             </div>
           </div>
         </ModalPortal>

@@ -1,15 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Mali } from 'next/font/google';
-import { Check, ChevronDown, Loader2, Lock, RefreshCw, Sparkles, Star, Trash2, Wand2 } from 'lucide-react';
+import { Check, ChevronDown, GraduationCap, Loader2, Lock, RefreshCw, Sparkles, Star, Trash2, Wand2, X } from 'lucide-react';
 import { notifyPointsUpdated } from '@/lib/events';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
+import { ModalPortal } from '@/components/ui/modal-portal';
 import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/components/ui/content-warning-modal';
 import { RARITY_STYLE, type ShopOverview, type ShopQuote, type ShopSticker, type ShopTitle } from '../types';
 import { GachaMachine, GachaRevealDialog, type GachaPhase } from './gacha-machine';
-import { Avatar, Confetti, FriendPicker, PointsHistoryDialog, RulesDialog, StickerFace, pointReasonMeta } from './shop-parts';
+import { Avatar, Confetti, StickerScatter, FriendPicker, PointsHistoryDialog, RulesDialog, StickerFace, pointReasonMeta } from './shop-parts';
 
 type Tab = 'stars' | 'titles' | 'stickers';
 /** ข้อความแจ้งผล — แนบลิงก์ได้ (เช่น "ดูในหนังสือรุ่น") */
@@ -219,14 +220,13 @@ export function PointsShop() {
   const lastTx = data.history?.[0];
   const lastMeta = lastTx ? pointReasonMeta(lastTx.reason) : null;
 
-  const tabs: { id: Tab; emoji: string; label: string; desc: string; price: number; can: string }[] = [
+  const tabs: { id: Tab; emoji: string; label: string; desc: string; price: number }[] = [
     {
       id: 'stars',
       emoji: '⭐',
       label: 'ส่งดาว',
       desc: 'ชอบคำคมไหน ส่งดาวให้เลย',
       price: prices.star,
-      can: `ส่งได้ ${Math.floor(wallet.balance / prices.star)} ดวง`,
     },
     {
       id: 'titles',
@@ -234,7 +234,6 @@ export function PointsShop() {
       label: 'ตั้งฉายา',
       desc: 'ตั้งฉายาขำๆ ให้เพื่อนร่วมรุ่น',
       price: prices.titleCreate,
-      can: `ตั้งได้ ${Math.floor(wallet.balance / prices.titleCreate)} ฉายา`,
     },
     {
       id: 'stickers',
@@ -242,7 +241,6 @@ export function PointsShop() {
       label: 'ตู้กาชา',
       desc: 'ลุ้นของหายาก สะสมให้ครบอัลบั้ม',
       price: prices.stickerDraw,
-      can: `หมุนได้ ${Math.floor(wallet.balance / prices.stickerDraw)} ครั้ง`,
     },
   ];
 
@@ -295,9 +293,9 @@ export function PointsShop() {
         </div>
       </header>
 
-      {/* ───── การ์ดผู้เล่น (ติดด้านบนตอนเลื่อน: มือถือหลบแถบเมนู, จอใหญ่หลบปุ่มแจ้งเตือนมุมขวา) ───── */}
+      {/* ───── การ์ดผู้เล่น (ติดด้านบนตอนเลื่อน: มือถือ/แท็บเล็ตใต้แถบเมนู · จอใหญ่ชิดบน กว้างเต็มแถว) ───── */}
       <section className="relative z-20 sm:sticky sm:top-[60px] lg:top-3" aria-label="กระเป๋าแต้ม">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[26px] border-2 border-amber-200 bg-white px-4 py-3 sm:px-5 lg:mr-14">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-[26px] border-2 border-amber-200 bg-white px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <span
               className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-amber-300 bg-gradient-to-b from-yellow-200 to-amber-400 text-2xl animate-shop-bob"
@@ -323,7 +321,7 @@ export function PointsShop() {
             </div>
           </div>
 
-          <div className="min-w-[170px] flex-1">
+          <div className="min-w-[170px] flex-1 sm:max-w-sm">
             <div className="flex items-center justify-between gap-2 text-xs font-bold">
               <span className="rounded-full bg-violet-500 px-2 py-0.5 text-white">⭐ LV {level}</span>
               <span className="text-slate-500">อีก {POINTS_PER_LEVEL - (wallet.lifetime % POINTS_PER_LEVEL)} แต้ม เลเวลอัป!</span>
@@ -347,7 +345,7 @@ export function PointsShop() {
             )}
           </div>
 
-          <div className="flex w-full gap-2 sm:w-auto">
+          <div className="flex w-full gap-2 sm:ml-auto sm:w-auto">
             <button onClick={() => setShowHistory(true)} className={`${GAME_BTN} ${BTN.white} flex-1 px-3.5 py-2 text-xs sm:flex-none`}>
               📜 ประวัติ
             </button>
@@ -362,7 +360,7 @@ export function PointsShop() {
       </section>
 
       {/* ───── ภารกิจเก็บแต้ม ───── */}
-      <section aria-label="ภารกิจเก็บแต้ม" className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1 scrollbar-hide">
+      <section aria-label="ภารกิจเก็บแต้ม" className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1 scrollbar-hide lg:overflow-visible">
         <span className={`${cuteFont.className} shrink-0 text-sm font-bold text-slate-700`}>🎯 ภารกิจ</span>
         {quests.map((q) => (
           <Link
@@ -370,8 +368,10 @@ export function PointsShop() {
             href={q.href}
             className="flex shrink-0 items-center gap-1.5 rounded-full border-2 border-white bg-white/90 py-1 pl-2.5 pr-1 text-xs font-bold text-slate-600 transition-transform hover:-translate-y-0.5"
           >
-            <span aria-hidden>{q.emoji}</span> {q.label}
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-700">🪙 {q.reward}</span>
+            <span className="whitespace-nowrap">
+              <span aria-hidden>{q.emoji}</span> {q.label}
+            </span>
+            <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-amber-700">🪙 {q.reward}</span>
           </Link>
         ))}
       </section>
@@ -409,7 +409,6 @@ export function PointsShop() {
                 <span className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${on ? 'bg-white/30' : theme.chip}`}>
                   🪙 {t.price}
                 </span>
-                <span className={`mt-0.5 hidden text-xs font-semibold sm:block ${on ? 'opacity-90' : 'text-slate-400'}`}>{t.can}</span>
               </span>
             </button>
           );
@@ -487,12 +486,98 @@ function NotEnough({ need, have }: { need: number; have: number }) {
   );
 }
 
+/**
+ * ตัวเลือกรุ่น — ปุ่มแคปซูลโทนเหลือง (สีเดียวกับโหมดส่งดาว) + รายการรุ่นสั้นๆ (ทุกรุ่น / รุ่น N / ไม่ระบุรุ่น พร้อมจำนวน)
+ * ไม่มีเงา (หน้าละลายแต้มเอาเงาออกทั้งหน้า) ใช้ขอบแทน
+ */
+function GenerationPicker({
+  generations,
+  total,
+  value,
+  onChange,
+}: {
+  /** [ชื่อรุ่น หรือ NO_GEN, จำนวนคำคม] เรียงแล้ว */
+  generations: [string, number][];
+  total: number;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  // ปิดเมื่อคลิกนอกกรอบ / กด Esc
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const label = (g: string) => (g === NO_GEN ? 'ไม่ระบุรุ่น' : g);
+
+  function pick(g: string) {
+    onChange(g);
+    setOpen(false);
+  }
+
+  return (
+    <div className="relative min-w-0" ref={wrapRef}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        className={`inline-flex max-w-full items-center gap-1.5 rounded-full border-2 px-3.5 py-1.5 text-xs font-bold transition-all active:scale-95 cursor-pointer ${
+          value ? 'border-amber-400 bg-amber-400 text-amber-950' : 'border-amber-200 bg-white text-slate-600 hover:border-amber-300 hover:text-amber-700'
+        }`}
+      >
+        <GraduationCap className={`h-4 w-4 shrink-0 ${value ? 'text-amber-900' : 'text-amber-500'}`} />
+        <span className="truncate">{value ? `กำลังดู: ${label(value)}` : 'เลือกรุ่น (ทุกรุ่น)'}</span>
+        <ChevronDown className={`h-3.5 w-3.5 opacity-70 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      {open && (
+        <div
+          className="animate-fade-in absolute right-0 top-full z-40 mt-2 flex max-h-[60vh] w-52 flex-col gap-1 overflow-y-auto rounded-3xl border-2 border-amber-200 bg-white p-2 scrollbar-hide"
+          role="listbox"
+          aria-label="เลือกรุ่น"
+        >
+          {[['', total] as [string, number], ...generations].map(([g, n]) => {
+            const selected = value === g;
+            return (
+              <button
+                key={g || 'all'}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => pick(g)}
+                className={`flex w-full items-center justify-between rounded-2xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                  selected ? 'bg-amber-400 text-amber-950' : 'text-slate-700 hover:bg-amber-50'
+                }`}
+              >
+                <span>{g ? label(g) : '🎓 ทุกรุ่น'}</span>
+                <span className={selected ? 'opacity-80' : 'text-slate-400'}>{n}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ───────────────────────── ส่วนที่ 1 · ดาวให้คำคม ───────────────────────── */
 
 function StarsSection({ data, busy, run }: SectionProps) {
   const { prices, wallet } = data;
   const canAfford = wallet.balance >= prices.star;
-  const [filter, setFilter] = useState<'all' | 'available'>('all');
   const [justStarred, setJustStarred] = useState<number | null>(null);
 
   // อันดับดาวเด่น (จาก API: ดาวมากก่อน เท่ากันใครได้ก่อนขึ้นก่อน) → ใช้เรียงการ์ดและแปะเหรียญ 3 อันดับแรก
@@ -524,11 +609,7 @@ function StarsSection({ data, busy, run }: SectionProps) {
   // รุ่นที่เลือกไว้หายไปจากรายการ (เช่น ข้อมูลโหลดใหม่) → กลับไปทุกรุ่น
   const activeGen = gen && generations.some(([g]) => g === gen) ? gen : '';
 
-  const quotes = sorted.filter(
-    (q) =>
-      (filter !== 'available' || (!q.isMine && !q.starredToday)) &&
-      (!activeGen || (q.generation ?? NO_GEN) === activeGen)
-  );
+  const quotes = sorted.filter((q) => !activeGen || (q.generation ?? NO_GEN) === activeGen);
 
   // ทุกรุ่น: โชว์ทีละ 9 ใบ (3 แถว) กดดูเพิ่มเติมได้ · เลือกรุ่นแล้วโชว์ครบทุกใบ
   const [limit, setLimit] = useState(QUOTES_PER_PAGE);
@@ -538,6 +619,37 @@ function StarsSection({ data, busy, run }: SectionProps) {
     setGen(value);
     setLimit(QUOTES_PER_PAGE);
   }
+
+  // ป๊อปอัปคำคม (กดการ์ด) — เก็บแค่ id แล้วหาข้อมูลล่าสุดทุกครั้ง ส่งดาวแล้วยอดในป๊อปอัปอัปเดตตาม
+  const [openId, setOpenId] = useState<number | null>(null);
+  const openQuote = data.quotes.find((q) => q.userId === openId) ?? null;
+  const closeQuote = useCallback(() => setOpenId(null), []);
+
+  const starAction = (q: ShopQuote) =>
+    q.isMine ? (
+      <span className="text-xs font-semibold text-slate-400">คำคมของคุณ</span>
+    ) : q.starredToday ? (
+      <span
+        className={`inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-700 ${
+          justStarred === q.userId ? 'animate-shop-pop' : ''
+        }`}
+      >
+        <Check className="h-3.5 w-3.5" /> ส่งแล้ว · พรุ่งนี้ส่งได้อีก
+      </span>
+    ) : (
+      <button
+        disabled={!canAfford || busy !== null}
+        onClick={(e) => {
+          e.stopPropagation(); // ไม่ให้กดปุ่มแล้วเปิดป๊อปอัปการ์ดไปด้วย
+          giveStar(q);
+        }}
+        title={canAfford ? `ให้ดาวคำคมนี้ (${prices.star} แต้ม)` : `แต้มไม่พอ ต้องใช้ ${prices.star} แต้ม`}
+        className={`${GAME_BTN} ${BTN.amber} px-4 py-1.5 text-xs`}
+      >
+        {busy === `star-${q.userId}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Star className="h-3.5 w-3.5 fill-amber-950" />}
+        ส่งดาว · 🪙{prices.star}
+      </button>
+    );
 
   async function giveStar(q: ShopQuote) {
     const res = await run(`star-${q.userId}`, '/api/shop/star', { receiverId: q.userId }, () => `ให้ดาวกับคำคมของ ${q.name} แล้ว ⭐`);
@@ -551,74 +663,24 @@ function StarsSection({ data, busy, run }: SectionProps) {
             ⭐ ส่งดาวให้คำคมที่ชอบ
           </p>
           <div className="flex flex-wrap items-center gap-2">
-          <label className="relative inline-flex items-center">
-            <span className="sr-only">กรองตามรุ่น</span>
-            <select
-              value={activeGen}
-              onChange={(e) => changeGen(e.target.value)}
-              className={`cursor-pointer appearance-none rounded-full border-2 py-1.5 pl-3.5 pr-8 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-amber-200 ${
-                activeGen ? 'border-amber-400 bg-amber-400 text-amber-950' : 'border-amber-200 bg-white text-slate-600'
-              }`}
-            >
-              <option value="">🎓 ทุกรุ่น ({data.quotes.length})</option>
-              {generations.map(([g, n]) => (
-                <option key={g} value={g}>
-                  {g === NO_GEN ? 'ไม่ระบุรุ่น' : g} ({n})
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-current opacity-70" aria-hidden />
-          </label>
-          <div className="inline-flex rounded-full border-2 border-amber-200 bg-white p-0.5" role="group" aria-label="กรองคำคม">
-            {(
-              [
-                { id: 'all', label: 'ทั้งหมด' },
-                { id: 'available', label: '⭐ ยังไม่ได้ส่งวันนี้' },
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.id}
-                onClick={() => {
-                  setFilter(f.id);
-                  setLimit(QUOTES_PER_PAGE);
-                }}
-                aria-pressed={filter === f.id}
-                className={`rounded-full px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                  filter === f.id ? 'bg-amber-400 text-amber-950 ' : 'text-slate-500 hover:text-amber-600'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
+          <GenerationPicker
+            generations={generations}
+            total={data.quotes.length}
+            value={activeGen}
+            onChange={changeGen}
+          />
           </div>
         </div>
 
         {data.quotes.length === 0 ? (
           <EmptyQuotes />
-        ) : quotes.length === 0 && activeGen && filter === 'all' ? (
+        ) : quotes.length === 0 ? (
           <div className="rounded-[24px] border-2 border-dashed border-amber-300 bg-amber-50/70 p-8 text-center">
             <p className="text-3xl">🎓</p>
             <p className="mt-1 text-sm font-bold text-slate-700">ยังไม่มีคำคมของ{activeGen === NO_GEN ? 'คนที่ไม่ระบุรุ่น' : activeGen}</p>
             <button onClick={() => changeGen('')} className="mt-2 text-xs font-bold text-amber-700 underline underline-offset-2 cursor-pointer">
               ดูทุกรุ่น
             </button>
-          </div>
-        ) : quotes.length === 0 && activeGen ? (
-          <div className="rounded-[24px] border-2 border-dashed border-amber-300 bg-amber-50/70 p-8 text-center">
-            <p className="text-3xl">🌟</p>
-            <p className="mt-1 text-sm font-bold text-slate-700">
-              วันนี้ให้ดาว{activeGen === NO_GEN ? 'คนที่ไม่ระบุรุ่น' : activeGen}ครบทุกคำคมแล้ว
-            </p>
-            <button onClick={() => changeGen('')} className="mt-2 text-xs font-bold text-amber-700 underline underline-offset-2 cursor-pointer">
-              ดูรุ่นอื่น
-            </button>
-          </div>
-        ) : quotes.length === 0 ? (
-          <div className="rounded-[24px] border-2 border-dashed border-amber-300 bg-amber-50/70 p-8 text-center">
-            <p className="text-3xl">🌟</p>
-            <p className="mt-1 text-sm font-bold text-slate-700">วันนี้ให้ดาวครบทุกคำคมแล้ว</p>
-            <p className="text-xs text-slate-500">พรุ่งนี้กลับมาให้ดาวได้อีก</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
@@ -628,28 +690,9 @@ function StarsSection({ data, busy, run }: SectionProps) {
                 quote={q}
                 tint={CARD_TINTS[i % CARD_TINTS.length]}
                 rank={q.totalStars > 0 ? rankOf.get(q.userId) : undefined}
+                onOpen={() => setOpenId(q.userId)}
               >
-                {q.isMine ? (
-                  <span className="text-xs font-semibold text-slate-400">คำคมของคุณ</span>
-                ) : q.starredToday ? (
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-700 ${
-                      justStarred === q.userId ? 'animate-shop-pop' : ''
-                    }`}
-                  >
-                    <Check className="h-3.5 w-3.5" /> ส่งแล้ว · พรุ่งนี้ส่งได้อีก
-                  </span>
-                ) : (
-                  <button
-                    disabled={!canAfford || busy !== null}
-                    onClick={() => giveStar(q)}
-                    title={canAfford ? `ให้ดาวคำคมนี้ (${prices.star} แต้ม)` : `แต้มไม่พอ ต้องใช้ ${prices.star} แต้ม`}
-                    className={`${GAME_BTN} ${BTN.amber} px-4 py-1.5 text-xs`}
-                  >
-                    {busy === `star-${q.userId}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Star className="h-3.5 w-3.5 fill-amber-950" />}
-                    ส่งดาว · 🪙{prices.star}
-                  </button>
-                )}
+                {starAction(q)}
               </QuoteCard>
             ))}
           </div>
@@ -665,7 +708,132 @@ function StarsSection({ data, busy, run }: SectionProps) {
           </div>
         )}
         {!canAfford && <NotEnough need={prices.star} have={wallet.balance} />}
+        {openQuote && (
+          <QuotePopup
+            quote={openQuote}
+            rank={openQuote.totalStars > 0 ? rankOf.get(openQuote.userId) : undefined}
+            onClose={closeQuote}
+          >
+            {starAction(openQuote)}
+          </QuotePopup>
+        )}
     </div>
+  );
+}
+
+/** ป๊อปอัปคำคม (กดการ์ดในโหมดส่งดาว) — แสดงเฉพาะคำคม ไม่มีข้อมูลที่ทำงาน · สติกเกอร์จากเพื่อนแปะรอบการ์ด */
+function QuotePopup({
+  quote,
+  rank,
+  onClose,
+  children,
+}: {
+  quote: ShopQuote;
+  rank?: number;
+  onClose: () => void;
+  children?: React.ReactNode;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const titles = quote.titles.filter((t) => t.status === 'active').sort((a, b) => Number(b.isFeatured) - Number(a.isFeatured));
+  const medal = rank !== undefined && rank <= 3 ? MEDALS[rank - 1] : null;
+
+  return (
+    <ModalPortal>
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm animate-fade-in" onClick={onClose}>
+        {/* กรอบนอก (ไม่ตัดขอบ) ให้สติกเกอร์ยื่นออกนอกการ์ดได้ */}
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="quote-popup-title"
+          onClick={(e) => e.stopPropagation()}
+          className="relative w-full max-w-md animate-scale-up"
+        >
+          <div className="relative max-h-[90vh] space-y-4 overflow-y-auto rounded-[36px] border border-slate-100 bg-white p-6 text-center sm:p-7">
+            <button
+              aria-label="ปิด"
+              onClick={onClose}
+              className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <div className="relative mx-auto w-fit">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={quote.avatarUrl || DEFAULT_AVATAR}
+                alt={quote.name}
+                className="mx-auto h-32 w-32 rounded-3xl object-cover ring-4 ring-amber-100"
+              />
+              {medal && (
+                <span
+                  className={`absolute -right-3 -top-3 flex h-11 w-11 rotate-6 items-center justify-center rounded-full border-2 border-white text-[28px] ${medal.ring}`}
+                  title={`ดาวเด่นอันดับ ${rank}`}
+                  aria-hidden
+                >
+                  {medal.emoji}
+                </span>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                {quote.generation && (
+                  <span className="rounded-full border border-violet-200 bg-violet-100 px-2.5 py-0.5 text-xs font-extrabold text-violet-700">
+                    {quote.generation}
+                  </span>
+                )}
+                {medal && (
+                  <span className={`rounded-full border px-2 py-0.5 text-xs font-extrabold ${medal.chip}`}>🏆 อันดับ {rank}</span>
+                )}
+                {quote.isMine && (
+                  <span className="rounded-full border border-amber-300 bg-amber-400 px-2 py-0.5 text-xs font-extrabold text-amber-900">✨ ของฉัน</span>
+                )}
+              </div>
+              <h2 id="quote-popup-title" className={`${cuteFont.className} text-2xl font-bold text-slate-900`}>
+                {quote.name}
+              </h2>
+              {titles.length > 0 && (
+                <div className="flex flex-wrap justify-center gap-1.5">
+                  {titles.map((t) => (
+                    <span
+                      key={t.id}
+                      className={`max-w-full truncate rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                        t.isFeatured ? 'bg-gradient-to-r from-purple-500 to-pink-500 text-white' : 'border border-violet-200 bg-violet-50 text-violet-700'
+                      }`}
+                    >
+                      🏷️ {t.label}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* คำคม */}
+            <div className="rounded-2xl border border-amber-200/60 bg-amber-50/80 p-5">
+              <p className="text-3xl leading-none text-amber-400" aria-hidden>
+                “
+              </p>
+              <p className="text-base font-bold italic leading-relaxed text-amber-950">{quote.quote}</p>
+            </div>
+
+            <div className="flex items-center justify-center gap-3">
+              <span className="inline-flex items-center gap-1 text-sm font-extrabold text-amber-600">
+                <Star className={`h-5 w-5 ${quote.totalStars > 0 ? 'fill-amber-400 text-amber-400' : 'text-amber-300'}`} />
+                {quote.totalStars} <span className="font-semibold text-slate-400">ดาว</span>
+              </span>
+              {children}
+            </div>
+          </div>
+
+          <StickerScatter key={quote.userId} stickers={quote.stickers} />
+        </div>
+      </div>
+    </ModalPortal>
   );
 }
 
@@ -674,12 +842,15 @@ function QuoteCard({
   quote,
   tint,
   rank,
+  onOpen,
   children,
 }: {
   quote: ShopQuote;
   tint: (typeof CARD_TINTS)[number];
   /** อันดับดาวเด่น — 1–3 ได้เหรียญ */
   rank?: number;
+  /** กดการ์ด → เปิดป๊อปอัปคำคม */
+  onOpen?: () => void;
   children?: React.ReactNode;
 }) {
   const featured = quote.titles.find((t) => t.isFeatured && t.status === 'active');
@@ -687,7 +858,20 @@ function QuoteCard({
   const medal = rank !== undefined && rank <= 3 ? MEDALS[rank - 1] : null;
   return (
     <article
-      className={`group relative flex flex-row items-stretch overflow-hidden rounded-2xl border border-white/80 bg-gradient-to-r transition-all duration-300 hover:-translate-y-0.5 ${look.grad}`}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (onOpen && (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+      role={onOpen ? 'button' : undefined}
+      tabIndex={onOpen ? 0 : undefined}
+      aria-label={onOpen ? `ดูคำคมของ ${quote.name}` : undefined}
+      // isolate: เหรียญ/ข้อมูล (z-10, z-20) ในการ์ดอยู่ในชั้นของการ์ดเอง ไม่ลอยทับการ์ดแต้มที่ติดด้านบน (z-20)
+      className={`group relative isolate flex flex-row items-stretch overflow-hidden rounded-2xl border border-white/80 bg-gradient-to-r transition-all duration-300 hover:-translate-y-0.5 ${
+        onOpen ? 'cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-200' : ''
+      } ${look.grad}`}
     >
       <div className="pointer-events-none absolute -bottom-6 -right-6 h-20 w-20 rounded-full bg-white/40 blur-xl" />
 

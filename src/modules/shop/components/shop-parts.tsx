@@ -380,3 +380,98 @@ export function RulesDialog({
     </GameDialog>
   );
 }
+
+/**
+ * ช่องวางสติกเกอร์ตามขอบการ์ดป๊อปอัป บางชิ้นยื่นออกนอกกรอบ (เลี่ยงปุ่มปิดมุมขวาบน และปุ่มให้ดาวกลางล่าง)
+ * มุมเอียง/ขนาด (คละ 48–68px) กำหนดไว้ตายตัว ไม่สุ่ม — เปิดกี่ครั้งก็แปะที่เดิม เหมือนสติกเกอร์ที่แปะไว้จริง
+ */
+const STICKER_SLOTS: { top: string; side: 'left' | 'right'; x: number; rot: number; size: number }[] = [
+  { top: '-4%', side: 'left', x: 22, rot: -14, size: 64 },
+  { top: '20%', side: 'right', x: -30, rot: 12, size: 56 },
+  { top: '13%', side: 'left', x: -28, rot: 9, size: 60 },
+  { top: '40%', side: 'right', x: -20, rot: -10, size: 68 },
+  { top: '46%', side: 'left', x: -30, rot: -7, size: 52 },
+  { top: '62%', side: 'right', x: -26, rot: 15, size: 62 },
+  { top: '68%', side: 'left', x: -20, rot: 11, size: 58 },
+  { top: '91%', side: 'right', x: 34, rot: -12, size: 66 },
+  { top: '92%', side: 'left', x: 36, rot: 6, size: 54 },
+  { top: '-3%', side: 'right', x: 72, rot: -8, size: 50 },
+  { top: '29%', side: 'left', x: -12, rot: 18, size: 56 },
+  { top: '82%', side: 'left', x: -26, rot: -10, size: 58 },
+];
+/** แปะซ้ำได้สูงสุดกี่ชิ้นต่อแบบ (ได้ ×5 ก็แปะให้เห็น 3 ชิ้น พอให้รู้ว่าเยอะ) */
+const MAX_COPIES = 3;
+
+/** สติกเกอร์ที่ถูกแปะบนคำคม (แบบเดียวกันรวมเป็น count) */
+export type ScatterSticker = Pick<ShopSticker, 'id' | 'name' | 'imageUrl' | 'emoji'> & { count: number };
+
+/**
+ * สติกเกอร์จากเพื่อน แปะกระจายตามขอบการ์ดป๊อปอัป — ชี้/แตะเพื่อดูชื่อ
+ * ใช้ในป๊อปอัปหนังสือรุ่นและหน้าละลายแต้ม: วางไว้ในกรอบนอกที่ไม่ตัดขอบ (relative) เพื่อให้ยื่นออกนอกการ์ดได้
+ */
+export function StickerScatter({ stickers }: { stickers?: ScatterSticker[] }) {
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  if (!stickers || stickers.length === 0) return null;
+
+  // แบบเดียวกันแปะหลายครั้ง → แปะซ้ำให้เห็นจริง (สลับแบบกันไปมา ไม่ให้ชิ้นซ้ำกองติดกัน)
+  const pieces: { sticker: ScatterSticker; copy: number }[] = [];
+  for (let copy = 0; copy < MAX_COPIES; copy++) {
+    for (const st of stickers) if (st.count > copy) pieces.push({ sticker: st, copy });
+  }
+  const shown = pieces.slice(0, STICKER_SLOTS.length);
+  const hidden = pieces.length - shown.length;
+
+  return (
+    // --out: สัดส่วนที่ยื่นออกนอกการ์ด — มือถือการ์ดชิดขอบจอ ยื่นแค่ครึ่งเดียวไม่ให้หลุดจอ
+    <div className="pointer-events-none absolute inset-0 z-[5] [--out:0.45] sm:[--out:1]" aria-label="สติกเกอร์จากเพื่อน">
+      {shown.map(({ sticker, copy }, i) => {
+        const slot = STICKER_SLOTS[i];
+        const open = activeIdx === i;
+        const label = `${sticker.name}${sticker.count > 1 ? ` ×${sticker.count}` : ''}`;
+        return (
+          <button
+            key={`${sticker.id}-${copy}`}
+            type="button"
+            aria-label={`สติกเกอร์ ${label}`}
+            onClick={() => setActiveIdx(open ? null : i)}
+            onBlur={() => setActiveIdx((cur) => (cur === i ? null : cur))}
+            className="group pointer-events-auto absolute cursor-pointer animate-shop-pop focus:outline-none"
+            style={{
+              top: slot.top,
+              [slot.side]: slot.x < 0 ? `calc(var(--out) * ${slot.x}px)` : slot.x,
+              animationDelay: `${i * 70}ms`,
+            }}
+          >
+            <span
+              className="block transition-transform duration-200 group-hover:scale-125 group-focus-visible:scale-125"
+              style={{
+                transform: `rotate(${slot.rot}deg)`,
+                // ขอบขาวแบบสติกเกอร์ไดคัท
+                filter:
+                  'drop-shadow(1.5px 0 0 #fff) drop-shadow(-1.5px 0 0 #fff) drop-shadow(0 1.5px 0 #fff) drop-shadow(0 -1.5px 0 #fff) drop-shadow(0 2px 2px rgba(15,23,42,0.18))',
+              }}
+            >
+              <StickerFace sticker={sticker} size={slot.size} />
+            </span>
+            <span
+              role="tooltip"
+              className={`pointer-events-none absolute z-10 whitespace-nowrap rounded-full bg-slate-900 px-2.5 py-1 text-xs font-bold text-white transition-opacity ${
+                // แถวบนโชว์ป้ายด้านล่าง / ชิดฝั่งเดียวกับสติกเกอร์ — ไม่ให้ล้นขอบการ์ดแล้วโดนตัด
+                parseFloat(slot.top) < 20 ? 'top-full mt-1.5' : 'bottom-full mb-1.5'
+              } ${slot.side === 'left' ? 'left-0' : 'right-0'} ${
+                open ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
+              }`}
+            >
+              {label}
+            </span>
+          </button>
+        );
+      })}
+      {hidden > 0 && (
+        <span className="absolute bottom-4 left-4 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700">
+          +{hidden} ชิ้น
+        </span>
+      )}
+    </div>
+  );
+}
