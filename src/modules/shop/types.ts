@@ -41,8 +41,16 @@ export interface ShopQuote {
   stickers: (ShopSticker & { count: number })[];
 }
 
+export interface PointHistoryItem {
+  id: number;
+  points: number;
+  reason: string;
+  createdAt: string;
+}
+
 export interface ShopOverview {
   wallet: { balance: number; lifetime: number };
+  history: PointHistoryItem[];
   prices: {
     star: number;
     starReward: number;

@@ -1,10 +1,206 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Info, Search, X } from 'lucide-react';
+import { Check, Search, X } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
-import type { ShopQuote, ShopSticker } from '../types';
+import type { PointHistoryItem, ShopQuote, ShopSticker } from '../types';
+
+/** ชื่อรายการแต้มที่คนอ่านเข้าใจ — key ตรงกับ tr_point_transactions.reason */
+const POINT_REASON_LABEL: Record<string, { icon: string; label: string }> = {
+  like_post: { icon: '👍', label: 'ถูกใจโพสต์' },
+  unlike_post: { icon: '↩️', label: 'ยกเลิกถูกใจโพสต์' },
+  comment_post: { icon: '💬', label: 'คอมเมนต์โพสต์' },
+  poll_vote: { icon: '🗳️', label: 'โหวตโพล' },
+  hof_vote: { icon: '🏆', label: 'โหวต Hall of Fame' },
+  unlock_generation: { icon: '🔓', label: 'ปลดล็อกอัลบั้มรุ่น' },
+  birthday_wish: { icon: '🎂', label: 'อวยพรวันเกิดเพื่อน' },
+  star_received: { icon: '🌟', label: 'คำคมของคุณได้ดาว' },
+  shop_star: { icon: '⭐', label: 'ให้ดาวคำคม' },
+  shop_title_create: { icon: '🏷️', label: 'ตั้งฉายาให้เพื่อน' },
+  shop_title_agree: { icon: '🤝', label: 'เห็นด้วยกับฉายา' },
+  shop_title_remove: { icon: '🗑️', label: 'ลบฉายา' },
+  shop_sticker_draw: { icon: '🎁', label: 'สุ่มสติกเกอร์' },
+  shop_sticker_refund: { icon: '♻️', label: 'ได้สติกเกอร์ซ้ำ คืนแต้ม' },
+  admin_grant: { icon: '🎁', label: 'แต้มพิเศษจากผู้ดูแลระบบ' },
+};
+
+function timeAgoTH(dateStr: string): string {
+  const then = new Date(dateStr).getTime();
+  if (Number.isNaN(then)) return '';
+  const min = Math.floor((Date.now() - then) / 60000);
+  if (min < 1) return 'เมื่อสักครู่';
+  if (min < 60) return `${min} นาทีที่แล้ว`;
+  const hour = Math.floor(min / 60);
+  if (hour < 24) return `${hour} ชั่วโมงที่แล้ว`;
+  const day = Math.floor(hour / 24);
+  if (day === 1) return 'เมื่อวานนี้';
+  if (day < 7) return `${day} วันที่แล้ว`;
+  return new Date(dateStr).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' });
+}
+
+const CONFETTI_COLORS = ['#FBBF24', '#F472B6', '#A78BFA', '#34D399', '#60A5FA', '#FB7185', '#FDE047'];
+const CONFETTI_PIECES = 70;
+
+/** พลุกระดาษเต็มจอ — เล่นครั้งเดียวแล้วหายเอง (เปลี่ยน key เพื่อยิงใหม่) */
+export function Confetti({ onDone }: { onDone?: () => void }) {
+  // สุ่มครั้งเดียวต่อการยิง ไม่ให้ชิ้นกระโดดไปมาตอน re-render
+  const [pieces] = useState(() =>
+    Array.from({ length: CONFETTI_PIECES }, (_, i) => ({
+      id: i,
+      color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+      dx: `${Math.round((Math.random() - 0.5) * 90)}vw`,
+      dy: `${-Math.round(25 + Math.random() * 30)}vh`,
+      rot: `${Math.round((Math.random() - 0.5) * 1440)}deg`,
+      dur: `${(1.8 + Math.random() * 1.4).toFixed(2)}s`,
+      delay: `${(Math.random() * 0.25).toFixed(2)}s`,
+      w: 6 + Math.round(Math.random() * 6),
+      round: Math.random() < 0.3,
+    }))
+  );
+
+  useEffect(() => {
+    const t = setTimeout(() => onDone?.(), 3600);
+    return () => clearTimeout(t);
+  }, [onDone]);
+
+  return (
+    <ModalPortal>
+      <div className="pointer-events-none fixed inset-0 z-[80] overflow-hidden" aria-hidden>
+        {pieces.map((p) => (
+          <span
+            key={p.id}
+            className="animate-shop-confetti absolute left-1/2 top-[55%]"
+            style={
+              {
+                width: p.w,
+                height: p.round ? p.w : p.w * 1.6,
+                borderRadius: p.round ? '9999px' : '2px',
+                background: p.color,
+                '--dx': p.dx,
+                '--dy': p.dy,
+                '--rot': p.rot,
+                '--dur': p.dur,
+                '--delay': p.delay,
+              } as React.CSSProperties
+            }
+          />
+        ))}
+      </div>
+    </ModalPortal>
+  );
+}
+
+export function pointReasonMeta(reason: string) {
+  return POINT_REASON_LABEL[reason] ?? { icon: '✨', label: 'รายการแต้มอื่นๆ' };
+}
+
+/** ปิดป๊อปอัปด้วยปุ่ม Esc */
+function useEscape(onClose: () => void) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+}
+
+/** กรอบป๊อปอัปสไตล์เกม (มือถือเลื่อนขึ้นจากล่าง จอใหญ่อยู่กลางจอ) */
+function GameDialog({
+  titleId,
+  title,
+  onClose,
+  footer,
+  children,
+}: {
+  titleId: string;
+  title: React.ReactNode;
+  onClose: () => void;
+  footer?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  useEscape(onClose);
+  return (
+    <ModalPortal>
+      <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-900/40 backdrop-blur-sm sm:items-center sm:p-4" onClick={onClose}>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          onClick={(e) => e.stopPropagation()}
+          className="flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-t-[30px] border-2 border-amber-200 bg-[#FFFBF3] animate-slide-up sm:rounded-[30px]"
+        >
+          <div className="flex items-center justify-between border-b-2 border-dashed border-amber-200 px-5 py-4">
+            <h2 id={titleId} className="flex items-center gap-2 text-lg font-extrabold text-slate-900">
+              {title}
+            </h2>
+            <button
+              onClick={onClose}
+              className="rounded-full border-2 border-slate-200 bg-white p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              aria-label="ปิด"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="overflow-y-auto px-5 py-4">{children}</div>
+          {footer && <div className="border-t-2 border-dashed border-amber-200 px-5 py-3.5">{footer}</div>}
+        </div>
+      </div>
+    </ModalPortal>
+  );
+}
+
+/** ประวัติแต้มล่าสุด — ให้เห็นว่าแต้มมาจากไหนและใช้ไปกับอะไร */
+export function PointsHistoryDialog({ items, onClose }: { items: PointHistoryItem[]; onClose: () => void }) {
+  const earned = items.filter((h) => h.points > 0).reduce((sum, h) => sum + h.points, 0);
+  const spent = items.filter((h) => h.points < 0).reduce((sum, h) => sum - h.points, 0);
+
+  return (
+    <GameDialog titleId="points-history-title" title={<>📜 ประวัติแต้ม</>} onClose={onClose}>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="rounded-2xl border-2 border-emerald-200 bg-emerald-50 px-3 py-2 text-center">
+          <p className="text-xs font-bold text-emerald-700">ได้มา</p>
+          <p className="text-xl font-extrabold tabular-nums text-emerald-700">+{earned}</p>
+        </div>
+        <div className="rounded-2xl border-2 border-rose-200 bg-rose-50 px-3 py-2 text-center">
+          <p className="text-xs font-bold text-rose-600">ใช้ไป</p>
+          <p className="text-xl font-extrabold tabular-nums text-rose-600">−{spent}</p>
+        </div>
+      </div>
+      <p className="mt-2 text-center text-xs text-slate-400">นับจาก {items.length} รายการล่าสุด</p>
+
+      {items.length === 0 ? (
+        <p className="mt-4 rounded-2xl border-2 border-dashed border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-500">
+          ยังไม่มีรายการแต้ม ลองไปกดถูกใจหรือคอมเมนต์โพสต์ในฟีดดูนะ 🎯
+        </p>
+      ) : (
+        <ul className="mt-3 space-y-2">
+          {items.map((h) => {
+            const meta = pointReasonMeta(h.reason);
+            const plus = h.points > 0;
+            return (
+              <li key={h.id} className="flex items-center gap-3 rounded-2xl border-2 border-white bg-white px-3 py-2">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-lg" aria-hidden>
+                  {meta.icon}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-bold text-slate-800">{meta.label}</p>
+                  <p className="text-xs text-slate-400">{timeAgoTH(h.createdAt)}</p>
+                </div>
+                <span
+                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-sm font-extrabold tabular-nums ${
+                    plus ? 'bg-emerald-100 text-emerald-700' : h.points < 0 ? 'bg-rose-100 text-rose-600' : 'bg-slate-100 text-slate-500'
+                  }`}
+                >
+                  {plus ? `+${h.points}` : h.points}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </GameDialog>
+  );
+}
 
 /** รูปสติกเกอร์ — รูปที่แอดมินอัปโหลด หรืออีโมจิชั่วคราว */
 export function StickerFace({ sticker, size = 40 }: { sticker: Pick<ShopSticker, 'name' | 'imageUrl' | 'emoji'>; size?: number }) {
@@ -25,7 +221,7 @@ export function Avatar({ src, name, size = 40 }: { src: string | null; name: str
     <img
       src={src || DEFAULT_AVATAR}
       alt={name}
-      className="shrink-0 rounded-2xl border border-white object-cover shadow-xs"
+      className="shrink-0 rounded-2xl border border-white object-cover"
       style={{ width: size, height: size }}
     />
   );
@@ -38,20 +234,41 @@ export function StarCount({ count }: { count: number }) {
       ★ {count} ดาว
     </span>
   ) : (
-    <span className="text-[11px] text-slate-400">ยังไม่มีดาว เป็นคนแรกเลย</span>
+    <span className="text-xs text-slate-400">ยังไม่มีดาว เป็นคนแรกเลย</span>
   );
 }
+
+/** สีของตัวเลือกเพื่อน ตามโหมดที่ใช้ (ฉายา = ม่วง, ตู้กาชา = ชมพู) */
+const PICKER_ACCENT = {
+  violet: {
+    focus: 'focus:border-violet-300 focus:ring-violet-100',
+    cardOn: 'bg-violet-50',
+    ring: 'ring-violet-400 ring-offset-violet-50',
+    badge: 'bg-violet-500',
+    name: 'text-violet-700',
+  },
+  pink: {
+    focus: 'focus:border-pink-300 focus:ring-pink-100',
+    cardOn: 'bg-pink-50',
+    ring: 'ring-pink-400 ring-offset-pink-50',
+    badge: 'bg-pink-500',
+    name: 'text-pink-700',
+  },
+} as const;
 
 /** เลือกเพื่อนจากรายชื่อคนที่มีคำคมในหนังสือรุ่น (ค้นหาด้วยชื่อหรือรุ่น) */
 export function FriendPicker({
   quotes,
   selectedId,
   onSelect,
+  accent = 'violet',
 }: {
   quotes: ShopQuote[];
   selectedId: number | null;
   onSelect: (userId: number) => void;
+  accent?: keyof typeof PICKER_ACCENT;
 }) {
+  const a = PICKER_ACCENT[accent];
   const [q, setQ] = useState('');
   const keyword = q.trim().toLowerCase();
   const list = quotes.filter(
@@ -65,26 +282,48 @@ export function FriendPicker({
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="ค้นหาชื่อเพื่อน หรือรุ่น"
-          className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm focus:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+          className={`w-full rounded-2xl border-2 border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 ${a.focus}`}
         />
       </label>
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      {/* เว้นขอบบน/ล่างไว้ให้วงแหวนและป้ายถูก ไม่โดนกล่องเลื่อนตัด */}
+      <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-2 pt-1.5 scrollbar-hide">
         {list.length === 0 ? (
           <p className="py-3 text-xs text-slate-400">ไม่พบเพื่อนที่มีคำคมในหนังสือรุ่น</p>
         ) : (
-          list.map((x) => (
-            <button
-              key={x.userId}
-              onClick={() => onSelect(x.userId)}
-              className={`flex w-24 shrink-0 flex-col items-center gap-1 rounded-2xl border p-2 text-center transition-all cursor-pointer ${
-                selectedId === x.userId ? 'border-indigo-400 bg-indigo-50 shadow-xs' : 'border-slate-100 bg-white hover:border-indigo-200'
-              }`}
-            >
-              <Avatar src={x.avatarUrl} name={x.name} size={40} />
-              <span className="w-full truncate text-[11px] font-bold text-slate-700">{x.name}</span>
-              <span className="w-full truncate text-[10px] text-slate-400">{x.generation ?? ''}</span>
-            </button>
-          ))
+          list.map((x) => {
+            const on = selectedId === x.userId;
+            return (
+              <button
+                key={x.userId}
+                onClick={() => onSelect(x.userId)}
+                aria-pressed={on}
+                className={`group flex w-[84px] shrink-0 flex-col items-center gap-1.5 rounded-2xl px-1 py-2 text-center transition-colors cursor-pointer ${
+                  on ? a.cardOn : 'hover:bg-slate-50'
+                }`}
+              >
+                <span className="relative">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={x.avatarUrl || DEFAULT_AVATAR}
+                    alt=""
+                    className={`h-14 w-14 rounded-full object-cover ring-[3px] ring-offset-2 transition-all ${
+                      on ? a.ring : 'ring-slate-100 group-hover:ring-slate-200'
+                    }`}
+                  />
+                  {on && (
+                    <span
+                      className={`absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white text-white animate-shop-pop ${a.badge}`}
+                      aria-hidden
+                    >
+                      <Check className="h-3 w-3" strokeWidth={3} />
+                    </span>
+                  )}
+                </span>
+                <span className={`w-full truncate text-xs font-bold ${on ? a.name : 'text-slate-700'}`}>{x.name}</span>
+                <span className="-mt-1 w-full truncate text-xs text-slate-400">{x.generation ?? ''}</span>
+              </button>
+            );
+          })
         )}
       </div>
     </div>
@@ -99,62 +338,45 @@ export function RulesDialog({
   sections: { id: string; icon: string; title: string; items: string[]; active?: boolean }[];
   onClose: () => void;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  const ordered = [...sections].sort((x, y) => Number(Boolean(y.active)) - Number(Boolean(x.active)));
+  // วิธีหาแต้มขึ้นก่อนเสมอ ตามด้วยโหมดที่กำลังเล่น
+  const ordered = [...sections].sort(
+    (x, y) => Number(y.id === 'earn') * 2 + Number(Boolean(y.active)) - (Number(x.id === 'earn') * 2 + Number(Boolean(x.active)))
+  );
   return (
-    <ModalPortal>
-      <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-900/40 backdrop-blur-sm sm:items-center sm:p-4" onClick={onClose}>
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="shop-rules-title"
-          onClick={(e) => e.stopPropagation()}
-          className="flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-t-[28px] bg-white shadow-xl animate-slide-up sm:rounded-[28px]"
+    <GameDialog
+      titleId="shop-rules-title"
+      title={<>❓ วิธีเล่น</>}
+      onClose={onClose}
+      footer={
+        <button
+          onClick={onClose}
+          className="w-full rounded-2xl bg-amber-400 py-2.5 text-sm font-extrabold text-amber-950 transition-all hover:bg-amber-300 active:scale-95 cursor-pointer"
         >
-          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-            <h2 id="shop-rules-title" className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-              <Info className="h-4 w-4 text-indigo-500" /> กติกาเพิ่มเติม
-            </h2>
-            <button onClick={onClose} className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer" aria-label="ปิด">
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-          <div className="space-y-3 overflow-y-auto px-5 py-4">
-            {ordered.map((sec) => (
-              <section
-                key={sec.id}
-                className={`rounded-2xl p-4 ${sec.active ? 'bg-indigo-50/70 ring-1 ring-indigo-100' : 'bg-slate-50'}`}
-              >
-                <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-800">
-                  <span>{sec.icon}</span> {sec.title}
-                  {sec.active && <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">กำลังดู</span>}
-                </h3>
-                <ul className="mt-2 space-y-1.5">
-                  {sec.items.map((it) => (
-                    <li key={it} className="flex gap-2 text-[13px] leading-relaxed text-slate-600">
-                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-300" />
-                      {it}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </div>
-          <div className="border-t border-slate-100 px-5 py-3.5">
-            <button
-              onClick={onClose}
-              className="w-full rounded-2xl bg-indigo-600 py-2.5 text-sm font-extrabold text-white hover:bg-indigo-700 cursor-pointer"
-            >
-              เข้าใจแล้ว
-            </button>
-          </div>
-        </div>
+          เข้าใจแล้ว ไปเล่นกัน! 🎮
+        </button>
+      }
+    >
+      <div className="space-y-3">
+        {ordered.map((sec) => (
+          <section
+            key={sec.id}
+            className={`rounded-2xl border-2 p-4 ${sec.active ? 'border-amber-300 bg-amber-50' : 'border-white bg-white'}`}
+          >
+            <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-800">
+              <span className="text-lg">{sec.icon}</span> {sec.title}
+              {sec.active && <span className="rounded-full bg-slate-900 px-2 py-0.5 text-xs font-bold text-white">▶ กำลังเล่น</span>}
+            </h3>
+            <ul className="mt-2 space-y-1.5">
+              {sec.items.map((it) => (
+                <li key={it} className="flex gap-2 text-sm leading-relaxed text-slate-600">
+                  <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
+                  {it}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
-    </ModalPortal>
+    </GameDialog>
   );
 }

@@ -79,9 +79,9 @@ async function inTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise
 }
 
 /** แจ้งเตือนไม่ใช่ส่วนหลักของการซื้อ — ส่งไม่ผ่านก็ไม่ทำให้การซื้อล้ม */
-async function notify(userId: number, type: string, title: string, message: string, referenceId: number) {
+async function notify(userId: number, type: string, title: string, message: string, referenceId: number, link = SHOP_LINK) {
   try {
-    await notificationDbService.createNotification(userId, type, title, message, SHOP_LINK, String(referenceId));
+    await notificationDbService.createNotification(userId, type, title, message, link, String(referenceId));
   } catch (err) {
     console.error('[ShopService] notification error:', err);
   }
@@ -105,7 +105,7 @@ function mapSticker(r: { id: number; name: string; image_url: string | null; emo
 export class ShopService {
   /** ข้อมูลทั้งหน้าละลายแต้มในครั้งเดียว */
   async getOverview(viewerId: number) {
-    const [wallet, quotes, stars, myStarsToday, titles, votes, quoteStickers, ranking, catalog, myStickers] = await Promise.all([
+    const [wallet, quotes, stars, myStarsToday, titles, votes, quoteStickers, ranking, catalog, myStickers, history] = await Promise.all([
       pool.query(`SELECT total_points, lifetime_points FROM ms_users WHERE id = $1`, [viewerId]),
       pool.query(
         `SELECT u.id, u.name, u.avatar_url, u.bio AS quote, gen.label AS generation
@@ -149,6 +149,12 @@ export class ShopService {
       pool.query(`SELECT id, name, image_url, emoji, rarity FROM ms_stickers WHERE is_active ORDER BY id`),
       pool.query(
         `SELECT us.sticker_id, us.quantity, us.total_obtained FROM tr_user_stickers us WHERE us.user_id = $1`,
+        [viewerId]
+      ),
+      // ประวัติแต้มล่าสุดของผู้ใช้ (ให้เห็นว่าแต้มมาจากไหน/ใช้ไปกับอะไร)
+      pool.query(
+        `SELECT id, points, reason, created_at FROM tr_point_transactions
+         WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 30`,
         [viewerId]
       ),
     ]);
@@ -196,6 +202,12 @@ export class ShopService {
 
     return {
       wallet: { balance: wallet.rows[0]?.total_points ?? 0, lifetime: wallet.rows[0]?.lifetime_points ?? 0 },
+      history: history.rows.map((h) => ({
+        id: h.id,
+        points: h.points,
+        reason: h.reason,
+        createdAt: h.created_at,
+      })),
       prices: SHOP_PRICES,
       odds: STICKER_ODDS,
       quotes: quoteCards,
@@ -461,12 +473,14 @@ export class ShopService {
       );
       return { id: rows[0].id as number, fromName: from.name, sticker };
     });
+    // กดแจ้งเตือน → เปิดป๊อปอัปคำคมของตัวเองในหนังสือรุ่น (เห็นสติกเกอร์ที่ถูกแปะทันที)
     await notify(
       toUserId,
       'shop_sticker',
-      'มีคนแปะสติกเกอร์บนคำคมของคุณ',
-      `${result.fromName} แปะสติกเกอร์ ${result.sticker.emoji ?? ''} ${result.sticker.name} บนคำคมของคุณ`.replace(/\s+/g, ' '),
-      result.id
+      'มีคนแปะสติกเกอร์บนคำคมของคุณ 🎉',
+      `${result.fromName} แปะสติกเกอร์ ${result.sticker.emoji ?? ''} ${result.sticker.name} บนคำคมของคุณ · กดเพื่อดูในหนังสือรุ่น`.replace(/\s+/g, ' '),
+      result.id,
+      `/search?user=${toUserId}`
     );
     return { sticker: result.sticker };
   }
