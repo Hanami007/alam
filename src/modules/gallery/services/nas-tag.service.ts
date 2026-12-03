@@ -5,7 +5,7 @@ import { notificationDbService } from '@/modules/notifications/services/notifica
 /**
  * แท็กคนในรูปคลังภาพเก่าจาก NAS
  *   ms_gallery_photos — รูป 1 รูป = 1 แถว (ไฟล์อยู่บน NAS เก็บแค่ path) ลงทะเบียนตอนถูกแท็กครั้งแรก
- *   tr_photo_tags     — ใครอยู่ในรูปไหน ชี้ photo_id (ดู migration 1750000036000)
+ *   tr_photo_tags     — ใครอยู่ในรูปไหน ชี้ photo_id (ดู migration 1750000038000)
  *
  * กติกา:
  * - แท็กได้เฉพาะคนที่ปลดล็อกคลังภาพรุ่นนั้นแล้ว (tr_point_transactions 'unlock_generation') หรือแอดมิน

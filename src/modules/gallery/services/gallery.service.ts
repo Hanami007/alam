@@ -59,7 +59,7 @@ export class GalleryDbService {
       if (gen.length === 0) {
         return { success: false, pointsEarned: 0, alreadyUnlocked: false, error: 'ไม่พบรุ่นนี้ในระบบ' };
       }
-      // สมุดแต้มเก็บ id รุ่น (ไม่ใช่ชื่อ) — เปลี่ยนชื่อรุ่นทีหลังสิทธิ์ไม่หาย (migration 040)
+      // สมุดแต้มเก็บ id รุ่น (ไม่ใช่ชื่อ) — เปลี่ยนชื่อรุ่นทีหลังสิทธิ์ไม่หาย (migration 042)
       const generationRef = String(gen[0].id);
 
       const { rows: existing } = await pool.query(

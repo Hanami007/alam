@@ -7,7 +7,7 @@ import { deleteStickerFile, saveStickerFromDataUrl } from '@/lib/upload-storage'
 /**
  * ละลายแต้ม — ใช้แต้มคงเหลือ (users.total_points) ซื้อดาว ฉายา และสุ่มสติกเกอร์
  * แต้มสะสมตลอดกาล (users.lifetime_points) ไม่ลด เพราะ reason ของรายการซื้อใน ms_point_reasons
- * ตั้ง counts_toward_lifetime = false (ดู migrations/1750000034000_master-code-tables.js)
+ * ตั้ง counts_toward_lifetime = false (ดู migrations/1750000036000_master-code-tables.js)
  *
  * ทุกการซื้อ: BEGIN → ล็อกแถว users ของผู้ซื้อ (กันกดหลายแท็บพร้อมกันจนแต้มติดลบ) → ตรวจแต้ม →
  * บันทึกของ → บันทึกรายการแต้ม → COMMIT

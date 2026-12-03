@@ -1,4 +1,4 @@
-// ทดสอบงานแก้สมุดแต้ม (migration 040) — npx tsx scripts/_tmp-test-ledger.ts <section> · ลบไฟล์นี้หลังเสร็จ
+// ทดสอบงานแก้สมุดแต้ม (migration 042) — npx tsx scripts/_tmp-test-ledger.ts <section> · ลบไฟล์นี้หลังเสร็จ
 import { pool } from '@/lib/db';
 
 let failed = 0;

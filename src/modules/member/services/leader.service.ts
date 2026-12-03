@@ -3,7 +3,7 @@ import { notificationDbService } from '@/modules/notifications/services/notifica
 
 /**
  * หัวหน้ารุ่น (ms_generations.leader_user_id) และคำถามปลดล็อกคลังภาพของรุ่น (ms_generation_unlock_questions)
- * ดู migration 1750000039000_generation-leader-on-generations
+ * ดู migration 1750000041000_generation-leader-on-generations
  *
  * หัวหน้ารุ่นแยกจาก users.role และ users.student_status — เป็นข้อมูลของรุ่น
  * รุ่นละ 1 คน คนละ 1 รุ่น หัวหน้าต้องอยู่รุ่นนั้น (DB บังคับทั้ง 3 ข้อ) แอดมินแต่งตั้ง/ถอด ศิษย์ปัจจุบันเป็นได้

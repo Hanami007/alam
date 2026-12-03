@@ -114,7 +114,7 @@ const TARGET_SQL = {
 /** ลิงก์ไปการ์ดในฟีด (หน้าเว็บเลื่อนไปที่ element id เดียวกัน) */
 export const feedLink = (t: FeedTarget) => `/feed#${t.kind}-${t.id}`;
 
-/** คำถามโพล = หัวเรื่องการ์ด · คำถามที่ไม่ซ้ำหัวเรื่อง และเนื้อหาที่ไม่ซ้ำ รวมเป็นรายละเอียด (เหมือนตอนย้ายข้อมูลใน migration 038) */
+/** คำถามโพล = หัวเรื่องการ์ด · คำถามที่ไม่ซ้ำหัวเรื่อง และเนื้อหาที่ไม่ซ้ำ รวมเป็นรายละเอียด (เหมือนตอนย้ายข้อมูลใน migration 040) */
 function pollDescription(title: string, question: string, content: string): string | null {
   const parts = [question !== title ? question : '', content && content !== title && content !== question ? content : ''];
   return parts.filter(Boolean).join('\n') || null;
@@ -427,7 +427,7 @@ export class FeedDbService {
          RETURNING id, content, created_at`,
         [target.id, userId, content, parentId, replyToUserId, sticker?.id ?? null]
       ));
-      // แต้มเฉพาะความคิดเห็นแรกต่อโพสต์/โพล — unique index ใน DB กันส่งพร้อมกันได้แต้มซ้ำ (migration 040)
+      // แต้มเฉพาะความคิดเห็นแรกต่อโพสต์/โพล — unique index ใน DB กันส่งพร้อมกันได้แต้มซ้ำ (migration 042)
       const { rows: awarded } = await client.query(
         `INSERT INTO tr_point_transactions (user_id, points, reason, reference_id) VALUES ($1, 1, $3, $2)
          ON CONFLICT (user_id, reason, reference_id) WHERE reason IN ('unlock_generation', 'birthday_wish', 'comment_post', 'comment_poll') DO NOTHING

@@ -98,5 +98,5 @@ exports.up = (pgm) => {
 };
 
 exports.down = () => {
-  throw new Error('1750000038000_polls-peer-of-posts ย้อนไม่ได้ — กู้จากไฟล์สำรอง DB');
+  throw new Error('1750000040000_polls-peer-of-posts ย้อนไม่ได้ — กู้จากไฟล์สำรอง DB');
 };
