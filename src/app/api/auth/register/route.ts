@@ -1,6 +1,8 @@
 import { pool } from '@/lib/db';
 import { notificationDbService } from '@/modules/notifications/services/notification.service';
-import { hashPassword } from '@/lib/auth';
+import { createSession, hashPassword, SESSION_MAX_AGE_SECONDS } from '@/lib/auth';
+import { clearSsoPending, readSsoPending } from '@/lib/sso';
+import { cookies } from 'next/headers';
 import { publicErrorMessage } from '@/lib/api-error';
 import { checkLength } from '@/lib/field-limits';
 import { parseStudentId } from '@/lib/student-id';
@@ -84,7 +86,10 @@ export async function POST(req: Request) {
     // ช่องทางติดต่อ: ตรวจทั้งความยาวและรูปแบบ (กันข้อความยาว/ขยะยัดลง DB ผ่านช่องเหล่านี้)
     const facebook = normalizeFacebook(body.facebookUrl);
     const line = normalizeLineId(body.lineId);
-    const contactError = facebook.error || line.error;
+    // เบอร์โทร: สำหรับแอดมินติดต่อเท่านั้น ไม่เปิดเผยต่อสมาชิกคนอื่น
+    // ต้องตรวจก่อนขั้นที่เขียน DB (สร้างรุ่นใหม่ด้านล่าง) — เดิมตรวจทีหลัง คำขอที่เบอร์ผิดจึงสร้างรุ่นค้างไว้ได้
+    const phone = normalizePhone(body.phone);
+    const contactError = facebook.error || line.error || phone.error;
     if (contactError) {
       return NextResponse.json({ error: contactError }, { status: 400 });
     }
@@ -94,6 +99,12 @@ export async function POST(req: Request) {
     if (bannedInProfile.length > 0) {
       return bannedWordsResponse(bannedInProfile, 'ข้อมูลโปรไฟล์');
     }
+
+    // มาจาก MJU SSO (/api/auth/sso/callback → /register?sso=1) และรหัสตรงกับที่มหาวิทยาลัยยืนยัน
+    // → อนุมัติทันที ไม่ต้องรอเพื่อนร่วมรุ่น/แอดมิน (ตัดสินใจโดยทีม 3 ธ.ค. 2569)
+    // รหัสไม่ตรง (แก้รหัสเอง) = สมัครแบบปกติ รอยืนยันตัวตน
+    const ssoPending = await readSsoPending().catch(() => null);
+    const ssoVerified = ssoPending !== null && ssoPending.studentId === trimmedStudentId;
 
     // ตรวจสอบความซ้ำซ้อนของ student_id และ email
     const { rows: existing } = await pool.query(
@@ -182,11 +193,6 @@ export async function POST(req: Request) {
     const cleanBirthDate = birthDate ? String(birthDate).trim() : null;
     const cleanFacebookUrl = facebook.value;
     const cleanLineId = line.value;
-    // เบอร์โทร: สำหรับแอดมินติดต่อเท่านั้น ไม่เปิดเผยต่อสมาชิกคนอื่น
-    const phone = normalizePhone(body.phone);
-    if (phone.error) {
-      return NextResponse.json({ error: phone.error }, { status: 400 });
-    }
     const isMentorship = Boolean(body.isAvailableForMentorship || body.is_available_for_mentorship);
     const showHometown = body.showHometownOnMap !== undefined ? Boolean(body.showHometownOnMap) : true;
     const showWorkplace = hasWork && (body.showWorkplaceOnMap !== undefined ? Boolean(body.showWorkplaceOnMap) : true);
@@ -234,7 +240,7 @@ export async function POST(req: Request) {
         role,
         status
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21,
-                $22, $23, $24, $25, $26, $27, $28, $29, 'alumni', 'pending')
+                $22, $23, $24, $25, $26, $27, $28, $29, 'alumni', $30)
       RETURNING id, student_id, name, email, student_status, generation_id, hometown_location_id, status`,
       [
         trimmedStudentId,
@@ -267,6 +273,7 @@ export async function POST(req: Request) {
         // กรอก Bio มาตอนสมัคร = ตั้งใจให้แสดงในหนังสือรุ่น (หนังสือรุ่นแสดงเฉพาะบัญชีที่อนุมัติแล้ว)
         Boolean(cleanBio),
         phone.value,
+        ssoVerified ? 'approved' : 'pending',
       ]
     );
 
@@ -279,23 +286,24 @@ export async function POST(req: Request) {
     );
     const genLabel = genRows[0]?.label;
 
-    // 1. ส่ง Notification แจ้งเตือนไปยัง Admin
-    try {
-      await notificationDbService.notifyAdminNewRegistration(newUser.id, newUser.name, genLabel);
-    } catch (e) {
-      console.error('[Register] Error notifying admin:', e);
-    }
+    // 1–2. แจ้งแอดมินและเพื่อนร่วมรุ่นให้ช่วยยืนยันตัวตน — ไม่ต้องแจ้งถ้า SSO ยืนยันแล้ว (ไม่มีอะไรให้ทำ)
+    if (!ssoVerified) {
+      try {
+        await notificationDbService.notifyAdminNewRegistration(newUser.id, newUser.name, genLabel);
+      } catch (e) {
+        console.error('[Register] Error notifying admin:', e);
+      }
 
-    // 2. ส่ง Notification แจ้งเตือนไปยังเพื่อนร่วมรุ่นที่อนุมัติแล้ว
-    try {
-      await notificationDbService.notifyBatchmatesNewRegistration(
-        newUser.generation_id,
-        newUser.id,
-        newUser.name,
-        newUser.student_id
-      );
-    } catch (e) {
-      console.error('[Register] Error notifying batchmates:', e);
+      try {
+        await notificationDbService.notifyBatchmatesNewRegistration(
+          newUser.generation_id,
+          newUser.id,
+          newUser.name,
+          newUser.student_id
+        );
+      } catch (e) {
+        console.error('[Register] Error notifying batchmates:', e);
+      }
     }
 
     // 3. บันทึกประวัติความยินยอม (Consent Audit Trail)
@@ -316,6 +324,7 @@ export async function POST(req: Request) {
             consentCommunications: Boolean(consentCommunications),
             showHometownOnMap: Boolean(showHometownOnMap),
             showWorkplaceOnMap: Boolean(showWorkplaceOnMap),
+            verifiedBy: ssoVerified ? 'mju_sso' : null,
             agreedAt: new Date().toISOString(),
           }),
         ]
@@ -324,11 +333,27 @@ export async function POST(req: Request) {
       console.error('[Register] Error recording consent audit log:', e);
     }
 
-    // ไม่สร้าง session ให้อัตโนมัติ — บัญชียัง pending อยู่ ต้องรอเพื่อนร่วมรุ่น/แอดมินยืนยันก่อน
+    // SSO ยืนยันแล้ว: อนุมัติแล้ว → เข้าสู่ระบบให้เลย และทิ้งตัวตนที่พักไว้ (ใช้ซ้ำไม่ได้)
+    if (ssoVerified) {
+      await clearSsoPending(ssoPending!.token);
+      const sessionId = await createSession(newUser.id);
+      (await cookies()).set('session_id', sessionId, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/',
+        maxAge: SESSION_MAX_AGE_SECONDS,
+      });
+    }
+
+    // สมัครปกติ: ไม่สร้าง session ให้อัตโนมัติ — บัญชียัง pending อยู่ ต้องรอเพื่อนร่วมรุ่น/แอดมินยืนยันก่อน
     // แล้วค่อยล็อกอินเองที่หน้า /login (login route ปฏิเสธบัญชี pending อยู่แล้ว)
     return NextResponse.json({
       success: true,
-      message: 'สมัครสมาชิกสำเร็จ! กรุณารอเพื่อนร่วมรุ่นหรือผู้ดูแลระบบยืนยันตัวตน แล้วจึงเข้าสู่ระบบ',
+      autoApproved: ssoVerified,
+      message: ssoVerified
+        ? 'สมัครสมาชิกสำเร็จ! ยืนยันตัวตนผ่าน MJU SSO แล้ว เข้าใช้งานได้ทันที'
+        : 'สมัครสมาชิกสำเร็จ! กรุณารอเพื่อนร่วมรุ่นหรือผู้ดูแลระบบยืนยันตัวตน แล้วจึงเข้าสู่ระบบ',
       user: {
         id: newUser.id,
         name: newUser.name,

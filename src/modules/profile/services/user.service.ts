@@ -201,6 +201,8 @@ export class UserDbService {
       shop_title_remove: 'ลบฉายาของตัวเอง',
       shop_sticker_draw: 'สุ่มสติกเกอร์',
       shop_sticker_refund: 'สุ่มได้สติกเกอร์ซ้ำ คืนแต้ม',
+      // migration 1750000033000: แต้มที่มีอยู่ก่อนระบบบันทึกรายการแต้ม
+      legacy_balance: 'ยอดแต้มสะสมจากระบบเดิม',
     };
     return rows.map((r) => {
       const signed = r.points > 0 ? `+${r.points}` : String(r.points);

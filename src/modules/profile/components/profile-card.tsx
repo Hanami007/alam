@@ -450,8 +450,14 @@ export function ProfileCard({
                     <div className="min-w-0 flex-1">
                       <dt className="text-xs font-bold text-slate-500 uppercase tracking-wider">รุ่นการศึกษา & สถานะ</dt>
                       <dd className="text-slate-800 font-medium text-xs sm:text-sm mt-0.5">
-                        {user.generation || 'ยังไม่ระบุ'} • {user.student_status === 'alumni' ? 'ศิษย์เก่า' : 'นักศึกษาปัจจุบัน'}
-                        {user.student_status === 'alumni' && user.expected_graduation_year ? ` (จบปี ${user.expected_graduation_year})` : ''}
+                        {user.role === 'teacher' ? (
+                          'อาจารย์ / บุคลากร'
+                        ) : (
+                          <>
+                            {user.generation || 'ยังไม่ระบุ'} • {user.student_status === 'alumni' ? 'ศิษย์เก่า' : 'นักศึกษาปัจจุบัน'}
+                            {user.student_status === 'alumni' && user.expected_graduation_year ? ` (จบปี ${user.expected_graduation_year})` : ''}
+                          </>
+                        )}
                       </dd>
                       {user.leader_generation && (
                         <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700">

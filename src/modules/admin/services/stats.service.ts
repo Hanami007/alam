@@ -57,7 +57,7 @@ export interface AdminStats {
 }
 
 // สมาชิกที่นับในสถิติ = อนุมัติแล้ว และไม่ใช่แอดมิน
-const MEMBER = `u.role <> 'admin' AND u.status = 'approved'`;
+const MEMBER = `u.role = 'alumni' AND u.status = 'approved'`;
 
 async function count(sql: string, params: unknown[] = []): Promise<number> {
   const { rows } = await pool.query(sql, params);
@@ -89,7 +89,7 @@ async function getActiveUsers() {
         COUNT(*) FILTER (WHERE last_active_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Bangkok') AT TIME ZONE 'Asia/Bangkok'))::int AS today,
         COUNT(*) FILTER (WHERE last_active_at >= now() - interval '7 days')::int AS d7,
         COUNT(*) FILTER (WHERE last_active_at >= now() - interval '30 days')::int AS d30
-      FROM ms_users WHERE role <> 'admin'
+      FROM ms_users WHERE role = 'alumni'
     `);
     const r = rows[0];
     return { activeNow: r.now, activeToday: r.today, active7Days: r.d7, activeLast30Days: r.d30 };
@@ -97,7 +97,7 @@ async function getActiveUsers() {
     const d30 = await count(`
       SELECT COUNT(DISTINCT s.user_id) AS count
       FROM sys_sessions s JOIN ms_users u ON u.id = s.user_id
-      WHERE u.role <> 'admin' AND s.created_at >= now() - interval '30 days'
+      WHERE u.role = 'alumni' AND s.created_at >= now() - interval '30 days'
     `);
     return { activeNow: 0, activeToday: 0, active7Days: 0, activeLast30Days: d30 };
   }
@@ -123,15 +123,15 @@ export class AdminStatsService {
     ] = await Promise.all([
       pool.query(`
         SELECT
-          COUNT(*) FILTER (WHERE u.role <> 'admin')::int AS total,
+          COUNT(*) FILTER (WHERE u.role = 'alumni')::int AS total,
           COUNT(*) FILTER (WHERE ${MEMBER})::int AS approved,
-          COUNT(*) FILTER (WHERE u.role <> 'admin' AND u.status = 'pending')::int AS pending,
-          COUNT(*) FILTER (WHERE u.role <> 'admin' AND u.status = 'rejected')::int AS rejected,
+          COUNT(*) FILTER (WHERE u.role = 'alumni' AND u.status = 'pending')::int AS pending,
+          COUNT(*) FILTER (WHERE u.role = 'alumni' AND u.status = 'rejected')::int AS rejected,
           COUNT(*) FILTER (WHERE ${MEMBER} AND u.student_status = 'alumni')::int AS alumni,
           COUNT(*) FILTER (WHERE ${MEMBER} AND u.student_status = 'studying')::int AS studying,
           COUNT(*) FILTER (WHERE ${MEMBER} AND u.is_available_for_mentorship)::int AS mentors,
           COUNT(*) FILTER (WHERE ${MEMBER} AND u.yearbook_published)::int AS in_yearbook,
-          COUNT(*) FILTER (WHERE u.role <> 'admin' AND u.created_at >= now() - interval '30 days')::int AS new_30
+          COUNT(*) FILTER (WHERE u.role = 'alumni' AND u.created_at >= now() - interval '30 days')::int AS new_30
         FROM ms_users u
       `),
       getActiveUsers(),
@@ -141,7 +141,7 @@ export class AdminStatsService {
         -- นับเดือนตามเวลาไทย (DB เป็น UTC — คนสมัครช่วง 00:00–06:59 น. วันที่ 1 จะถูกนับเป็นเดือนก่อน)
         FROM generate_series(date_trunc('month', now() AT TIME ZONE 'Asia/Bangkok') - interval '11 months',
                              date_trunc('month', now() AT TIME ZONE 'Asia/Bangkok'), interval '1 month') AS m(month)
-        LEFT JOIN ms_users u ON u.role <> 'admin' AND date_trunc('month', u.created_at AT TIME ZONE 'Asia/Bangkok') = m.month
+        LEFT JOIN ms_users u ON u.role = 'alumni' AND date_trunc('month', u.created_at AT TIME ZONE 'Asia/Bangkok') = m.month
         GROUP BY m.month ORDER BY m.month
       `),
       // จำนวนสมาชิกต่อรุ่น เรียงตามเลขรุ่น (ข้อมูลเชิงลำดับ ไม่ใช่จัดอันดับ)

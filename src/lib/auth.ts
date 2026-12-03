@@ -20,7 +20,8 @@ export interface UserSession {
   student_id: string | null;
   email: string;
   name: string;
-  role: 'alumni' | 'admin';
+  /** teacher = อาจารย์/บุคลากร (ล็อกอินผ่าน MJU SSO ด้วย personID ไม่มีรหัสนักศึกษา/รุ่น) */
+  role: 'alumni' | 'admin' | 'teacher';
   status: 'pending' | 'approved' | 'rejected';
   student_status: 'studying' | 'alumni';
   total_points: number;

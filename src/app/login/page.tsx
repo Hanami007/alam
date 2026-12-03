@@ -11,6 +11,7 @@ import {
   AlertCircle,
   Eye,
   EyeOff,
+  ShieldCheck,
 } from 'lucide-react';
 
 /**
@@ -27,10 +28,24 @@ function sanitizeCallbackUrl(value: string | null): string {
   return value;
 }
 
+/** ผลที่ /api/auth/sso/callback ส่งกลับมาทาง query string (?sso_error= / ?sso=) */
+const SSO_ERRORS: Record<string, string> = {
+  failed: 'เข้าสู่ระบบด้วย MJU SSO ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง',
+  not_configured: 'ระบบยังไม่ได้ตั้งค่าการเข้าสู่ระบบด้วย MJU SSO กรุณาใช้รหัสนักศึกษา/อีเมลแทน',
+  rejected: 'บัญชีนี้ไม่ผ่านการอนุมัติการเข้าใช้งานระบบ กรุณาติดต่อผู้ดูแลระบบ',
+  unsupported_id: 'รหัสนักศึกษาจาก MJU SSO ไม่อยู่ในรูปแบบที่ระบบรองรับ กรุณาติดต่อผู้ดูแลระบบ',
+};
+const SSO_NOTICES: Record<string, string> = {
+  teacher_pending:
+    'ยืนยันตัวตนบุคลากรผ่าน MJU SSO แล้ว บัญชีอาจารย์ของคุณรอผู้ดูแลระบบอนุมัติ เมื่ออนุมัติแล้วกดเข้าสู่ระบบด้วย MJU SSO ได้ทันที',
+};
+
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const callbackUrl = sanitizeCallbackUrl(searchParams.get('callbackUrl'));
+  const ssoError = SSO_ERRORS[searchParams.get('sso_error') ?? ''] ?? null;
+  const ssoNotice = SSO_NOTICES[searchParams.get('sso') ?? ''] ?? null;
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -80,12 +95,37 @@ function LoginForm() {
       </div>
 
       {/* Error Banner */}
-      {error && (
-        <div className="flex items-center gap-2 rounded-2xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-700 font-medium animate-shake">
+      {(error || ssoError) && (
+        <div role="alert" className="flex items-center gap-2 rounded-2xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-700 font-medium animate-shake">
           <AlertCircle className="h-4 w-4 shrink-0 text-rose-500" />
-          <span>{error}</span>
+          <span>{error || ssoError}</span>
         </div>
       )}
+      {ssoNotice && !error && (
+        <div role="status" className="flex items-start gap-2 rounded-2xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs text-emerald-800 font-medium">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
+          <span>{ssoNotice}</span>
+        </div>
+      )}
+
+      {/* MJU SSO — นักศึกษา/บุคลากร ม.แม่โจ้ ล็อกอินด้วยบัญชีมหาวิทยาลัย (ดู src/lib/sso.ts) */}
+      {/* ใช้ <a> ไม่ใช่ <Link> เพราะเป็น route handler ที่ redirect ออกไปเว็บมหาวิทยาลัย ไม่ใช่หน้าในแอป */}
+      <a
+        href="/api/auth/sso/login"
+        className="w-full flex items-center justify-center gap-2 rounded-2xl border-2 border-emerald-600 bg-white p-3 text-sm font-bold text-emerald-700 hover:bg-emerald-50 active:scale-[0.98] transition-all"
+      >
+        <ShieldCheck className="h-4 w-4" />
+        <span>เข้าสู่ระบบด้วย MJU SSO</span>
+      </a>
+      <p className="-mt-3 text-center text-[11px] text-slate-500">
+        สำหรับนักศึกษาและอาจารย์ ม.แม่โจ้ ใช้บัญชีเดียวกับระบบของมหาวิทยาลัย
+      </p>
+
+      <div className="flex items-center gap-3 text-[11px] text-slate-400" aria-hidden="true">
+        <span className="h-px flex-1 bg-slate-200" />
+        หรือเข้าสู่ระบบด้วยรหัสผ่าน
+        <span className="h-px flex-1 bg-slate-200" />
+      </div>
 
       {/* Form */}
       <form onSubmit={handleLogin} className="space-y-4">
