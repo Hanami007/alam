@@ -42,6 +42,7 @@ const ACTION_INFO: Record<string, { label: string; icon: any; color: string }> =
   hof_finalize: { label: 'ประกาศผล HOF', icon: Trophy, color: 'text-amber-600 bg-amber-50' },
   hof_create_cycle: { label: 'เปิดรอบโหวต HOF ใหม่', icon: Vote, color: 'text-purple-600 bg-purple-50' },
   register_consent: { label: 'ยืนยันความยินยอมสมัครสมาชิก', icon: ShieldCheck, color: 'text-indigo-600 bg-indigo-50' },
+  sso_verified: { label: 'ยืนยันตัวตนผ่าน MJU SSO', icon: ShieldCheck, color: 'text-emerald-600 bg-emerald-50' },
 };
 const DEFAULT_ACTION_INFO = { label: '', icon: Activity, color: 'text-slate-600 bg-slate-50' };
 

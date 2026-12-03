@@ -52,7 +52,7 @@ export class AdminDbService {
     try {
       const { rows: alumniCount } = await pool.query(
         // ศิษย์เก่าจริง = จบแล้ว (role 'alumni' รวมนักศึกษาปัจจุบันด้วย)
-        `SELECT COUNT(*)::int as count FROM ms_users WHERE role <> 'admin' AND status = 'approved' AND student_status = 'alumni'`
+        `SELECT COUNT(*)::int as count FROM ms_users WHERE role = 'alumni' AND status = 'approved' AND student_status = 'alumni'`
       );
       // เดิมนับ COUNT(*) ของ "ตัวเลือกรุ่น" ทั้งหมดใน dropdown สมัครสมาชิก (ปัจจุบัน 44 ตัวเลือก)
       // ซึ่งเป็นค่าคงที่ของ dropdown ไม่ใช่จำนวนรุ่นที่มีศิษย์เก่าจริงอยู่เลย — เปลี่ยนมานับจำนวน

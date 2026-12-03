@@ -52,7 +52,7 @@ interface MemberListProps {
 
 type StatusFilter = 'all' | 'approved' | 'pending' | 'rejected';
 // role = 'alumni' แปลว่า "สมาชิกทั่วไป" (รวมศิษย์ปัจจุบัน) — แยกศิษย์เก่า/ปัจจุบันด้วย studentStatus แทน
-type RoleFilter = 'all' | 'admin' | 'alumni' | 'studying';
+type RoleFilter = 'all' | 'admin' | 'teacher' | 'alumni' | 'studying';
 type SortKey = 'newest' | 'oldest' | 'name' | 'studentId' | 'points' | 'generation';
 
 const SORT_LABEL: Record<SortKey, string> = {
@@ -79,7 +79,7 @@ function downloadMembersCsv(list: AdminMember[]) {
   const header = ['รหัสนักศึกษา', 'ชื่อ', 'อีเมล', 'เบอร์โทร', 'รุ่น', 'สถานะการศึกษา', 'หัวหน้ารุ่น', 'สถานะบัญชี', 'จังหวัด', 'สายงาน', 'บริษัท', 'ตำแหน่ง', 'แต้ม', 'สมัครเมื่อ'];
   const rows = list.map((m) => [
     m.studentId ?? '', m.name, m.email ?? '', m.phone ?? '', m.generation ?? '',
-    m.role === 'admin' ? 'แอดมิน' : m.studentStatus === 'studying' ? 'ศิษย์ปัจจุบัน' : 'ศิษย์เก่า',
+    memberTypeLabel(m),
     m.isGenerationLeader ? 'ใช่' : '', STATUS_LABEL[m.status] ?? m.status, m.province ?? '', m.careerType ?? '',
     m.company ?? '', m.position ?? '', m.totalPoints ?? 0, m.createdAt ? new Date(m.createdAt).toLocaleDateString('th-TH') : '',
   ]);
@@ -94,11 +94,13 @@ function downloadMembersCsv(list: AdminMember[]) {
 
 function memberTypeLabel(m: AdminMember): string {
   if (m.role === 'admin') return 'แอดมิน';
+  if (m.role === 'teacher') return 'อาจารย์';
   return m.studentStatus === 'studying' ? 'ศิษย์ปัจจุบัน' : 'ศิษย์เก่า';
 }
 
 function memberTypeStyle(m: AdminMember): string {
   if (m.role === 'admin') return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+  if (m.role === 'teacher') return 'bg-amber-50 text-amber-800 border-amber-200';
   return m.studentStatus === 'studying'
     ? 'bg-sky-50 text-sky-700 border-sky-200'
     : 'bg-slate-50 text-slate-600 border-slate-200';
@@ -220,8 +222,9 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
     const list = members.filter((m) => {
       if (statusFilter !== 'all' && m.status !== statusFilter) return false;
       if (roleFilter === 'admin' && m.role !== 'admin') return false;
+      if (roleFilter === 'teacher' && m.role !== 'teacher') return false;
       if ((roleFilter === 'alumni' || roleFilter === 'studying') &&
-          (m.role === 'admin' || (m.studentStatus === 'studying' ? 'studying' : 'alumni') !== roleFilter)) return false;
+          (m.role !== 'alumni' || (m.studentStatus === 'studying' ? 'studying' : 'alumni') !== roleFilter)) return false;
       if (generationFilter !== 'all' && m.generation !== generationFilter) return false;
       if (provinceFilter !== 'all' && m.province !== provinceFilter) return false;
       if (careerFilter !== 'all' && m.careerType !== careerFilter) return false;
@@ -257,7 +260,7 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
   const activeFilters: { label: string; clear: () => void }[] = [
     statusFilter !== 'all' && { label: `สถานะ: ${STATUS_LABEL[statusFilter]}`, clear: () => setStatusFilter('all') },
     roleFilter !== 'all' && {
-      label: `ประเภท: ${{ alumni: 'ศิษย์เก่า', studying: 'ศิษย์ปัจจุบัน', admin: 'แอดมิน' }[roleFilter]}`,
+      label: `ประเภท: ${{ alumni: 'ศิษย์เก่า', studying: 'ศิษย์ปัจจุบัน', teacher: 'อาจารย์', admin: 'แอดมิน' }[roleFilter]}`,
       clear: () => setRoleFilter('all'),
     },
     generationFilter !== 'all' && { label: generationFilter, clear: () => setGenerationFilter('all') },
@@ -335,6 +338,7 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
             <option value="all">ทุกประเภท</option>
             <option value="alumni">ศิษย์เก่า</option>
             <option value="studying">ศิษย์ปัจจุบัน</option>
+            <option value="teacher">อาจารย์</option>
             <option value="admin">แอดมิน</option>
           </select>
           <select value={generationFilter} onChange={(e) => setGenerationFilter(e.target.value)} className="h-10 w-full rounded-2xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 focus:border-indigo-400 focus:outline-none cursor-pointer">

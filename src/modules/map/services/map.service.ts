@@ -56,7 +56,8 @@ export class MapDbService {
         JOIN ms_countries country ON country.id = prov.country_id
         LEFT JOIN ms_generations gen ON gen.id = u.generation_id
         LEFT JOIN ms_career_types ct ON ct.id = u.career_type_id
-        WHERE u.show_hometown_on_map = true AND u.status = 'approved'
+        -- แผนที่ศิษย์เก่า: ไม่แสดงบัญชีอาจารย์ (role 'teacher' จาก MJU SSO)
+        WHERE u.show_hometown_on_map = true AND u.status = 'approved' AND u.role <> 'teacher'
         ORDER BY u.id ASC
       `);
       return rows.map(withDisplayableContacts);
@@ -94,7 +95,7 @@ export class MapDbService {
         JOIN ms_countries country ON country.id = prov.country_id
         LEFT JOIN ms_generations gen ON gen.id = u.generation_id
         LEFT JOIN ms_career_types ct ON ct.id = u.career_type_id
-        WHERE u.show_workplace_on_map = true AND u.status = 'approved'
+        WHERE u.show_workplace_on_map = true AND u.status = 'approved' AND u.role <> 'teacher'
         ORDER BY u.id ASC
       `);
       return rows.map(withDisplayableContacts);
