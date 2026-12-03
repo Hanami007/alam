@@ -25,6 +25,14 @@ export function ssoSigninUrl(clientId: string): string {
   return `${SSO_BASE_URL}/signin.aspx?cid=${encodeURIComponent(clientId)}`;
 }
 
+/**
+ * ออกจาก SSO ของมหาวิทยาลัยด้วย (ไม่งั้นคนที่ใช้เครื่องต่อกดปุ่ม SSO แล้วเข้าบัญชีอาจารย์ได้ทันทีโดยไม่ต้องใส่รหัส)
+ * SSO ส่งกลับมาที่ URL ที่ลงทะเบียนไว้กับ clientID (ตรวจแล้ว 4 ธ.ค. 2569: https://alumni.csmju.com/login)
+ */
+export function ssoSignoutUrl(clientId: string): string {
+  return `${SSO_BASE_URL}/signout.aspx?cid=${encodeURIComponent(clientId)}`;
+}
+
 export interface SsoIdentity {
   /** รหัสบุคลากร (ตัวเลข) — มีเมื่อเป็นอาจารย์/บุคลากร */
   personId: string | null;
