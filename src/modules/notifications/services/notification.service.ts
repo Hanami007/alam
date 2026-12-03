@@ -47,13 +47,13 @@ export class NotificationDbService {
     let batchmates: { id: number }[] = [];
     try {
       ({ rows: batchmates } = await pool.query(
-        `SELECT u.id FROM ms_generation_leaders gl
-         JOIN ms_users u ON u.id = gl.user_id
-         WHERE gl.generation_id = $1 AND u.status = 'approved' AND u.id != $2`,
+        `SELECT u.id FROM ms_generations g
+         JOIN ms_users u ON u.id = g.leader_user_id
+         WHERE g.id = $1 AND u.status = 'approved' AND u.id != $2`,
         [generationOptionId, newUserId]
       ));
     } catch {
-      return; // ยังไม่ได้รัน migration ms_generation_leaders
+      return; // ยังไม่ได้รัน migration หัวหน้ารุ่น
     }
 
     const studentIdText = studentId ? ` (รหัส ${studentId})` : '';
@@ -94,7 +94,7 @@ export class NotificationDbService {
   /** ทำเครื่องหมายว่าอ่านแล้ว */
   async markNotificationAsRead(notifId: number, userId: number) {
     const { rows } = await pool.query(
-      `UPDATE tr_notifications SET is_read = true WHERE id = $1 AND user_id = $2 RETURNING id, is_read`,
+      `UPDATE tr_notifications SET is_read = true, read_at = COALESCE(read_at, now()) WHERE id = $1 AND user_id = $2 RETURNING id, is_read`,
       [notifId, userId]
     );
     return rows[0] ?? null;
@@ -102,7 +102,7 @@ export class NotificationDbService {
 
   /** ทำเครื่องหมายว่าอ่านทั้งหมดแล้ว */
   async markAllNotificationsAsRead(userId: number) {
-    await pool.query(`UPDATE tr_notifications SET is_read = true WHERE user_id = $1 AND is_read = false`, [userId]);
+    await pool.query(`UPDATE tr_notifications SET is_read = true, read_at = now() WHERE user_id = $1 AND is_read = false`, [userId]);
     return { success: true };
   }
 }

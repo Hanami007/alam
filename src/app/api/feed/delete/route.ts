@@ -1,4 +1,5 @@
 import { feedDbService } from '@/modules/feed/services/feed.service';
+import { targetFromBody } from '@/modules/feed/feed-target';
 import { publicErrorMessage } from '@/lib/api-error';
 import { getCurrentUser } from '@/lib/auth';
 import { NextResponse } from 'next/server';
@@ -19,15 +20,15 @@ export async function POST(req: Request) {
       );
     }
 
-    const { postId } = await req.json();
-    if (!postId) {
+    const target = targetFromBody(await req.json()); // { postId } หรือ { pollId }
+    if (!target) {
       return NextResponse.json(
-        { success: false, error: 'ข้อมูลไม่ครบถ้วน (ต้องการ postId)' },
+        { success: false, error: 'ข้อมูลไม่ครบถ้วน (ต้องการ postId หรือ pollId)' },
         { status: 400 }
       );
     }
 
-    const deleted = await feedDbService.deletePost(Number(postId), user.id);
+    const deleted = await feedDbService.deletePost(target, user.id);
     if (!deleted) {
       return NextResponse.json(
         { success: false, error: 'ไม่พบโพสต์ที่ต้องการลบ หรือโพสต์ถูกลบไปแล้ว' },

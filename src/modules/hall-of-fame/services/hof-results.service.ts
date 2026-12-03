@@ -39,6 +39,31 @@ export interface HofCampaignWithResults {
   top10: HofResultRecord[];
 }
 
+const RESULT_SELECT = `
+  SELECT
+    hcand.id,
+    hcand.campaign_id,
+    hc.title          AS campaign_title,
+    hc.quarter,
+    hc.period_start::text,
+    hc.period_end::text,
+    hc.finalized_at::text,
+    hcand.final_rank  AS rank,
+    hcand.user_id,
+    COUNT(hv.id)::int                AS total_votes,
+    COALESCE(SUM(hv.points), 0)::int AS total_points,
+    hcand.snapshot_name       AS name,
+    hcand.snapshot_avatar     AS avatar_url,
+    hcand.snapshot_company    AS company,
+    hcand.snapshot_position   AS position,
+    hcand.snapshot_generation AS generation,
+    hcand.description         AS achievement
+  FROM tr_hof_candidates hcand
+  JOIN ms_hof_campaigns hc ON hc.id = hcand.campaign_id
+  LEFT JOIN tr_hof_votes hv ON hv.candidate_id = hcand.id
+`;
+const RESULT_GROUP = `GROUP BY hcand.id, hc.id`;
+
 // ─── Service ─────────────────────────────────────────────────────────────────
 
 export class HofResultsService {
@@ -48,34 +73,16 @@ export class HofResultsService {
    */
   async getLatestTop10(): Promise<HofResultRecord[]> {
     const { rows } = await pool.query(`
-      SELECT
-        hr.id,
-        hr.campaign_id,
-        hc.title          AS campaign_title,
-        hc.quarter,
-        hc.period_start::text,
-        hc.period_end::text,
-        hr.finalized_at::text,
-        hr.rank,
-        hr.user_id,
-        hr.total_votes,
-        hr.total_points,
-        hr.snapshot_name        AS name,
-        hr.snapshot_avatar      AS avatar_url,
-        hr.snapshot_company     AS company,
-        hr.snapshot_position    AS position,
-        hr.snapshot_generation  AS generation,
-        hr.snapshot_achievement AS achievement
-      FROM tr_hof_results hr
-      JOIN ms_hof_campaigns hc ON hc.id = hr.campaign_id
-      WHERE hc.finalized_at IS NOT NULL
+      ${RESULT_SELECT}
+      WHERE hcand.final_rank IS NOT NULL
         AND hc.id = (
           SELECT id FROM ms_hof_campaigns
           WHERE finalized_at IS NOT NULL
           ORDER BY finalized_at DESC
           LIMIT 1
         )
-      ORDER BY hr.rank ASC
+      ${RESULT_GROUP}
+      ORDER BY hcand.final_rank ASC
     `);
 
     return rows.map(this.mapRow);
@@ -86,28 +93,10 @@ export class HofResultsService {
    */
   async getTop10ByCampaign(campaignId: number): Promise<HofResultRecord[]> {
     const { rows } = await pool.query(`
-      SELECT
-        hr.id,
-        hr.campaign_id,
-        hc.title          AS campaign_title,
-        hc.quarter,
-        hc.period_start::text,
-        hc.period_end::text,
-        hr.finalized_at::text,
-        hr.rank,
-        hr.user_id,
-        hr.total_votes,
-        hr.total_points,
-        hr.snapshot_name        AS name,
-        hr.snapshot_avatar      AS avatar_url,
-        hr.snapshot_company     AS company,
-        hr.snapshot_position    AS position,
-        hr.snapshot_generation  AS generation,
-        hr.snapshot_achievement AS achievement
-      FROM tr_hof_results hr
-      JOIN ms_hof_campaigns hc ON hc.id = hr.campaign_id
-      WHERE hr.campaign_id = $1
-      ORDER BY hr.rank ASC
+      ${RESULT_SELECT}
+      WHERE hcand.campaign_id = $1 AND hcand.final_rank IS NOT NULL
+      ${RESULT_GROUP}
+      ORDER BY hcand.final_rank ASC
     `, [campaignId]);
 
     return rows.map(this.mapRow);
@@ -144,15 +133,10 @@ export class HofResultsService {
     // ดึง results ทั้งหมดในคราวเดียว
     const campaignIds = campaigns.map((c: any) => c.id);
     const { rows: results } = await pool.query(`
-      SELECT
-        hr.*,
-        hc.title AS campaign_title, hc.quarter,
-        hc.period_start::text, hc.period_end::text,
-        hr.finalized_at::text
-      FROM tr_hof_results hr
-      JOIN ms_hof_campaigns hc ON hc.id = hr.campaign_id
-      WHERE hr.campaign_id = ANY($1::int[])
-      ORDER BY hr.campaign_id DESC, hr.rank ASC
+      ${RESULT_SELECT}
+      WHERE hcand.campaign_id = ANY($1::int[]) AND hcand.final_rank IS NOT NULL
+      ${RESULT_GROUP}
+      ORDER BY hcand.campaign_id DESC, hcand.final_rank ASC
     `, [campaignIds]);
 
     // Group results by campaign_id
@@ -180,7 +164,7 @@ export class HofResultsService {
   }
 
   /**
-   * Finalize campaign: ดึง TOP 10 จาก tr_hof_votes แล้ว Snapshot เข้า tr_hof_results
+   * Finalize campaign: ดึง TOP 10 จาก tr_hof_votes แล้วบันทึกอันดับ + snapshot ไว้ที่ tr_hof_candidates
    * Admin เท่านั้น
    */
   async finalizeCampaign(campaignId: number, adminId: number): Promise<HofResultRecord[]> {
@@ -221,23 +205,24 @@ export class HofResultsService {
 
       if (top10.length === 0) throw new Error('ไม่มีผู้ได้รับการเสนอชื่อในรอบนี้');
 
-      // ลบ results เก่าถ้ามี (กรณี re-finalize)
-      await client.query(`DELETE FROM tr_hof_results WHERE campaign_id = $1`, [campaignId]);
+      // ล้างอันดับเก่าถ้ามี (กรณี re-finalize)
+      await client.query(`
+        UPDATE tr_hof_candidates SET final_rank = NULL, snapshot_name = NULL, snapshot_avatar = NULL,
+          snapshot_company = NULL, snapshot_position = NULL, snapshot_generation = NULL
+        WHERE campaign_id = $1`, [campaignId]);
 
-      // Insert TOP 10 snapshot
+      // บันทึกอันดับ + snapshot ณ วันประกาศ (คะแนนไม่เก็บ นับสดจาก tr_hof_votes)
       for (let i = 0; i < top10.length; i++) {
         const r = top10[i];
         await client.query(`
-          INSERT INTO tr_hof_results
-            (campaign_id, candidate_id, user_id, rank, total_votes, total_points,
-             snapshot_name, snapshot_avatar, snapshot_company, snapshot_position,
-             snapshot_generation, snapshot_achievement)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+          UPDATE tr_hof_candidates SET final_rank = $2,
+            snapshot_name = $3, snapshot_avatar = $4, snapshot_company = $5,
+            snapshot_position = $6, snapshot_generation = $7
+          WHERE id = $1
         `, [
-          campaignId, r.candidate_id, r.user_id, i + 1,
-          r.total_votes, r.total_points,
-          r.snapshot_name, r.snapshot_avatar, r.snapshot_company, r.snapshot_position,
-          r.snapshot_generation, r.snapshot_achievement,
+          r.candidate_id, i + 1,
+          r.snapshot_name, r.snapshot_avatar, r.snapshot_company,
+          r.snapshot_position, r.snapshot_generation,
         ]);
       }
 
@@ -328,11 +313,11 @@ export class HofResultsService {
     let idx = 1;
 
     if (data.rank !== undefined) {
-      updates.push(`rank = $${idx++}`);
+      updates.push(`final_rank = $${idx++}`);
       values.push(data.rank);
     }
     if (data.snapshotAchievement !== undefined) {
-      updates.push(`snapshot_achievement = $${idx++}`);
+      updates.push(`description = $${idx++}`);
       values.push(data.snapshotAchievement);
     }
 
@@ -340,13 +325,19 @@ export class HofResultsService {
     values.push(resultId);
 
     await pool.query(
-      `UPDATE tr_hof_results SET ${updates.join(', ')} WHERE id = $${idx}`,
+      `UPDATE tr_hof_candidates SET ${updates.join(', ')} WHERE id = $${idx} AND final_rank IS NOT NULL`,
       values
     );
   }
 
   async deleteResult(resultId: number): Promise<void> {
-    await pool.query(`DELETE FROM tr_hof_results WHERE id = $1`, [resultId]);
+    // เอาออกจาก TOP 10 (แถวผู้เข้าชิงและโหวตยังอยู่)
+    await pool.query(
+      `UPDATE tr_hof_candidates SET final_rank = NULL, snapshot_name = NULL, snapshot_avatar = NULL,
+         snapshot_company = NULL, snapshot_position = NULL, snapshot_generation = NULL
+       WHERE id = $1`,
+      [resultId]
+    );
   }
 
   /** ดึงค่า public_api_key ปัจจุบันจาก sys_settings สำหรับให้แอดมินคัดลอกไปตั้งค่าเว็บภายนอก */

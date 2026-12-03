@@ -40,7 +40,7 @@ export interface AdminMemberSummary {
   avatarUrl: string | null;
   totalPoints: number;
   createdAt: string;
-  /** เป็นหัวหน้ารุ่นของรุ่นตัวเองอยู่ (ms_generation_leaders) */
+  /** เป็นหัวหน้ารุ่นของรุ่นตัวเองอยู่ (ms_generations.leader_user_id) */
   isGenerationLeader: boolean;
 }
 
@@ -222,11 +222,14 @@ export class AdminDbService {
       // ลบโพสต์ที่สมาชิกคนนี้ร้องขอเอง (ลบโพลของโพสต์ก่อน เพราะไม่มี cascade จาก posts)
       // แถว tr_post_images ลบตาม cascade ส่วนไฟล์บนดิสก์เก็บ path ไว้ลบหลัง COMMIT
       const { rows: postImageRows } = await client.query(
-        `SELECT pi.image_url FROM tr_post_images pi JOIN tr_posts p ON p.id = pi.post_id WHERE p.requested_by = $1`,
+        `SELECT pi.image_url FROM tr_post_images pi
+         LEFT JOIN tr_posts p ON p.id = pi.post_id
+         LEFT JOIN tr_polls pl ON pl.id = pi.poll_id
+         WHERE p.requested_by = $1 OR pl.author_id = $1`,
         [userId]
       );
       await client.query(
-        `DELETE FROM tr_polls WHERE post_id IN (SELECT id FROM tr_posts WHERE requested_by = $1)`,
+        `DELETE FROM tr_polls WHERE author_id = $1`, // ตัวเลือก โหวต คอมเมนต์ แถวรูป ลบตาม (CASCADE)
         [userId]
       );
       await client.query(`DELETE FROM tr_posts WHERE requested_by = $1`, [userId]);
@@ -234,10 +237,14 @@ export class AdminDbService {
       // ลบกิจกรรมของสมาชิกคนนี้บนโพสต์/โพลของคนอื่น
       await client.query(`DELETE FROM tr_post_interactions WHERE user_id = $1`, [userId]);
       await client.query(`DELETE FROM tr_poll_votes WHERE user_id = $1`, [userId]);
-      await client.query(`DELETE FROM tr_hof_votes WHERE voter_id = $1`, [userId]);
-
-      // ลบการเป็นผู้สมัคร HOF ของสมาชิกคนนี้ (cascade ลบโหวตที่ตนเองได้รับไปด้วย)
-      await client.query(`DELETE FROM tr_hof_candidates WHERE user_id = $1`, [userId]);
+      // HOF: ลบเฉพาะในรอบที่ยังไม่ประกาศผล — รอบที่ประกาศแล้ว โหวตกลายเป็นไม่ระบุตัว (voter_id → NULL)
+      // และผู้ได้อันดับยังอยู่พร้อม snapshot (user_id → NULL) ผลที่ประกาศไปจึงไม่เปลี่ยน
+      await client.query(
+        `DELETE FROM tr_hof_votes WHERE voter_id = $1
+           AND campaign_id IN (SELECT id FROM ms_hof_campaigns WHERE finalized_at IS NULL)`,
+        [userId]
+      );
+      await client.query(`DELETE FROM tr_hof_candidates WHERE user_id = $1 AND final_rank IS NULL`, [userId]);
 
       // แท็กรูป NAS: คนในรูปลบตาม (CASCADE) ส่วนแท็กที่คนนี้แท็กให้คนอื่นคงไว้ (tagged_by → NULL)
 
@@ -428,14 +435,17 @@ export class AdminDbService {
     const { rows } = await pool.query(
       `SELECT al.id, al.action, al.target_type, al.target_id,
               al.metadata, al.created_at,
+              act.label AS action_label,
               u.name AS actor_name,
               CASE WHEN al.target_type = 'user' THEN tu.name ELSE NULL END AS target_user_name,
-              CASE WHEN al.target_type = 'post' THEN tp.title ELSE NULL END AS target_post_title,
+              CASE al.target_type WHEN 'post' THEN tp.title WHEN 'poll' THEN tpl.question ELSE NULL END AS target_post_title,
               CASE WHEN al.target_type = 'campaign' THEN tc.title ELSE NULL END AS target_campaign_title
        FROM tr_audit_logs al
+       JOIN ms_audit_actions act ON act.code = al.action
        LEFT JOIN ms_users u ON u.id = al.actor_id
        LEFT JOIN ms_users tu ON al.target_type = 'user' AND tu.id = al.target_id
        LEFT JOIN tr_posts tp ON al.target_type = 'post' AND tp.id = al.target_id
+       LEFT JOIN tr_polls tpl ON al.target_type = 'poll' AND tpl.id = al.target_id
        LEFT JOIN ms_hof_campaigns tc ON al.target_type = 'campaign' AND tc.id = al.target_id
        ORDER BY al.created_at DESC
        LIMIT $1`,

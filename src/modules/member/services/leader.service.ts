@@ -2,11 +2,11 @@ import { pool } from '@/lib/db';
 import { notificationDbService } from '@/modules/notifications/services/notification.service';
 
 /**
- * หัวหน้ารุ่น (ms_generation_leaders) และคำถามปลดล็อกคลังภาพของรุ่น (ms_generation_unlock_questions)
- * ดู migration 1750000023000_generation-leaders-and-activity
+ * หัวหน้ารุ่น (ms_generations.leader_user_id) และคำถามปลดล็อกคลังภาพของรุ่น (ms_generation_unlock_questions)
+ * ดู migration 1750000039000_generation-leader-on-generations
  *
- * หัวหน้ารุ่นแยกจาก users.role และ users.student_status — เป็นตำแหน่งที่ผูกกับรุ่น
- * รุ่นละ 1 คน คนละ 1 รุ่น แอดมินแต่งตั้ง/ถอด ศิษย์ปัจจุบันเป็นได้
+ * หัวหน้ารุ่นแยกจาก users.role และ users.student_status — เป็นข้อมูลของรุ่น
+ * รุ่นละ 1 คน คนละ 1 รุ่น หัวหน้าต้องอยู่รุ่นนั้น (DB บังคับทั้ง 3 ข้อ) แอดมินแต่งตั้ง/ถอด ศิษย์ปัจจุบันเป็นได้
  */
 
 export interface GenerationLeader {
@@ -34,9 +34,7 @@ export class LeaderService {
   async getLeaderGeneration(userId: number): Promise<{ id: number; label: string } | null> {
     try {
       const { rows } = await pool.query(
-        `SELECT g.id, g.label FROM ms_generation_leaders gl
-         JOIN ms_generations g ON g.id = gl.generation_id
-         WHERE gl.user_id = $1`,
+        `SELECT g.id, g.label FROM ms_generations g WHERE g.leader_user_id = $1`,
         [userId]
       );
       return rows[0] ?? null;
@@ -48,10 +46,9 @@ export class LeaderService {
   async listLeaders(): Promise<GenerationLeader[]> {
     try {
       const { rows } = await pool.query(
-        `SELECT gl.generation_id, g.label, gl.user_id, u.name
-         FROM ms_generation_leaders gl
-         JOIN ms_generations g ON g.id = gl.generation_id
-         JOIN ms_users u ON u.id = gl.user_id`
+        `SELECT g.id AS generation_id, g.label, g.leader_user_id AS user_id, u.name
+         FROM ms_generations g
+         JOIN ms_users u ON u.id = g.leader_user_id`
       );
       return rows.map((r) => ({ generationId: r.generation_id, generationLabel: r.label, userId: r.user_id, name: r.name }));
     } catch {
@@ -79,16 +76,21 @@ export class LeaderService {
       if (t.status !== 'approved') throw new Error('แต่งตั้งได้เฉพาะสมาชิกที่อนุมัติแล้ว');
       if (!t.generation_id) throw new Error('สมาชิกคนนี้ยังไม่ได้ระบุรุ่น');
 
+      // หัวหน้าคนเดิมของรุ่นนี้ (ถ้ามีและไม่ใช่คนนี้) — ล็อกแถวรุ่นกันแต่งตั้งซ้อนกัน
       const { rows: previous } = await client.query(
-        `DELETE FROM ms_generation_leaders WHERE generation_id = $1 AND user_id <> $2
-         RETURNING (SELECT name FROM ms_users WHERE id = ms_generation_leaders.user_id) AS name`,
+        `SELECT u.name FROM ms_generations g JOIN ms_users u ON u.id = g.leader_user_id
+         WHERE g.id = $1 AND g.leader_user_id <> $2
+         FOR UPDATE OF g`,
         [t.generation_id, userId]
       );
+      // คนละ 1 รุ่น: ถ้าคนนี้เป็นหัวหน้ารุ่นอื่นค้างอยู่ (ข้อมูลเก่า) ปลดก่อน ไม่งั้นติด UNIQUE
+      await client.query(`UPDATE ms_generations SET leader_user_id = NULL WHERE leader_user_id = $1 AND id <> $2`, [
+        userId,
+        t.generation_id,
+      ]);
       await client.query(
-        `INSERT INTO ms_generation_leaders (generation_id, user_id, appointed_by)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (user_id) DO UPDATE
-           SET generation_id = EXCLUDED.generation_id, appointed_by = EXCLUDED.appointed_by, appointed_at = now()`,
+        `UPDATE ms_generations SET leader_user_id = $2, leader_appointed_by = $3, leader_appointed_at = now()
+         WHERE id = $1`,
         [t.generation_id, userId, actorId]
       );
       await client.query(
@@ -119,8 +121,8 @@ export class LeaderService {
 
   async remove(userId: number, actorId: number): Promise<boolean> {
     const { rows } = await pool.query(
-      `DELETE FROM ms_generation_leaders WHERE user_id = $1
-       RETURNING (SELECT label FROM ms_generations WHERE id = ms_generation_leaders.generation_id) AS generation`,
+      `UPDATE ms_generations SET leader_user_id = NULL WHERE leader_user_id = $1
+       RETURNING label AS generation`,
       [userId]
     );
     if (rows.length === 0) return false;

@@ -26,7 +26,7 @@ export interface FeedComment {
   /** ชื่อคนที่ถูกตอบกลับ (แสดง @ชื่อ) */
   replyToName?: string;
   editedAt?: string;
-  /** สติกเกอร์จากเมนูละลายแต้ม (ใช้ 1 ชิ้นต่อคอมเมนต์) */
+  /** สติกเกอร์จากเมนูละลายแต้ม (มีแล้วใช้คอมเมนต์ได้ไม่จำกัด) */
   sticker?: { id: number; name: string; imageUrl: string | null; emoji: string | null };
 }
 
@@ -48,7 +48,15 @@ export interface FeedPoll {
   userVotes?: { user_id: number; option_id: number }[];
 }
 
+/** รายการในฟีดเป็นโพสต์ (tr_posts) หรือโพล (tr_polls) — สองตารางระดับเดียวกัน id ชนกันได้ จึงต้องมี kind คู่กับ id เสมอ */
+export type FeedKind = 'post' | 'poll';
+export interface FeedTarget {
+  kind: FeedKind;
+  id: number;
+}
+
 export interface FeedPostItem {
+  kind: FeedKind;
   id: number;
   category: string;
   title: string;
@@ -74,6 +82,44 @@ export interface FeedPostItem {
   editedAt?: string;
 }
 
+/**
+ * SQL ต่อชนิดเป้าหมาย — ชื่อตาราง/คอลัมน์มาจากค่าคงที่นี้เท่านั้น ไม่เคยมาจาก input
+ * reason แต้ม/การกระทำ audit แยกตามชนิด เพราะ reference_id/target_id ของโพสต์กับโพลชนกันได้
+ */
+const TARGET_SQL = {
+  post: {
+    table: 'tr_posts',
+    fk: 'post_id',
+    title: 'title',
+    owner: 'COALESCE(requested_by, published_by)',
+    live: `status IN ('published', 'approved')`,
+    notFound: 'ไม่พบโพสต์นี้ หรือโพสต์ถูกซ่อนไปแล้ว',
+    noun: 'โพสต์',
+    reason: { comment: 'comment_post', like: 'like_post', unlike: 'unlike_post' },
+    audit: { pin: 'pin_post', unpin: 'unpin_post', delete: 'delete_post' },
+  },
+  poll: {
+    table: 'tr_polls',
+    fk: 'poll_id',
+    title: 'question',
+    owner: 'author_id',
+    live: 'TRUE',
+    notFound: 'ไม่พบโพลนี้ หรือโพลถูกซ่อนไปแล้ว',
+    noun: 'โพล',
+    reason: { comment: 'comment_poll', like: 'like_poll', unlike: 'unlike_poll' },
+    audit: { pin: 'pin_poll', unpin: 'unpin_poll', delete: 'delete_poll' },
+  },
+} as const;
+
+/** ลิงก์ไปการ์ดในฟีด (หน้าเว็บเลื่อนไปที่ element id เดียวกัน) */
+export const feedLink = (t: FeedTarget) => `/feed#${t.kind}-${t.id}`;
+
+/** คำถามโพล = หัวเรื่องการ์ด · คำถามที่ไม่ซ้ำหัวเรื่อง และเนื้อหาที่ไม่ซ้ำ รวมเป็นรายละเอียด (เหมือนตอนย้ายข้อมูลใน migration 038) */
+function pollDescription(title: string, question: string, content: string): string | null {
+  const parts = [question !== title ? question : '', content && content !== title && content !== question ? content : ''];
+  return parts.filter(Boolean).join('\n') || null;
+}
+
 export class FeedDbService {
   /**
    * ดึงรายการโพสต์ทั้งหมดพร้อม Polls, Comments, และ Likes
@@ -82,45 +128,60 @@ export class FeedDbService {
     try {
       // กรองหมวดหมู่ฝั่ง server — ฟีดดึงแค่ 50 โพสต์ล่าสุด ถ้ากรองฝั่งหน้าเว็บจะไม่เห็นโพสต์เก่าในหมวดนั้น
       const categoryFilter = category?.trim() || null;
+      // โพสต์ + โพล (ตารางระดับเดียวกัน) เรียงรวมกัน: ปักหมุดก่อน แล้วตามเวลาเผยแพร่
       const { rows: posts } = await pool.query(`
-        SELECT
-          p.id, p.category, p.title, p.content as body, p.pinned, p.created_at, p.status, p.edited_at,
-          -- ผู้เขียน = คนขอโพสต์ (requested_by) ก่อน ถ้าไม่มีแปลว่าแอดมินโพสต์เอง (published_by)
-          -- เดิมเอา published_by ขึ้นก่อน โพสต์ของสมาชิกที่แอดมินกดอนุมัติจึงขึ้นชื่อแอดมินเป็นคนเขียน
-          COALESCE(req.id, admin.id, 1) as author_id,
-          COALESCE(req.name, admin.name, 'ผู้ดูแลระบบ') as author_name,
-          COALESCE(req.avatar_url, admin.avatar_url) as author_avatar,
-          COALESCE(req.role, admin.role, 'admin') as author_role,
-          COALESCE(req.is_available_for_mentorship, admin.is_available_for_mentorship, false) as is_available_for_mentorship,
-          COALESCE(like_stat.like_count, 0)::int as like_count,
-          COALESCE(comment_stat.comment_count, 0)::int as comment_count,
-          ${currentUserId ? `EXISTS(SELECT 1 FROM tr_post_interactions WHERE post_id = p.id AND user_id = ${Number(currentUserId)} AND type = 'reaction') as is_liked` : 'false as is_liked'}
-        FROM tr_posts p
-        LEFT JOIN ms_users admin ON admin.id = p.published_by
-        LEFT JOIN ms_users req ON req.id = p.requested_by
-        LEFT JOIN (
-          SELECT post_id, COUNT(*) as like_count
-          FROM tr_post_interactions
-          WHERE type = 'reaction'
-          GROUP BY post_id
-        ) like_stat ON like_stat.post_id = p.id
-        LEFT JOIN (
-          SELECT post_id, COUNT(*) as comment_count
-          FROM tr_post_interactions
-          WHERE type = 'comment' AND NOT is_hidden
-          GROUP BY post_id
-        ) comment_stat ON comment_stat.post_id = p.id
-        WHERE p.status IN ('published', 'approved') AND NOT p.is_hidden
-          AND ($1::text IS NULL OR p.category = $1)
-        ORDER BY p.pinned DESC, COALESCE(p.published_at, p.created_at) DESC, p.created_at DESC
+        SELECT * FROM (
+          SELECT
+            'post' AS kind, p.id, p.category, p.title, p.content AS body, p.pinned, p.created_at, p.edited_at,
+            COALESCE(p.published_at, p.created_at) AS sort_time,
+            -- ผู้เขียน = คนขอโพสต์ (requested_by) ก่อน ถ้าไม่มีแปลว่าแอดมินโพสต์เอง (published_by)
+            -- เดิมเอา published_by ขึ้นก่อน โพสต์ของสมาชิกที่แอดมินกดอนุมัติจึงขึ้นชื่อแอดมินเป็นคนเขียน
+            COALESCE(req.id, admin.id, 1) AS author_id,
+            COALESCE(req.name, admin.name, 'ผู้ดูแลระบบ') AS author_name,
+            COALESCE(req.avatar_url, admin.avatar_url) AS author_avatar,
+            COALESCE(req.role, admin.role, 'admin') AS author_role,
+            COALESCE(req.is_available_for_mentorship, admin.is_available_for_mentorship, false) AS is_available_for_mentorship
+          FROM tr_posts p
+          LEFT JOIN ms_users admin ON admin.id = p.published_by
+          LEFT JOIN ms_users req ON req.id = p.requested_by
+          WHERE p.status IN ('published', 'approved') AND NOT p.is_hidden
+            AND ($1::text IS NULL OR p.category = $1)
+          UNION ALL
+          SELECT
+            'poll', pl.id, pl.category, pl.question, COALESCE(pl.description, ''), pl.pinned, pl.created_at, pl.edited_at,
+            pl.created_at,
+            u.id, u.name, u.avatar_url, u.role, COALESCE(u.is_available_for_mentorship, false)
+          FROM tr_polls pl
+          JOIN ms_users u ON u.id = pl.author_id
+          WHERE NOT pl.is_hidden
+            AND ($1::text IS NULL OR pl.category = $1)
+        ) feed
+        ORDER BY pinned DESC, sort_time DESC, created_at DESC
         LIMIT 50
       `, [categoryFilter]);
 
-      const postIds = posts.map((p) => p.id);
-      if (postIds.length === 0) return [];
+      if (posts.length === 0) return [];
+      const postIds = posts.filter((p) => p.kind === 'post').map((p) => p.id);
+      const pollIdsInFeed = posts.filter((p) => p.kind === 'poll').map((p) => p.id);
+      // คอมเมนต์/ถูกใจ/รูป ชี้ post_id หรือ poll_id อย่างใดอย่างหนึ่ง → ผูกกลับด้วยคีย์ kind-id
+      const keyOf = (r: { post_id: number | null; poll_id: number | null }) =>
+        r.poll_id !== null ? `poll-${r.poll_id}` : `post-${r.post_id}`;
+
+      const statsByItem = new Map<string, { like_count: number; comment_count: number; is_liked: boolean }>();
+      const { rows: stats } = await pool.query(
+        `SELECT post_id, poll_id,
+                COUNT(*) FILTER (WHERE type = 'reaction')::int AS like_count,
+                COUNT(*) FILTER (WHERE type = 'comment' AND NOT is_hidden)::int AS comment_count,
+                COALESCE(BOOL_OR(type = 'reaction' AND user_id = $3), false) AS is_liked
+         FROM tr_post_interactions
+         WHERE post_id = ANY($1::int[]) OR poll_id = ANY($2::int[])
+         GROUP BY post_id, poll_id`,
+        [postIds, pollIdsInFeed, currentUserId ?? 0]
+      );
+      for (const r of stats) statsByItem.set(keyOf(r), r);
 
       const { rows: comments } = await pool.query(
-        `SELECT pi.id, pi.post_id, pi.user_id, pi.content, pi.created_at, pi.parent_id, pi.edited_at,
+        `SELECT pi.id, pi.post_id, pi.poll_id, pi.user_id, pi.content, pi.created_at, pi.parent_id, pi.edited_at,
                 u.name as user_name, u.avatar_url as user_avatar, u.is_available_for_mentorship,
                 ru.name as reply_to_name,
                 st.id AS sticker_id, st.name AS sticker_name, st.image_url AS sticker_image, st.emoji AS sticker_emoji
@@ -129,10 +190,10 @@ export class FeedDbService {
          LEFT JOIN ms_users ru ON ru.id = pi.reply_to_user_id
          LEFT JOIN ms_stickers st ON st.id = pi.sticker_id
          LEFT JOIN tr_post_interactions parent ON parent.id = pi.parent_id
-         WHERE pi.post_id = ANY($1::int[]) AND pi.type = 'comment' AND NOT pi.is_hidden
+         WHERE (pi.post_id = ANY($1::int[]) OR pi.poll_id = ANY($2::int[])) AND pi.type = 'comment' AND NOT pi.is_hidden
            AND (pi.parent_id IS NULL OR NOT parent.is_hidden)
          ORDER BY pi.created_at ASC`,
-        [postIds]
+        [postIds, pollIdsInFeed]
       );
 
       // ยอดถูกใจความคิดเห็น — แยก try ไว้ ถ้ายังไม่ได้รัน migration tr_comment_reactions ฟีดต้องยังโหลดได้
@@ -156,24 +217,25 @@ export class FeedDbService {
       }
 
       // รูปในโพสต์ — แยก try ไว้ ถ้ายังไม่ได้รัน migration tr_post_images ฟีดต้องยังโหลดได้
-      const imagesByPost = new Map<number, string[]>();
+      const imagesByPost = new Map<string, string[]>();
       try {
         const { rows: images } = await pool.query(
-          `SELECT post_id, image_url FROM tr_post_images WHERE post_id = ANY($1::int[]) ORDER BY post_id, sort_order`,
-          [postIds]
+          `SELECT post_id, poll_id, image_url FROM tr_post_images
+           WHERE post_id = ANY($1::int[]) OR poll_id = ANY($2::int[]) ORDER BY post_id, poll_id, sort_order`,
+          [postIds, pollIdsInFeed]
         );
         for (const img of images) {
-          imagesByPost.set(img.post_id, [...(imagesByPost.get(img.post_id) ?? []), img.image_url]);
+          imagesByPost.set(keyOf(img), [...(imagesByPost.get(keyOf(img)) ?? []), img.image_url]);
         }
       } catch (err) {
         console.error('[FeedDbService] post images error:', err);
       }
 
       const { rows: polls } = await pool.query(
-        `SELECT pl.id, pl.post_id, pl.question, pl.points_per_vote
+        `SELECT pl.id, pl.question, pl.points_per_vote
          FROM tr_polls pl
-         WHERE pl.post_id = ANY($1::int[])`,
-        [postIds]
+         WHERE pl.id = ANY($1::int[])`,
+        [pollIdsInFeed]
       );
 
       const pollIds = polls.map((pl) => pl.id);
@@ -203,8 +265,10 @@ export class FeedDbService {
       }
 
       return posts.map((p) => {
+        const itemKey = `${p.kind}-${p.id}`;
+        const stat = statsByItem.get(itemKey);
         const postComments: FeedComment[] = comments
-          .filter((c) => c.post_id === p.id)
+          .filter((c) => keyOf(c) === itemKey)
           .map((c) => ({
             id: c.id,
             userId: c.user_id,
@@ -227,7 +291,7 @@ export class FeedDbService {
               : undefined,
           }));
 
-        const poll = polls.find((pl) => pl.post_id === p.id);
+        const poll = p.kind === 'poll' ? polls.find((pl) => pl.id === p.id) : undefined;
         let formattedPoll: FeedPoll | undefined;
 
         if (poll) {
@@ -259,6 +323,7 @@ export class FeedDbService {
         }
 
         return {
+          kind: p.kind,
           id: p.id,
           category: p.category,
           title: p.title,
@@ -271,12 +336,12 @@ export class FeedDbService {
           pinned: p.pinned,
           createdAt: p.created_at,
           created_at: p.created_at,
-          images: imagesByPost.get(p.id) ?? [],
-          likes: p.like_count || 0,
-          likeCount: p.like_count || 0,
-          comments: p.comment_count || postComments.length || 0,
-          commentCount: p.comment_count || postComments.length || 0,
-          isLiked: p.is_liked,
+          images: imagesByPost.get(itemKey) ?? [],
+          likes: stat?.like_count ?? 0,
+          likeCount: stat?.like_count ?? 0,
+          comments: stat?.comment_count || postComments.length || 0,
+          commentCount: stat?.comment_count || postComments.length || 0,
+          isLiked: Boolean(stat?.is_liked),
           isAvailableForMentorship: Boolean(p.is_available_for_mentorship),
           commentsList: postComments,
           poll: formattedPoll,
@@ -295,7 +360,7 @@ export class FeedDbService {
   async getPostById(postId: number) {
     const { rows } = await pool.query(
       `SELECT p.id, p.category, p.title, p.content, p.pinned,
-              p.status, p.post_type, p.created_at, p.published_at,
+              p.status, p.created_at, p.published_at,
               COALESCE(r.name, a.name) AS author
        FROM tr_posts p
        LEFT JOIN ms_users a ON a.id = p.published_by
@@ -315,26 +380,27 @@ export class FeedDbService {
    * แจ้งเตือนคนที่ถูกตอบกลับ และเจ้าของโพสต์ (ไม่แจ้งตัวเอง ไม่แจ้งคนเดียวกันซ้ำ)
    */
   async addComment(
-    postId: number,
+    target: FeedTarget,
     userId: number,
     content: string,
     parentCommentId?: number | null,
     stickerId?: number | null
   ) {
+    const t = TARGET_SQL[target.kind];
     const { rows: post } = await pool.query(
-      `SELECT title, COALESCE(requested_by, published_by) AS owner_id
-       FROM tr_posts WHERE id = $1 AND status IN ('published', 'approved') AND NOT is_hidden`,
-      [postId]
+      `SELECT ${t.title} AS title, ${t.owner} AS owner_id
+       FROM ${t.table} WHERE id = $1 AND ${t.live} AND NOT is_hidden`,
+      [target.id]
     );
-    if (post.length === 0) throw new Error('ไม่พบโพสต์นี้ หรือโพสต์ถูกซ่อนไปแล้ว');
+    if (post.length === 0) throw new Error(t.notFound);
 
     let parentId: number | null = null;
     let replyToUserId: number | null = null;
     if (parentCommentId) {
       const { rows: parent } = await pool.query(
         `SELECT id, parent_id, user_id FROM tr_post_interactions
-         WHERE id = $1 AND post_id = $2 AND type = 'comment' AND NOT is_hidden`,
-        [parentCommentId, postId]
+         WHERE id = $1 AND ${t.fk} = $2 AND type = 'comment' AND NOT is_hidden`,
+        [parentCommentId, target.id]
       );
       if (parent.length === 0) throw new Error('ไม่พบความคิดเห็นที่ต้องการตอบกลับ อาจถูกลบไปแล้ว');
       parentId = parent[0].parent_id ?? parent[0].id;
@@ -347,31 +413,28 @@ export class FeedDbService {
     let sticker: ShopSticker | null = null;
     try {
       await client.query('BEGIN');
-      // แนบสติกเกอร์ = หักจากคลัง 1 ชิ้น (ไม่เสียแต้ม) ใน transaction เดียวกับคอมเมนต์
+      // แนบสติกเกอร์ = ต้องมีสติกเกอร์นี้ในคลัง (ได้แล้วใช้คอมเมนต์ได้ไม่จำกัด ไม่เสียแต้ม)
       if (stickerId) {
         try {
-          sticker = await shopService.consumeSticker(client, userId, stickerId);
+          sticker = await shopService.requireOwnedSticker(client, userId, stickerId);
         } catch (err) {
           throw err instanceof ShopError ? new Error(err.message) : err;
         }
       }
-      const { rows: firstComment } = await client.query(
-        `SELECT 1 FROM tr_point_transactions WHERE user_id = $1 AND reason = 'comment_post' AND reference_id = $2 LIMIT 1`,
-        [userId, String(postId)]
-      );
-      pointsAwarded = firstComment.length === 0 ? 1 : 0;
       ({ rows } = await client.query(
-        `INSERT INTO tr_post_interactions (post_id, user_id, type, content, points_earned, parent_id, reply_to_user_id, sticker_id)
-         VALUES ($1, $2, 'comment', $3, $4, $5, $6, $7)
+        `INSERT INTO tr_post_interactions (${t.fk}, user_id, type, content, parent_id, reply_to_user_id, sticker_id)
+         VALUES ($1, $2, 'comment', $3, $4, $5, $6)
          RETURNING id, content, created_at`,
-        [postId, userId, content, pointsAwarded, parentId, replyToUserId, sticker?.id ?? null]
+        [target.id, userId, content, parentId, replyToUserId, sticker?.id ?? null]
       ));
-      if (pointsAwarded > 0) {
-        await client.query(
-          `INSERT INTO tr_point_transactions (user_id, points, reason, reference_id) VALUES ($1, 1, 'comment_post', $2)`,
-          [userId, String(postId)]
-        );
-      }
+      // แต้มเฉพาะความคิดเห็นแรกต่อโพสต์/โพล — unique index ใน DB กันส่งพร้อมกันได้แต้มซ้ำ (migration 040)
+      const { rows: awarded } = await client.query(
+        `INSERT INTO tr_point_transactions (user_id, points, reason, reference_id) VALUES ($1, 1, $3, $2)
+         ON CONFLICT (user_id, reason, reference_id) WHERE reason IN ('unlock_generation', 'birthday_wish', 'comment_post', 'comment_poll') DO NOTHING
+         RETURNING id`,
+        [userId, String(target.id), t.reason.comment]
+      );
+      pointsAwarded = awarded.length;
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK');
@@ -390,7 +453,7 @@ export class FeedDbService {
     // แจ้งเตือนไม่ใช่ส่วนหลักของการคอมเมนต์ — ส่งไม่ผ่านก็ไม่ทำให้คอมเมนต์ล้ม
     const text = content || (sticker ? `[สติกเกอร์ ${sticker.name}]` : '');
     const snippet = text.length > 40 ? `${text.slice(0, 40)}…` : text;
-    const link = `/feed#post-${postId}`;
+    const link = feedLink(target);
     try {
       if (replyToUserId && replyToUserId !== userId) {
         await notificationDbService.createNotification(
@@ -407,7 +470,7 @@ export class FeedDbService {
         await notificationDbService.createNotification(
           ownerId,
           'comment',
-          'มีคนแสดงความคิดเห็นในโพสต์ของคุณ',
+          `มีคนแสดงความคิดเห็นใน${t.noun}ของคุณ`,
           `${authorName} แสดงความคิดเห็นใน "${post[0].title}": "${snippet}"`,
           link,
           String(rows[0].id)
@@ -450,9 +513,10 @@ export class FeedDbService {
    */
   async deleteComment(commentId: number, userId: number, isAdmin: boolean) {
     const { rows: found } = await pool.query(
-      `SELECT pi.user_id, COALESCE(p.requested_by, p.published_by) AS post_owner_id
+      `SELECT pi.user_id, COALESCE(p.requested_by, p.published_by, pl.author_id) AS post_owner_id
        FROM tr_post_interactions pi
-       JOIN tr_posts p ON p.id = pi.post_id
+       LEFT JOIN tr_posts p ON p.id = pi.post_id
+       LEFT JOIN tr_polls pl ON pl.id = pi.poll_id
        WHERE pi.id = $1 AND pi.type = 'comment'`,
       [commentId]
     );
@@ -546,15 +610,18 @@ export class FeedDbService {
     };
   }
 
-  /** หมวดหมู่ที่มีโพสต์เผยแพร่อยู่ พร้อมจำนวนโพสต์ (ใช้ทำตัวกรองหน้าฟีด) */
+  /** หมวดหมู่ที่มีโพสต์/โพลเผยแพร่อยู่ พร้อมจำนวน (ใช้ทำตัวกรองหน้าฟีด) */
   async getCategories(): Promise<{ category: string; count: number }[]> {
     const { rows } = await pool.query(
-      `SELECT p.category, COUNT(*)::int AS count
-       FROM tr_posts p
-       WHERE p.status IN ('published', 'approved') AND NOT p.is_hidden
-         AND p.category IS NOT NULL AND btrim(p.category) <> ''
-       GROUP BY p.category
-       ORDER BY count DESC, p.category ASC`
+      `SELECT category, COUNT(*)::int AS count
+       FROM (
+         SELECT p.category FROM tr_posts p WHERE p.status IN ('published', 'approved') AND NOT p.is_hidden
+         UNION ALL
+         SELECT pl.category FROM tr_polls pl WHERE NOT pl.is_hidden
+       ) items
+       WHERE category IS NOT NULL AND btrim(category) <> ''
+       GROUP BY category
+       ORDER BY count DESC, category ASC`
     );
     return rows.map((r) => ({ category: r.category, count: r.count }));
   }
@@ -563,38 +630,39 @@ export class FeedDbService {
    * Toggle Like โพสต์ — กด = +1, ยกเลิก = −1 (ไลก์/เลิกไลก์วนไปมาได้แต้มสุทธิ 0)
    * ทุกขั้นอยู่ใน transaction เดียว และมี unique index (post_id, user_id) กันกดเบิ้ลได้ 2 แถว (migration 028)
    */
-  async toggleLike(postId: number, userId: number) {
+  async toggleLike(target: FeedTarget, userId: number) {
+    const t = TARGET_SQL[target.kind];
     const { rows: post } = await pool.query(
-      `SELECT 1 FROM tr_posts WHERE id = $1 AND status IN ('published', 'approved') AND NOT is_hidden`,
-      [postId]
+      `SELECT 1 FROM ${t.table} WHERE id = $1 AND ${t.live} AND NOT is_hidden`,
+      [target.id]
     );
-    if (post.length === 0) throw new Error('ไม่พบโพสต์นี้ หรือโพสต์ถูกซ่อนไปแล้ว');
+    if (post.length === 0) throw new Error(t.notFound);
 
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
       const { rows: removed } = await client.query(
-        `DELETE FROM tr_post_interactions WHERE post_id = $1 AND user_id = $2 AND type IN ('reaction', 'like') RETURNING id`,
-        [postId, userId]
+        `DELETE FROM tr_post_interactions WHERE ${t.fk} = $1 AND user_id = $2 AND type IN ('reaction', 'like') RETURNING id`,
+        [target.id, userId]
       );
       let result: { liked: boolean; pointsAwarded?: number };
       if (removed.length > 0) {
         await client.query(
-          `INSERT INTO tr_point_transactions (user_id, points, reason, reference_id) VALUES ($1, $2, 'unlike_post', $3)`,
-          [userId, -removed.length, String(postId)]
+          `INSERT INTO tr_point_transactions (user_id, points, reason, reference_id) VALUES ($1, $2, $4, $3)`,
+          [userId, -removed.length, String(target.id), t.reason.unlike]
         );
         result = { liked: false };
       } else {
         const { rows: added } = await client.query(
-          `INSERT INTO tr_post_interactions (post_id, user_id, type, points_earned) VALUES ($1, $2, 'reaction', 1)
-           ON CONFLICT (post_id, user_id) WHERE type = 'reaction' DO NOTHING
+          `INSERT INTO tr_post_interactions (${t.fk}, user_id, type) VALUES ($1, $2, 'reaction')
+           ON CONFLICT (${t.fk}, user_id) WHERE type = 'reaction' DO NOTHING
            RETURNING id`,
-          [postId, userId]
+          [target.id, userId]
         );
         if (added.length > 0) {
           await client.query(
-            `INSERT INTO tr_point_transactions (user_id, points, reason, reference_id) VALUES ($1, 1, 'like_post', $2)`,
-            [userId, String(postId)]
+            `INSERT INTO tr_point_transactions (user_id, points, reason, reference_id) VALUES ($1, 1, $3, $2)`,
+            [userId, String(target.id), t.reason.like]
           );
         }
         result = { liked: true, pointsAwarded: added.length > 0 ? 1 : 0 };
@@ -619,15 +687,14 @@ export class FeedDbService {
     userId: number
   ): Promise<{ success: boolean; error?: string; pointsAwarded?: number }> {
     const { rows: pollRows } = await pool.query(
-      `SELECT pl.points_per_vote, p.requested_by
-       FROM tr_polls pl JOIN tr_posts p ON p.id = pl.post_id
-       WHERE pl.id = $1 AND (pl.status = 'active' OR pl.status IS NULL)
-         AND p.status IN ('published', 'approved') AND NOT p.is_hidden`,
+      `SELECT points_per_vote, author_id
+       FROM tr_polls
+       WHERE id = $1 AND (status = 'active' OR status IS NULL) AND NOT is_hidden`,
       [pollId]
     );
     if (pollRows.length === 0) return { success: false, error: 'ไม่พบโพลหรือโพลปิดแล้ว' };
 
-    const isOwnPoll = pollRows[0].requested_by === userId;
+    const isOwnPoll = pollRows[0].author_id === userId;
     const points = isOwnPoll ? 0 : ((pollRows[0].points_per_vote ?? 5) as number);
 
     // โหวต + แต้ม อยู่ใน transaction เดียว — เดิมบันทึกแต้มแยกนอก transaction ถ้าพัง โหวตติดแต่แต้มไม่เข้า
@@ -636,10 +703,10 @@ export class FeedDbService {
       await client.query('BEGIN');
       // ตัวเลือกต้องเป็นของโพลนี้ — เดิมส่ง optionId ของโพลอื่นมาได้ คะแนนไปเพิ่มให้อีกโพล
       const { rows: inserted } = await client.query(
-        `INSERT INTO tr_poll_votes (poll_id, option_id, user_id, points_awarded)
-         SELECT $1, po.id, $3, $4 FROM tr_poll_options po WHERE po.id = $2 AND po.poll_id = $1
+        `INSERT INTO tr_poll_votes (poll_id, option_id, user_id)
+         SELECT $1, po.id, $3 FROM tr_poll_options po WHERE po.id = $2 AND po.poll_id = $1
          RETURNING id`,
-        [pollId, optionId, userId, points]
+        [pollId, optionId, userId]
       );
       if (inserted.length === 0) {
         await client.query('ROLLBACK');
@@ -672,24 +739,33 @@ export class FeedDbService {
    */
   async assertNotRateLimited(userId: number): Promise<void> {
     const { rows } = await pool.query(
-      `SELECT COUNT(*)::int AS recent_count
-       FROM tr_posts
-       WHERE requested_by = $1 AND created_at > NOW() - INTERVAL '15 seconds'`,
+      `SELECT (SELECT COUNT(*) FROM tr_posts WHERE requested_by = $1 AND created_at > NOW() - INTERVAL '15 seconds')
+            + (SELECT COUNT(*) FROM tr_polls WHERE author_id = $1 AND created_at > NOW() - INTERVAL '15 seconds')
+              AS recent_count`,
       [userId]
     );
-    if ((rows[0]?.recent_count ?? 0) > 0) {
+    if (Number(rows[0]?.recent_count ?? 0) > 0) {
       throw new Error('กรุณารอสักครู่ก่อนสร้างโพสต์ใหม่ (ป้องกันการส่งซ้ำ)');
     }
 
     const { rows: hourlyRows } = await pool.query(
-      `SELECT COUNT(*)::int AS hourly_count
-       FROM tr_posts
-       WHERE requested_by = $1 AND created_at > NOW() - INTERVAL '1 hour'`,
+      `SELECT (SELECT COUNT(*) FROM tr_posts WHERE requested_by = $1 AND created_at > NOW() - INTERVAL '1 hour')
+            + (SELECT COUNT(*) FROM tr_polls WHERE author_id = $1 AND created_at > NOW() - INTERVAL '1 hour')
+              AS hourly_count`,
       [userId]
     );
-    if ((hourlyRows[0]?.hourly_count ?? 0) >= 10) {
+    if (Number(hourlyRows[0]?.hourly_count ?? 0) >= 10) {
       throw new Error('คุณสร้างโพสต์ครบจำนวนสูงสุดต่อชั่วโมงแล้ว กรุณาลองใหม่ภายหลัง');
     }
+  }
+
+  /** หมวดหมู่ที่เลือกได้ตอนสร้างโพสต์ (ms_post_categories) — adminOnly = ใช้ได้เฉพาะประกาศของแอดมิน */
+  async getCategoryOptions(adminOnly: boolean): Promise<string[]> {
+    const { rows } = await pool.query(
+      `SELECT name FROM ms_post_categories WHERE admin_only = $1 ORDER BY sort_order, name`,
+      [adminOnly]
+    );
+    return rows.map((r) => r.name);
   }
 
   async submitPostRequest(
@@ -722,6 +798,9 @@ export class FeedDbService {
           null
         : null);
     if (lengthError) throw new Error(lengthError);
+    if (!(await this.getCategoryOptions(false)).includes(category)) {
+      throw new Error('หมวดหมู่ไม่ถูกต้อง');
+    }
 
     // ผู้ใช้ที่ authenticated แล้ว (getCurrentUser ตรวจแล้วก่อนเรียกฟังก์ชันนี้) ต้องมีอยู่จริง
     // ใน DB เสมอ — เดิมถ้าไม่เจอ (เช่น user ถูกลบไปกลางที่ session ยังไม่หมดอายุ) จะเงียบๆ
@@ -740,44 +819,49 @@ export class FeedDbService {
       throw err;
     }
 
-    // โพสต์ + โพล + รูป อยู่ใน transaction เดียว พังขั้นไหนย้อนกลับทั้งหมด
+    const isPoll = postType === 'poll';
+    const pollOptions = (pollData?.options || []).map((opt) => opt?.trim()).filter((opt): opt is string => Boolean(opt));
+    if (isPoll && pollOptions.length < 2) throw new Error('โพลต้องมีตัวเลือกอย่างน้อย 2 ตัวเลือก');
+
+    // โพสต์ หรือ โพล (+ ตัวเลือก) + รูป อยู่ใน transaction เดียว พังขั้นไหนย้อนกลับทั้งหมด
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const { rows } = await client.query(
-        `insert into tr_posts (requested_by, category, title, content, post_type, status, published_at)
-         values ($1, $2, $3, $4, $5, 'published', now())
-         returning *`,
-        [requestedBy, category, title, content, postType]
-      );
-      const newPost = rows[0];
-
-      if (postType === 'poll' && pollData && pollData.question) {
-        const pointsPerVote = pollData.pointsPerVote || 5;
-        const { rows: pollRows } = await client.query(
-          `insert into tr_polls (post_id, question, points_per_vote, status)
-           values ($1, $2, $3, 'active')
+      let created: Record<string, unknown> & { id: number };
+      if (isPoll) {
+        const question = title.trim();
+        const { rows } = await client.query(
+          `insert into tr_polls (author_id, category, question, description, points_per_vote, status)
+           values ($1, $2, $3, $4, $5, 'active')
            returning *`,
-          [newPost.id, pollData.question, pointsPerVote]
+          [requestedBy, category, question, pollDescription(question, pollData?.question?.trim() || question, content.trim()),
+           pollData?.pointsPerVote || 5]
         );
-        const newPoll = pollRows[0];
-
-        const validOptions = (pollData.options || []).filter((opt) => opt && opt.trim().length > 0);
-        for (const opt of validOptions) {
-          await client.query(`insert into tr_poll_options (poll_id, option_text) values ($1, $2)`, [newPoll.id, opt.trim()]);
+        created = { ...rows[0], kind: 'poll' };
+        for (const opt of pollOptions) {
+          await client.query(`insert into tr_poll_options (poll_id, option_text) values ($1, $2)`, [created.id, opt]);
         }
+      } else {
+        const { rows } = await client.query(
+          `insert into tr_posts (requested_by, category, title, content, status, published_at)
+           values ($1, $2, $3, $4, 'published', now())
+           returning *`,
+          [requestedBy, category, title, content]
+        );
+        created = { ...rows[0], kind: 'post' };
       }
 
+      const fk = TARGET_SQL[isPoll ? 'poll' : 'post'].fk;
       for (const [i, url] of imageUrls.entries()) {
-        await client.query(`insert into tr_post_images (post_id, image_url, sort_order) values ($1, $2, $3)`, [
-          newPost.id,
+        await client.query(`insert into tr_post_images (${fk}, image_url, sort_order) values ($1, $2, $3)`, [
+          created.id,
           url,
           i + 1,
         ]);
       }
 
       await client.query('COMMIT');
-      return { ...newPost, images: imageUrls };
+      return { ...created, images: imageUrls };
     } catch (err) {
       await client.query('ROLLBACK');
       await Promise.all(imageUrls.map((url) => deletePostImageFile(url)));
@@ -790,8 +874,8 @@ export class FeedDbService {
   /** สร้างโพสต์โดยตรง (admin only) */
   async createAdminPost(adminId: number, data: { category: string; title: string; content: string; pinned?: boolean }) {
     const { rows } = await pool.query(
-      `INSERT INTO tr_posts (published_by, category, title, content, post_type, status, pinned, published_at)
-       VALUES ($1, $2, $3, $4, 'normal', 'published', $5, now())
+      `INSERT INTO tr_posts (published_by, category, title, content, status, pinned, published_at)
+       VALUES ($1, $2, $3, $4, 'published', $5, now())
        RETURNING *`,
       [adminId, data.category, data.title, data.content, data.pinned ?? false]
     );
@@ -828,19 +912,20 @@ export class FeedDbService {
    * ปักหมุด / เลิกปักหมุดโพสต์ (แอดมิน) — โพสต์ที่ปักหมุดขึ้นบนสุดของฟีด (ORDER BY p.pinned DESC ใน getPosts)
    * คืน null ถ้าไม่พบโพสต์ที่แสดงอยู่ในฟีด
    */
-  async setPinned(postId: number, pinned: boolean, adminId: number) {
+  async setPinned(target: FeedTarget, pinned: boolean, adminId: number) {
+    const t = TARGET_SQL[target.kind];
     const { rows } = await pool.query(
-      `UPDATE tr_posts SET pinned = $2
-       WHERE id = $1 AND status IN ('published', 'approved')
+      `UPDATE ${t.table} SET pinned = $2
+       WHERE id = $1 AND ${t.live}
        RETURNING id`,
-      [postId, pinned]
+      [target.id, pinned]
     );
     if (rows.length === 0) return null;
 
     try {
       await pool.query(
-        `INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id) VALUES ($1, $2, 'post', $3)`,
-        [adminId, pinned ? 'pin_post' : 'unpin_post', postId]
+        `INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id) VALUES ($1, $2, $3, $4)`,
+        [adminId, pinned ? t.audit.pin : t.audit.unpin, target.kind, target.id]
       );
     } catch {
       // tr_audit_logs table optional (เหมือน deletePost)
@@ -848,30 +933,37 @@ export class FeedDbService {
     return rows[0];
   }
 
-  async deletePost(postId: number, adminId: number) {
+  /** ลบโพสต์/โพลพร้อมข้อมูลที่เกี่ยวข้อง (แอดมินเท่านั้น) */
+  async deletePost(target: FeedTarget, adminId: number) {
     const { rows: adminUser } = await pool.query(`select id, role from ms_users where id = $1`, [adminId]);
     if (!adminUser.length || adminUser[0].role !== 'admin') {
       throw new Error('เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่สามารถลบโพสต์ได้');
     }
 
-    // ทุกขั้นอยู่ใน transaction เดียว + ปิดรายงานที่ค้างของโพสต์นี้ (เดิมรายงานค้าง pending ทั้งที่โพสต์หายไปแล้ว)
+    // ทุกขั้นอยู่ใน transaction เดียว + ปิดรายงานที่ค้างของเป้าหมายนี้ (เดิมรายงานค้าง pending ทั้งที่โพสต์หายไปแล้ว)
     const client = await pool.connect();
     let deleted: { id: number; title: string } | null = null;
     let imageUrls: string[] = [];
     try {
       await client.query('BEGIN');
-      const result = await deletePostCascade(client, postId);
-      imageUrls = result.imageUrls;
-      deleted = result.post;
+      if (target.kind === 'poll') {
+        const result = await deletePollCascade(client, target.id);
+        imageUrls = result.imageUrls;
+        deleted = result.poll ? { id: result.poll.id, title: result.poll.question } : null;
+      } else {
+        const result = await deletePostCascade(client, target.id);
+        imageUrls = result.imageUrls;
+        deleted = result.post;
+      }
       if (deleted) {
         await client.query(
-          `UPDATE tr_content_reports SET status = 'deleted', resolved_by = $2, resolved_at = now()
-           WHERE target_type = 'post' AND target_id = $1 AND status = 'pending'`,
-          [postId, adminId]
+          `UPDATE tr_content_reports SET status = 'deleted', resolved_by = $3, resolved_at = now()
+           WHERE target_type = $1 AND target_id = $2 AND status = 'pending'`,
+          [target.kind, target.id, adminId]
         );
         await client.query(
-          `insert into tr_audit_logs (actor_id, action, target_type, target_id) values ($1, 'delete_post', 'post', $2)`,
-          [adminId, postId]
+          `insert into tr_audit_logs (actor_id, action, target_type, target_id) values ($1, $2, $3, $4)`,
+          [adminId, TARGET_SQL[target.kind].audit.delete, target.kind, target.id]
         );
       }
       await client.query('COMMIT');
@@ -891,7 +983,7 @@ export class FeedDbService {
    * - คำถาม/ตัวเลือกโพล แก้ได้เฉพาะตอนยังไม่มีใครโหวต กันเปลี่ยนคำถามหลังคนตอบไปแล้ว
    */
   async updatePost(
-    postId: number,
+    target: FeedTarget,
     userId: number,
     data: {
       title: string;
@@ -902,22 +994,24 @@ export class FeedDbService {
       poll?: { question: string; options: string[] };
     }
   ) {
+    const isPoll = target.kind === 'poll';
+    const t = TARGET_SQL[target.kind];
     const { rows: found } = await pool.query(
-      `SELECT p.requested_by, COALESCE(p.requested_by, p.published_by) AS owner_id, p.post_type, pl.id AS poll_id,
-              (SELECT COUNT(*)::int FROM tr_poll_votes pv WHERE pv.poll_id = pl.id) AS vote_count
-       FROM tr_posts p
-       LEFT JOIN tr_polls pl ON pl.post_id = p.id
-       WHERE p.id = $1 AND p.status IN ('published', 'approved') AND NOT p.is_hidden`,
-      [postId]
+      isPoll
+        ? `SELECT author_id AS requested_by, author_id AS owner_id
+           FROM tr_polls WHERE id = $1 AND NOT is_hidden`
+        : `SELECT requested_by, COALESCE(requested_by, published_by) AS owner_id
+           FROM tr_posts WHERE id = $1 AND status IN ('published', 'approved') AND NOT is_hidden`,
+      [target.id]
     );
-    if (found.length === 0) throw new Error('ไม่พบโพสต์นี้ หรือโพสต์ถูกซ่อนไปแล้ว');
+    if (found.length === 0) throw new Error(t.notFound);
     const post = found[0];
-    if (post.owner_id !== userId) throw new Error('แก้ไขได้เฉพาะเจ้าของโพสต์เท่านั้น');
+    if (post.owner_id !== userId) throw new Error(`แก้ไขได้เฉพาะเจ้าของ${t.noun}เท่านั้น`);
 
     const title = data.title.trim();
     const content = data.content.trim();
     const category = data.category.trim();
-    if (!title) throw new Error('กรุณาระบุหัวข้อโพสต์');
+    if (!title) throw new Error(isPoll ? 'กรุณาระบุคำถามของโพล' : 'กรุณาระบุหัวข้อโพสต์');
     // โพสต์ของสมาชิกใช้เพดานสั้นกว่าประกาศของแอดมิน (เหมือนตอนสร้าง)
     const isMemberPost = post.requested_by !== null;
     const lengthError =
@@ -926,25 +1020,26 @@ export class FeedDbService {
       checkLength(category, 'postCategory', 'หมวดหมู่');
     if (lengthError) throw new Error(lengthError);
 
+    // โพล: หัวเรื่อง = คำถาม · แก้คำถาม/ตัวเลือกได้เฉพาะตอนยังไม่มีใครโหวต
     let pollUpdate: { question: string; options: string[] } | null = null;
-    if (post.post_type === 'poll' && post.poll_id && data.poll) {
-      const question = data.poll.question.trim();
-      const options = data.poll.options.map((o) => o.trim()).filter(Boolean);
+    if (isPoll) {
       const { rows: current } = await pool.query(
-        `SELECT pl.question, COALESCE(array_agg(po.option_text ORDER BY po.id) FILTER (WHERE po.id IS NOT NULL), '{}') AS options
+        `SELECT pl.question, COALESCE(array_agg(po.option_text ORDER BY po.id) FILTER (WHERE po.id IS NOT NULL), '{}') AS options,
+                (SELECT COUNT(*)::int FROM tr_poll_votes pv WHERE pv.poll_id = pl.id) AS vote_count
          FROM tr_polls pl LEFT JOIN tr_poll_options po ON po.poll_id = pl.id
-         WHERE pl.id = $1 GROUP BY pl.question`,
-        [post.poll_id]
+         WHERE pl.id = $1 GROUP BY pl.id, pl.question`,
+        [target.id]
       );
+      const question = title;
+      const options = data.poll ? data.poll.options.map((o) => o.trim()).filter(Boolean) : (current[0]?.options ?? []);
       const unchanged =
         current[0]?.question === question && JSON.stringify(current[0]?.options ?? []) === JSON.stringify(options);
       if (!unchanged) {
-        if (post.vote_count > 0) throw new Error('โพลนี้มีคนโหวตแล้ว แก้คำถามหรือตัวเลือกไม่ได้');
-        if (!question) throw new Error('กรุณาระบุคำถามของโพล');
+        if (current[0]?.vote_count > 0) throw new Error('โพลนี้มีคนโหวตแล้ว แก้คำถามหรือตัวเลือกไม่ได้');
         if (options.length < 2) throw new Error('โพลต้องมีตัวเลือกอย่างน้อย 2 ตัวเลือก');
         const pollError =
           checkLength(question, 'pollQuestion', 'คำถามโพล') ||
-          options.map((opt) => checkLength(opt, 'pollOption', 'ตัวเลือกโพลแต่ละข้อ')).find(Boolean) ||
+          options.map((opt: string) => checkLength(opt, 'pollOption', 'ตัวเลือกโพลแต่ละข้อ')).find(Boolean) ||
           null;
         if (pollError) throw new Error(pollError);
         pollUpdate = { question, options };
@@ -954,8 +1049,8 @@ export class FeedDbService {
     }
 
     const { rows: currentImages } = await pool.query(
-      `SELECT image_url FROM tr_post_images WHERE post_id = $1 ORDER BY sort_order`,
-      [postId]
+      `SELECT image_url FROM tr_post_images WHERE ${t.fk} = $1 ORDER BY sort_order`,
+      [target.id]
     );
     const existingUrls = currentImages.map((r) => r.image_url as string);
     // รับเฉพาะรูปที่เป็นของโพสต์นี้จริง — กันยิง API ใส่ URL รูปของโพสต์อื่น
@@ -977,26 +1072,31 @@ export class FeedDbService {
     let editedAt: string;
     try {
       await client.query('BEGIN');
-      const { rows } = await client.query(
-        `UPDATE tr_posts SET title = $2, content = $3, category = $4, edited_at = now() WHERE id = $1 RETURNING edited_at`,
-        [postId, title, content || pollUpdate?.question || data.poll?.question?.trim() || '', category]
-      );
+      const { rows } = isPoll
+        ? await client.query(
+            `UPDATE tr_polls SET description = $2, category = $3, edited_at = now() WHERE id = $1 RETURNING edited_at`,
+            [target.id, content && content !== title ? content : null, category]
+          )
+        : await client.query(
+            `UPDATE tr_posts SET title = $2, content = $3, category = $4, edited_at = now() WHERE id = $1 RETURNING edited_at`,
+            [target.id, title, content, category]
+          );
       editedAt = rows[0].edited_at;
 
-      await client.query(`DELETE FROM tr_post_images WHERE post_id = $1`, [postId]);
+      await client.query(`DELETE FROM tr_post_images WHERE ${t.fk} = $1`, [target.id]);
       for (const [i, url] of finalImages.entries()) {
-        await client.query(`INSERT INTO tr_post_images (post_id, image_url, sort_order) VALUES ($1, $2, $3)`, [postId, url, i + 1]);
+        await client.query(`INSERT INTO tr_post_images (${t.fk}, image_url, sort_order) VALUES ($1, $2, $3)`, [target.id, url, i + 1]);
       }
 
       if (pollUpdate) {
         // ยังไม่มีใครโหวต (ตรวจแล้วด้านบน) — ล็อกแถวโพลแล้วเช็คซ้ำ กันมีคนโหวตแทรกระหว่างแก้
-        await client.query(`SELECT 1 FROM tr_polls WHERE id = $1 FOR UPDATE`, [post.poll_id]);
-        const { rows: votes } = await client.query(`SELECT 1 FROM tr_poll_votes WHERE poll_id = $1 LIMIT 1`, [post.poll_id]);
+        await client.query(`SELECT 1 FROM tr_polls WHERE id = $1 FOR UPDATE`, [target.id]);
+        const { rows: votes } = await client.query(`SELECT 1 FROM tr_poll_votes WHERE poll_id = $1 LIMIT 1`, [target.id]);
         if (votes.length > 0) throw new Error('โพลนี้มีคนโหวตแล้ว แก้คำถามหรือตัวเลือกไม่ได้');
-        await client.query(`UPDATE tr_polls SET question = $2 WHERE id = $1`, [post.poll_id, pollUpdate.question]);
-        await client.query(`DELETE FROM tr_poll_options WHERE poll_id = $1`, [post.poll_id]);
+        await client.query(`UPDATE tr_polls SET question = $2 WHERE id = $1`, [target.id, pollUpdate.question]);
+        await client.query(`DELETE FROM tr_poll_options WHERE poll_id = $1`, [target.id]);
         for (const opt of pollUpdate.options) {
-          await client.query(`INSERT INTO tr_poll_options (poll_id, option_text) VALUES ($1, $2)`, [post.poll_id, opt]);
+          await client.query(`INSERT INTO tr_poll_options (poll_id, option_text) VALUES ($1, $2)`, [target.id, opt]);
         }
       }
       await client.query('COMMIT');
@@ -1012,7 +1112,16 @@ export class FeedDbService {
     const removed = existingUrls.filter((url) => !finalImages.includes(url));
     await Promise.all(removed.map((url) => deletePostImageFile(url)));
 
-    return { id: postId, title, body: content, category, images: finalImages, editedAt, pollChanged: Boolean(pollUpdate) };
+    return {
+      kind: target.kind,
+      id: target.id,
+      title,
+      body: isPoll && content === title ? '' : content,
+      category,
+      images: finalImages,
+      editedAt,
+      pollChanged: Boolean(pollUpdate),
+    };
   }
 
   /** ดึง leaderboard คะแนนรวมของ alumni */
@@ -1073,7 +1182,7 @@ export class FeedDbService {
     // unique index (migration 028) — ส่งซ้ำ/กดซ้อนกันได้แต้มครั้งเดียว
     const { rows: inserted } = await pool.query(
       `INSERT INTO tr_point_transactions (user_id, points, reason, reference_id) VALUES ($1, 1, 'birthday_wish', $2)
-       ON CONFLICT (user_id, reason, reference_id) WHERE reason IN ('unlock_generation', 'birthday_wish') DO NOTHING
+       ON CONFLICT (user_id, reason, reference_id) WHERE reason IN ('unlock_generation', 'birthday_wish', 'comment_post', 'comment_poll') DO NOTHING
        RETURNING id`,
       [senderId, referenceId]
     );
@@ -1100,7 +1209,7 @@ export class FeedDbService {
 export const feedDbService = new FeedDbService();
 
 /**
- * ลบโพสต์และข้อมูลที่ผูกอยู่ (คอมเมนต์/ไลก์, โพล, แถวรูป) — เรียกภายใน transaction ของผู้เรียก
+ * ลบโพสต์และข้อมูลที่ผูกอยู่ (คอมเมนต์/ไลก์, แถวรูป) — เรียกภายใน transaction ของผู้เรียก
  * คืน path รูปไว้ลบไฟล์บนดิสก์หลัง COMMIT (ใช้ทั้งปุ่มลบในฟีด และคิวรายงานเนื้อหา)
  */
 export async function deletePostCascade(
@@ -1109,9 +1218,19 @@ export async function deletePostCascade(
 ): Promise<{ post: { id: number; title: string } | null; imageUrls: string[] }> {
   const { rows: images } = await client.query(`SELECT image_url FROM tr_post_images WHERE post_id = $1`, [postId]);
   await client.query(`DELETE FROM tr_post_interactions WHERE post_id = $1`, [postId]);
-  await client.query(`DELETE FROM tr_poll_votes WHERE poll_id IN (SELECT id FROM tr_polls WHERE post_id = $1)`, [postId]);
-  await client.query(`DELETE FROM tr_poll_options WHERE poll_id IN (SELECT id FROM tr_polls WHERE post_id = $1)`, [postId]);
-  await client.query(`DELETE FROM tr_polls WHERE post_id = $1`, [postId]);
   const { rows } = await client.query(`DELETE FROM tr_posts WHERE id = $1 RETURNING id, title`, [postId]);
   return { post: rows[0] ?? null, imageUrls: rows.length > 0 ? images.map((r) => r.image_url) : [] };
+}
+
+/**
+ * ลบโพลและข้อมูลที่ผูกอยู่ — ตัวเลือก โหวต คอมเมนต์/ถูกใจ แถวรูป ลบตาม FK (ON DELETE CASCADE)
+ * เรียกภายใน transaction ของผู้เรียก คืน path รูปไว้ลบไฟล์หลัง COMMIT
+ */
+export async function deletePollCascade(
+  client: PoolClient,
+  pollId: number
+): Promise<{ poll: { id: number; question: string } | null; imageUrls: string[] }> {
+  const { rows: images } = await client.query(`SELECT image_url FROM tr_post_images WHERE poll_id = $1`, [pollId]);
+  const { rows } = await client.query(`DELETE FROM tr_polls WHERE id = $1 RETURNING id, question`, [pollId]);
+  return { poll: rows[0] ?? null, imageUrls: rows.length > 0 ? images.map((r) => r.image_url) : [] };
 }

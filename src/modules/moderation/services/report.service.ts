@@ -1,15 +1,16 @@
 import { pool } from '@/lib/db';
 import { deletePostImageFile } from '@/lib/upload-storage';
-import { deletePostCascade } from '@/modules/feed/services/feed.service';
+import { deletePollCascade, deletePostCascade } from '@/modules/feed/services/feed.service';
 import { FIELD_LIMITS } from '@/lib/field-limits';
 
 /**
- * รายงานเนื้อหา (Report) — สำหรับโพสต์/ความคิดเห็นที่หลุดตัวกรองคำ
+ * รายงานเนื้อหา (Report) — สำหรับโพสต์/โพล/ความคิดเห็นที่หลุดตัวกรองคำ
  * ผู้ใช้กดรายงาน → เข้าคิว tr_content_reports → แอดมินเลือก ซ่อน / ลบ / ยกเลิกรายงาน
  * การตัดสินใจทำทีละ "เนื้อหา" (รายงานที่ค้างทุกอันของเนื้อหาเดียวกันปิดพร้อมกัน)
  */
 
-export type ReportTargetType = 'post' | 'comment';
+export type ReportTargetType = 'post' | 'poll' | 'comment';
+export const REPORT_TARGET_TYPES: ReportTargetType[] = ['post', 'poll', 'comment'];
 export type ReportReason = 'inappropriate' | 'spam' | 'harassment' | 'misinformation' | 'other';
 export type ReportAction = 'hide' | 'delete' | 'dismiss' | 'unhide';
 
@@ -43,17 +44,18 @@ export class ReportDbService {
     reason: ReportReason,
     detail?: string
   ): Promise<{ created: boolean }> {
-    if (!['post', 'comment'].includes(targetType)) throw new Error('ประเภทเนื้อหาไม่ถูกต้อง');
+    if (!REPORT_TARGET_TYPES.includes(targetType)) throw new Error('ประเภทเนื้อหาไม่ถูกต้อง');
     if (!(reason in REPORT_REASONS)) throw new Error('กรุณาเลือกเหตุผลการรายงาน');
     const cleanDetail = detail?.trim() || null;
     if (cleanDetail && cleanDetail.length > FIELD_LIMITS.reportDetail) {
       throw new Error(`รายละเอียดต้องไม่เกิน ${FIELD_LIMITS.reportDetail} ตัวอักษร`);
     }
 
-    const ownerSql =
-      targetType === 'post'
-        ? `SELECT COALESCE(requested_by, published_by) AS owner_id FROM tr_posts WHERE id = $1`
-        : `SELECT user_id AS owner_id FROM tr_post_interactions WHERE id = $1 AND type = 'comment'`;
+    const ownerSql = {
+      post: `SELECT COALESCE(requested_by, published_by) AS owner_id FROM tr_posts WHERE id = $1`,
+      poll: `SELECT author_id AS owner_id FROM tr_polls WHERE id = $1`,
+      comment: `SELECT user_id AS owner_id FROM tr_post_interactions WHERE id = $1 AND type = 'comment'`,
+    }[targetType];
     const { rows } = await pool.query(ownerSql, [targetId]);
     if (rows.length === 0) throw new Error('ไม่พบเนื้อหาที่ต้องการรายงาน');
     if (rows[0].owner_id === reporterId) throw new Error('ไม่สามารถรายงานเนื้อหาของตัวเองได้');
@@ -80,18 +82,20 @@ export class ReportDbService {
            'reason', r.reason, 'detail', r.detail,
            'reporterName', ru.name, 'createdAt', r.created_at
          ) ORDER BY r.created_at) AS reasons,
-         CASE WHEN r.target_type = 'post' THEN p.id ELSE c.post_id END AS post_id,
-         CASE WHEN r.target_type = 'post' THEN p.title || ' — ' || COALESCE(p.content, '')
+         CASE r.target_type WHEN 'post' THEN p.id WHEN 'poll' THEN NULL ELSE c.post_id END AS post_id,
+         CASE r.target_type WHEN 'post' THEN p.title || ' — ' || COALESCE(p.content, '')
+              WHEN 'poll' THEN pl.question || COALESCE(' — ' || pl.description, '')
               ELSE c.content END AS preview,
-         CASE WHEN r.target_type = 'post' THEN COALESCE(p.requested_by, p.published_by)
-              ELSE c.user_id END AS author_id,
-         CASE WHEN r.target_type = 'post' THEN p.is_hidden ELSE c.is_hidden END AS is_hidden
+         CASE r.target_type WHEN 'post' THEN COALESCE(p.requested_by, p.published_by)
+              WHEN 'poll' THEN pl.author_id ELSE c.user_id END AS author_id,
+         CASE r.target_type WHEN 'post' THEN p.is_hidden WHEN 'poll' THEN pl.is_hidden ELSE c.is_hidden END AS is_hidden
        FROM tr_content_reports r
        JOIN ms_users ru ON ru.id = r.reported_by
        LEFT JOIN tr_posts p ON r.target_type = 'post' AND p.id = r.target_id
+       LEFT JOIN tr_polls pl ON r.target_type = 'poll' AND pl.id = r.target_id
        LEFT JOIN tr_post_interactions c ON r.target_type = 'comment' AND c.id = r.target_id
        WHERE ${statusFilter}
-       GROUP BY r.target_type, r.target_id, p.id, c.id
+       GROUP BY r.target_type, r.target_id, p.id, pl.id, c.id
        ORDER BY first_reported_at ASC
        LIMIT 200`
     );
@@ -137,7 +141,7 @@ export class ReportDbService {
 
       let reportStatus: 'hidden' | 'deleted' | 'dismissed' | null = null;
       if (action === 'hide' || action === 'unhide') {
-        const table = targetType === 'post' ? 'tr_posts' : 'tr_post_interactions';
+        const table = { post: 'tr_posts', poll: 'tr_polls', comment: 'tr_post_interactions' }[targetType];
         const { rowCount } = await client.query(`UPDATE ${table} SET is_hidden = $1 WHERE id = $2`, [
           action === 'hide',
           targetId,
@@ -148,6 +152,8 @@ export class ReportDbService {
         if (targetType === 'post') {
           // ใช้ขั้นตอนลบเดียวกับปุ่มลบในฟีด — ไฟล์รูปลบหลัง COMMIT (เดิมแถว tr_post_images หายตาม cascade แต่ไฟล์ค้างบนดิสก์)
           imageUrls = (await deletePostCascade(client, targetId)).imageUrls;
+        } else if (targetType === 'poll') {
+          imageUrls = (await deletePollCascade(client, targetId)).imageUrls;
         } else {
           await client.query(`DELETE FROM tr_post_interactions WHERE id = $1 AND type = 'comment'`, [targetId]);
         }

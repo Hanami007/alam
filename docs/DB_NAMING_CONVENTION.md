@@ -7,8 +7,8 @@
 
 | คำนำหน้า | ความหมาย | ตาราง |
 |---|---|---|
-| `ms_` | **ข้อมูลหลัก (master)** — ข้อมูลอ้างอิงที่ตารางอื่นชี้มา เปลี่ยนไม่บ่อย แอดมินดูแล | `ms_users`, `ms_generations`, `ms_locations`, `ms_countries`, `ms_career_types`, `ms_stickers`, `ms_hof_campaigns`, `ms_banned_keywords`, `ms_wall_fortunes`, `ms_generation_leaders`, `ms_generation_unlock_questions` |
-| `tr_` | **รายการที่เกิดจากการใช้งาน (transaction/log)** — เพิ่มขึ้นเรื่อยๆ ตามการกระทำของผู้ใช้ | `tr_posts`, `tr_post_images`, `tr_polls`, `tr_poll_options`, `tr_poll_votes`, `tr_post_interactions`, `tr_comment_reactions`, `tr_content_reports`, `tr_point_transactions`, `tr_hof_candidates`, `tr_hof_votes`, `tr_hof_results`, `tr_photo_tags`, `tr_user_verifications`, `tr_notifications`, `tr_audit_logs`, `tr_quote_stars`, `tr_user_titles`, `tr_title_votes`, `tr_sticker_draws`, `tr_user_stickers`, `tr_quote_stickers` |
+| `ms_` | **ข้อมูลหลัก (master)** — ข้อมูลอ้างอิงที่ตารางอื่นชี้มา เปลี่ยนไม่บ่อย แอดมินดูแล | `ms_users`, `ms_generations`, `ms_locations`, `ms_countries`, `ms_career_types`, `ms_stickers`, `ms_hof_campaigns`, `ms_banned_keywords`, `ms_wall_fortunes`, `ms_generation_unlock_questions` · ชุดค่าตายตัว (034): `ms_audit_actions`, `ms_notification_types`, `ms_point_reasons`, `ms_post_categories`, `ms_report_reasons`, `ms_sticker_rarities` · ทะเบียนรูป (036): `ms_gallery_photos` |
+| `tr_` | **รายการที่เกิดจากการใช้งาน (transaction/log)** — เพิ่มขึ้นเรื่อยๆ ตามการกระทำของผู้ใช้ | `tr_posts`, `tr_post_images`, `tr_polls`, `tr_poll_options`, `tr_poll_votes`, `tr_post_interactions`, `tr_comment_reactions`, `tr_content_reports`, `tr_point_transactions`, `tr_hof_candidates`, `tr_hof_votes`, `tr_photo_tags`, `tr_user_verifications`, `tr_notifications`, `tr_audit_logs`, `tr_quote_stars`, `tr_user_titles`, `tr_title_votes`, `tr_sticker_draws`, `tr_user_stickers`, `tr_quote_stickers` |
 | `sys_` | **ระบบ** — ใช้ภายในระบบ ไม่ใช่ข้อมูลของผู้ใช้ | `sys_sessions`, `sys_login_attempts`, `sys_settings` |
 
 - ใช้ตัวพิมพ์เล็ก (ตัวใหญ่ทำให้ Postgres ต้องใส่เครื่องหมายคำพูดทุกครั้ง)
@@ -39,6 +39,16 @@
 **ห้าม** ใช้ตารางตัวเลือกรวมหลายหมวด (แบบ `lookup_options` เดิม) — FK บังคับหมวดไม่ได้
 ให้แยกตาราง master ต่อหมวด (migration 032 แยกเป็น `ms_generations` / `ms_locations` + `ms_countries` / `ms_career_types`)
 
+### ค่าที่เป็นชุดตายตัว: ตาราง master หรือ CHECK?
+
+| ใช้ | เมื่อ | ตัวอย่าง |
+|---|---|---|
+| ตาราง `ms_` + FK (คีย์หลักเป็น `code` ข้อความ) | ค่าถูกเขียนซ้ำทุกแถว และมีข้อมูลประกอบ (ชื่อไทย, แต้มมาตรฐาน, โอกาสออก) หรือแอดมินอาจเพิ่มค่าเองได้ | `tr_point_transactions.reason` → `ms_point_reasons`, `tr_posts.category` → `ms_post_categories` |
+| `CHECK (... IN (...))` | โค้ดตัดสินลอจิกจากค่านั้นโดยตรง เพิ่มค่าใหม่ในตารางไปโค้ดก็ไม่รู้จะทำอะไร | `status`, `role`, `post_type`, `vote_category`, `target_type` |
+
+คีย์หลักใช้ `code` (ค่าข้อความเดิม) ไม่ใช่ id ตัวเลข เพื่อให้แถวใน `tr_` อ่านออกได้ทันทีและโค้ดเดิมที่เขียนค่าเป็นข้อความยังใช้ได้
+ค่าใหม่ต้อง INSERT ลงตาราง master ก่อน ไม่งั้นบันทึกไม่ผ่าน FK
+
 ## 4. ชนิดข้อมูลเฉพาะ
 
 | ชนิด | รูปแบบ | ตัวอย่าง |
@@ -50,6 +60,11 @@
 | ปี (integer) | `<ชื่อ>_year` | `admission_year`, `expected_graduation_year` |
 | URL / path ของไฟล์ | `<ชื่อ>_url` / `<ชื่อ>_path` | `avatar_url`, `photo_path` |
 | ค่า enum เก็บเป็นข้อความ | ค่าเป็น `snake_case` + ใส่ `CHECK (... IN (...))` | `status IN ('pending','hidden','deleted','dismissed')` |
+
+### เวลา
+- ทุกตารางมี `created_at timestamptz NOT NULL DEFAULT now()` (หรือชื่อที่บอกเหตุการณ์ เช่น `voted_at`, `appointed_at`)
+- ตาราง `ms_` มี `updated_at` ที่ trigger `set_updated_at()` อัปเดตให้ — ตาราง `ms_` ใหม่ต้องสร้าง trigger นี้ด้วย
+- สถานะที่เปลี่ยนได้ใน `tr_` ใช้คอลัมน์เวลาของเหตุการณ์นั้น (`resolved_at`, `responded_at`, `read_at`, `edited_at`) แทน `updated_at`
 
 ## 5. ขนาดฟิลด์ข้อความ
 
@@ -72,6 +87,16 @@
 | 032 | `work_province_id` | `work_location_id` | ชี้ `ms_locations` (จังหวัดไทย + เมืองต่างประเทศ) |
 | 032 | `career_option_id` | `career_type_id` | ชี้ `ms_career_types` |
 | 032 | `nas_photo_tags` | `tr_photo_tags` | ระบบแท็กรูปเก่า (`photo_tags` + `media_assets`) ถูกลบ เหลือระบบเดียว |
+| 033 | `tr_user_stickers.quantity` | (ลบ) | สติกเกอร์ใช้ได้ไม่จำกัด · `tr_quote_stickers` UNIQUE (from_user_id, sticker_id) แต่ละแบบแปะคำคมได้คนเดียว |
+| 034 | `tr_audit_logs.action = 'USER_REGISTER_CONSENT'` | `'register_consent'` | ให้ตรงกับรหัสอื่นใน `ms_audit_actions` |
+| 034 | CHECK `chk_report_reason`, `chk_ms_stickers_rarity` | FK ไป `ms_report_reasons`, `ms_sticker_rarities` | ชื่อไทยและโอกาสออกอยู่ในตาราง ไม่ต้องเขียนซ้ำในโค้ด |
+| 034 | `lifetime_points` นับจาก `reason NOT LIKE 'shop\_%'` | `ms_point_reasons.counts_toward_lifetime` | ไม่ต้องพึ่งคำนำหน้าชื่อ |
+| 035 | (เพิ่ม) | ทุก `ms_` มี `created_at` + `updated_at` (trigger `set_updated_at`) · `created_at` ใน `tr_polls`, `tr_hof_candidates`, `tr_user_verifications` · `tr_notifications.read_at` · `tr_user_stickers.last_obtained_at` | ทุกตารางต้องรู้ว่าแถวเกิดเมื่อไหร่ |
+| 036 | `tr_photo_tags.photo_path` + `generation_id` | `photo_id` → `ms_gallery_photos` | รูปเดียวไม่ต้องเก็บ path/รุ่นซ้ำทุกแท็ก (3NF) |
+| 037 | `tr_hof_results` | (ลบ) อันดับ + `snapshot_*` ย้ายไป `tr_hof_candidates` (`final_rank`) | คะแนนนับสดจาก `tr_hof_votes` ไม่เก็บซ้ำ · ลบสมาชิกแล้ว voter_id/user_id → NULL ผลที่ประกาศไม่เปลี่ยน |
+| 038 | `tr_posts.post_type`, `tr_polls.post_id` | (ลบ) `tr_polls` มี `author_id`, `category`, `description`, `pinned`, `is_hidden`, `edited_at` เอง · `tr_post_interactions` / `tr_post_images` มี `poll_id` (CHECK ต้องมี `post_id` หรือ `poll_id` อย่างใดอย่างหนึ่ง) | โพลกับโพสต์เป็นตารางระดับเดียวกัน ไม่ใช่สับเซต · reason แต้ม `*_poll` และ audit `*_poll` แยกเพราะ id สองตารางชนกันได้ |
+| 039 | `ms_generation_leaders` | (ลบ) `ms_generations.leader_user_id` + `leader_appointed_by` / `leader_appointed_at` · FK คู่ (leader_user_id, id) → `ms_users` (id, generation_id) | ตารางเดิม 1:1 และ generation_id ซ้ำกับรุ่นของหัวหน้า (DB ไม่บังคับ) ตอนนี้ DB บังคับ รุ่นละ 1 คน / คนละ 1 รุ่น / ต้องอยู่รุ่นนั้น |
+| 040 | `tr_post_interactions.points_earned`, `tr_poll_votes.points_awarded` · `reference_id` ของ unlock_generation (ชื่อรุ่น) | (ลบ) · `reference_id` = id ตัวเลขเสมอ (ปลดล็อก = id รุ่น) · unique แต้มครั้งเดียวรวม `comment_post` / `comment_poll` · NOT NULL เวลา 4 คอลัมน์ | สมุดแต้มเป็นแหล่งข้อมูลเดียว (คอลัมน์ซ้ำไม่ตรงกันแล้ว) · เปลี่ยนชื่อรุ่นแล้วสิทธิ์ไม่หาย |
 
 ## 7. ชื่อเดิมที่ยังไม่ตรงหลักแต่ยังไม่แก้ (ใช้หลายจุดในโค้ดและหน้าเว็บ ทำเป็นงานแยก)
 

@@ -4,6 +4,7 @@ import { getCurrentUser } from '@/lib/auth';
 import { pool } from '@/lib/db';
 import { checkLength } from '@/lib/field-limits';
 import { bannedWordsResponse, findBannedWords } from '@/lib/content-filter';
+import { feedDbService } from '@/modules/feed/services/feed.service';
 
 export async function POST(req: Request) {
   try {
@@ -26,6 +27,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: lengthError }, { status: 400 });
     }
 
+    const finalCategory = category || 'ประกาศทางการ';
+    if (!(await feedDbService.getCategoryOptions(true)).includes(finalCategory)) {
+      return NextResponse.json({ error: 'หมวดหมู่ไม่ถูกต้อง' }, { status: 400 });
+    }
+
     // ประกาศใช้ตัวกรองคำเดียวกับโพสต์/โพล/ความคิดเห็น
     const banned = await findBannedWords([title, contentText ?? '']);
     if (banned.length > 0) {
@@ -38,7 +44,7 @@ export async function POST(req: Request) {
       `INSERT INTO tr_posts (published_by, title, content, category, status, pinned, published_at, created_at)
        VALUES ($1, $2, $3, $4, 'published', $5, NOW(), NOW())
        RETURNING id, title, content, category, pinned, created_at`,
-      [adminUserId, title.trim(), contentText?.trim() || '', category || 'ประกาศทางการ', pinned ? true : false]
+      [adminUserId, title.trim(), contentText?.trim() || '', finalCategory, pinned ? true : false]
     );
 
     return NextResponse.json({

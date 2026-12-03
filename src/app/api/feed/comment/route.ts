@@ -1,4 +1,5 @@
 import { feedDbService } from '@/modules/feed/services/feed.service';
+import { targetFromBody } from '@/modules/feed/feed-target';
 import { publicErrorMessage } from '@/lib/api-error';
 import { getCurrentUser } from '@/lib/auth';
 import { checkLength } from '@/lib/field-limits';
@@ -36,8 +37,10 @@ export async function POST(req: Request) {
     if (!user) {
       return NextResponse.json({ error: 'กรุณาเข้าสู่ระบบก่อนแสดงความคิดเห็น' }, { status: 401 });
     }
-    const { postId, content, parentCommentId, stickerId } = await req.json();
-    if (!postId) {
+    const body = await req.json();
+    const { content, parentCommentId, stickerId } = body;
+    const target = targetFromBody(body); // { postId } หรือ { pollId }
+    if (!target) {
       return NextResponse.json({ error: 'ข้อมูลไม่ครบถ้วน' }, { status: 400 });
     }
     // คอมเมนต์สติกเกอร์อย่างเดียว (ไม่มีข้อความ) ได้ — มีข้อความต้องผ่านการตรวจตามปกติ
@@ -48,7 +51,7 @@ export async function POST(req: Request) {
     }
     // ใช้ user.id จาก session เสมอ — ห้ามเชื่อ userId ที่ client ส่งมา (กันคอมเมนต์แทนคนอื่น)
     const comment = await feedDbService.addComment(
-      Number(postId),
+      target,
       user.id,
       text,
       parentCommentId ? Number(parentCommentId) : null,

@@ -18,7 +18,7 @@ async function hasValidSession(sessionId: string | undefined): Promise<boolean> 
     // ต้องเป็นบัญชีที่ยัง approved อยู่ด้วย — ไม่งั้นคนที่ถูกแอดมินปฏิเสธ/ระงับภายหลัง
     // จะยังใช้ session เดิมต่อได้อีกจนกว่า session จะหมดอายุ (สูงสุด 30 วัน)
     const { rows } = await pool.query(
-      `SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id
+      `SELECT 1 FROM sys_sessions s JOIN ms_users u ON u.id = s.user_id
        WHERE s.id = $1 AND s.expires_at > now() AND u.status = 'approved' LIMIT 1`,
       [sessionId]
     );

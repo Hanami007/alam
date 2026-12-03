@@ -178,17 +178,18 @@ export class AdminStatsService {
       `),
       pool.query(`
         SELECT
-          (SELECT COUNT(*) FROM tr_posts WHERE status IN ('published', 'approved'))::int AS published_posts,
+          ((SELECT COUNT(*) FROM tr_posts WHERE status IN ('published', 'approved')) + (SELECT COUNT(*) FROM tr_polls))::int AS published_posts,
           (SELECT COUNT(*) FROM tr_post_interactions WHERE type = 'comment')::int AS comments,
           (SELECT COUNT(*) FROM tr_post_interactions WHERE type IN ('reaction', 'like'))::int AS post_reactions,
           (SELECT COUNT(*) FROM tr_poll_votes)::int AS poll_votes,
           (SELECT COUNT(*) FROM tr_hof_votes
             WHERE campaign_id = (SELECT id FROM ms_hof_campaigns ORDER BY id DESC LIMIT 1))::int AS hof_votes,
-          (SELECT COUNT(DISTINCT photo_path) FROM tr_photo_tags)::int AS photos,
-          (SELECT COUNT(*) FROM tr_posts WHERE created_at >= now() - interval '30 days')::int AS posts_30,
+          (SELECT COUNT(DISTINCT photo_id) FROM tr_photo_tags)::int AS photos,
+          ((SELECT COUNT(*) FROM tr_posts WHERE created_at >= now() - interval '30 days')
+            + (SELECT COUNT(*) FROM tr_polls WHERE created_at >= now() - interval '30 days'))::int AS posts_30,
           (SELECT COUNT(*) FROM tr_post_interactions
             WHERE type = 'comment' AND created_at >= now() - interval '30 days')::int AS comments_30,
-          (SELECT COUNT(*) FROM tr_posts WHERE is_hidden)::int AS hidden_posts,
+          ((SELECT COUNT(*) FROM tr_posts WHERE is_hidden) + (SELECT COUNT(*) FROM tr_polls WHERE is_hidden))::int AS hidden_posts,
           (SELECT COUNT(*) FROM tr_post_interactions WHERE type = 'comment' AND is_hidden)::int AS hidden_comments
       `),
       countIfTableExists('tr_comment_reactions', `SELECT COUNT(*) AS count FROM tr_comment_reactions`),
@@ -204,7 +205,7 @@ export class AdminStatsService {
     ]);
 
     const m = members.rows[0];
-    const generationLeaders = await countIfTableExists('ms_generation_leaders', `SELECT COUNT(*) AS count FROM ms_generation_leaders`);
+    const generationLeaders = await countIfTableExists('ms_generations', `SELECT COUNT(*) AS count FROM ms_generations WHERE leader_user_id IS NOT NULL`);
     const e = engagementRow.rows[0];
     return {
       generatedAt: new Date().toISOString(),

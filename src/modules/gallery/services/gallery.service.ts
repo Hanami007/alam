@@ -27,9 +27,10 @@ export class GalleryDbService {
   async getUserUnlockedGenerations(userId: number): Promise<string[]> {
     try {
       const { rows } = await pool.query(
-        `SELECT reference_id as generation
-         FROM tr_point_transactions
-         WHERE user_id = $1 AND reason = 'unlock_generation'`,
+        `SELECT g.label AS generation
+         FROM tr_point_transactions t
+         JOIN ms_generations g ON g.id::text = t.reference_id
+         WHERE t.user_id = $1 AND t.reason = 'unlock_generation'`,
         [userId]
       );
       return rows.map((r) => r.generation);
@@ -51,16 +52,18 @@ export class GalleryDbService {
       // ต้องเป็นรุ่นที่มีอยู่จริง — เดิมรับชื่อรุ่นอะไรก็ได้ และรุ่นที่ไม่มีคำถามปลดล็อกได้ทันที
       // ส่ง "x1", "x2", ... ไปเรื่อยๆ ได้แต้มครั้งละ 10 ไม่จำกัด
       const { rows: gen } = await pool.query(
-        `SELECT 1 FROM ms_generations WHERE label = $1`,
+        `SELECT id FROM ms_generations WHERE label = $1`,
         [generation]
       );
       if (gen.length === 0) {
         return { success: false, pointsEarned: 0, alreadyUnlocked: false, error: 'ไม่พบรุ่นนี้ในระบบ' };
       }
+      // สมุดแต้มเก็บ id รุ่น (ไม่ใช่ชื่อ) — เปลี่ยนชื่อรุ่นทีหลังสิทธิ์ไม่หาย (migration 040)
+      const generationRef = String(gen[0].id);
 
       const { rows: existing } = await pool.query(
         `SELECT id FROM tr_point_transactions WHERE user_id = $1 AND reason = 'unlock_generation' AND reference_id = $2`,
-        [userId, generation]
+        [userId, generationRef]
       );
       if (existing.length > 0) {
         return { success: true, pointsEarned: 0, alreadyUnlocked: true };
@@ -83,9 +86,9 @@ export class GalleryDbService {
       const { rows: inserted } = await pool.query(
         `INSERT INTO tr_point_transactions (user_id, points, reason, reference_id)
          VALUES ($1, $2, 'unlock_generation', $3)
-         ON CONFLICT (user_id, reason, reference_id) WHERE reason IN ('unlock_generation', 'birthday_wish') DO NOTHING
+         ON CONFLICT (user_id, reason, reference_id) WHERE reason IN ('unlock_generation', 'birthday_wish', 'comment_post', 'comment_poll') DO NOTHING
          RETURNING id`,
-        [userId, points, generation]
+        [userId, points, generationRef]
       );
       if (inserted.length === 0) return { success: true, pointsEarned: 0, alreadyUnlocked: true };
 

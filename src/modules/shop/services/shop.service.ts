@@ -6,8 +6,8 @@ import { deleteStickerFile, saveStickerFromDataUrl } from '@/lib/upload-storage'
 
 /**
  * ละลายแต้ม — ใช้แต้มคงเหลือ (users.total_points) ซื้อดาว ฉายา และสุ่มสติกเกอร์
- * แต้มสะสมตลอดกาล (users.lifetime_points) ไม่ลด เพราะรายการซื้อใช้ reason ขึ้นต้น shop_
- * (ดู migrations/1750000030000_points-shop.js)
+ * แต้มสะสมตลอดกาล (users.lifetime_points) ไม่ลด เพราะ reason ของรายการซื้อใน ms_point_reasons
+ * ตั้ง counts_toward_lifetime = false (ดู migrations/1750000034000_master-code-tables.js)
  *
  * ทุกการซื้อ: BEGIN → ล็อกแถว users ของผู้ซื้อ (กันกดหลายแท็บพร้อมกันจนแต้มติดลบ) → ตรวจแต้ม →
  * บันทึกของ → บันทึกรายการแต้ม → COMMIT
@@ -25,7 +25,11 @@ export const SHOP_PRICES = {
 
 export type StickerRarity = 'common' | 'rare' | 'legendary';
 /** โอกาสออกแต่ละระดับ (ร้อยละ) — แสดงให้ผู้ใช้เห็นตรงตามนี้ */
-export const STICKER_ODDS: Record<StickerRarity, number> = { common: 70, rare: 25, legendary: 5 };
+/** โอกาสออกของแต่ละระดับ (%) — ตั้งค่าที่ตาราง ms_sticker_rarities */
+async function getStickerOdds(db: Pick<PoolClient, 'query'> = pool): Promise<Record<StickerRarity, number>> {
+  const { rows } = await db.query(`SELECT code, odds_percent FROM ms_sticker_rarities ORDER BY sort_order`);
+  return Object.fromEntries(rows.map((r) => [r.code, r.odds_percent])) as Record<StickerRarity, number>;
+}
 
 export const TITLE_MAX_LENGTH = 30;
 const SHOP_LINK = '/shop';
@@ -105,7 +109,7 @@ function mapSticker(r: { id: number; name: string; image_url: string | null; emo
 export class ShopService {
   /** ข้อมูลทั้งหน้าละลายแต้มในครั้งเดียว */
   async getOverview(viewerId: number) {
-    const [wallet, quotes, stars, myStarsToday, titles, votes, quoteStickers, ranking, catalog, myStickers] = await Promise.all([
+    const [wallet, quotes, stars, myStarsToday, titles, votes, quoteStickers, ranking, catalog, myStickers, myPlacements] = await Promise.all([
       pool.query(`SELECT total_points, lifetime_points FROM ms_users WHERE id = $1`, [viewerId]),
       pool.query(
         `SELECT u.id, u.name, u.avatar_url, u.bio AS quote, gen.label AS generation
@@ -147,8 +151,12 @@ export class ShopService {
          LIMIT 10`
       ),
       pool.query(`SELECT id, name, image_url, emoji, rarity FROM ms_stickers WHERE is_active ORDER BY id`),
+      pool.query(`SELECT us.sticker_id FROM tr_user_stickers us WHERE us.user_id = $1`, [viewerId]),
+      // สติกเกอร์แต่ละแบบแปะบนคำคมได้คนเดียว — เก็บว่าแปะให้ใครไปแล้ว
       pool.query(
-        `SELECT us.sticker_id, us.quantity, us.total_obtained FROM tr_user_stickers us WHERE us.user_id = $1`,
+        `SELECT qs.sticker_id, u.id AS user_id, u.name
+         FROM tr_quote_stickers qs JOIN ms_users u ON u.id = qs.to_user_id
+         WHERE qs.from_user_id = $1`,
         [viewerId]
       ),
     ]);
@@ -187,7 +195,8 @@ export class ShopService {
       };
     });
 
-    const owned = new Map(myStickers.rows.map((r) => [r.sticker_id, r]));
+    const owned = new Set(myStickers.rows.map((r) => r.sticker_id));
+    const placedOn = new Map(myPlacements.rows.map((r) => [r.sticker_id, { userId: r.user_id, name: r.name }]));
     // สติกเกอร์ที่ปิดไปแล้วแต่ยังมีในคลัง ยังต้องแสดงในคลังให้ใช้ได้
     const inactiveOwnedIds = myStickers.rows.map((r) => r.sticker_id).filter((id) => !catalog.rows.some((c) => c.id === id));
     const inactiveOwned = inactiveOwnedIds.length
@@ -197,7 +206,7 @@ export class ShopService {
     return {
       wallet: { balance: wallet.rows[0]?.total_points ?? 0, lifetime: wallet.rows[0]?.lifetime_points ?? 0 },
       prices: SHOP_PRICES,
-      odds: STICKER_ODDS,
+      odds: await getStickerOdds(),
       quotes: quoteCards,
       ranking: ranking.rows.map((r, i) => ({
         rank: i + 1,
@@ -210,22 +219,22 @@ export class ShopService {
       album: [...catalog.rows.map((s) => ({ ...s, active: true })), ...inactiveOwned.map((s) => ({ ...s, active: false }))].map((s) => ({
         ...mapSticker(s),
         active: s.active,
-        quantity: owned.get(s.id)?.quantity ?? 0,
-        collected: (owned.get(s.id)?.total_obtained ?? 0) > 0,
+        owned: owned.has(s.id),
+        placedOn: placedOn.get(s.id) ?? null,
       })),
     };
   }
 
-  /** สติกเกอร์ที่ใช้ได้ (เหลือ ≥ 1 ชิ้น) — ใช้ในกล่องเลือกสติกเกอร์ตอนคอมเมนต์หน้าฟีด */
+  /** สติกเกอร์ทั้งหมดที่มี (ได้แล้วใช้ได้ไม่จำกัด) — ใช้ในกล่องเลือกสติกเกอร์ตอนคอมเมนต์หน้าฟีด */
   async getMyUsableStickers(userId: number) {
     const { rows } = await pool.query(
-      `SELECT s.id, s.name, s.image_url, s.emoji, s.rarity, us.quantity
+      `SELECT s.id, s.name, s.image_url, s.emoji, s.rarity
        FROM tr_user_stickers us JOIN ms_stickers s ON s.id = us.sticker_id
-       WHERE us.user_id = $1 AND us.quantity > 0
+       WHERE us.user_id = $1
        ORDER BY s.id`,
       [userId]
     );
-    return rows.map((r) => ({ ...mapSticker(r), quantity: r.quantity }));
+    return rows.map(mapSticker);
   }
 
   // ─── ส่วนที่ 1 · ดาวให้คำคม ────────────────────────────────────────
@@ -397,38 +406,39 @@ export class ShopService {
       if (catalog.length === 0) throw new ShopError('ตู้ยังไม่มีสติกเกอร์ รอแอดมินเติมก่อนนะ');
 
       // สุ่มระดับตามโอกาสที่ประกาศไว้ — ระดับที่ยังไม่มีสติกเกอร์ตัดออกแล้วเกลี่ยโอกาสที่เหลือ
-      const tiers = (Object.keys(STICKER_ODDS) as StickerRarity[]).filter((r) => catalog.some((s) => s.rarity === r));
-      const totalWeight = tiers.reduce((sum, r) => sum + STICKER_ODDS[r], 0);
+      const odds = await getStickerOdds(client);
+      const tiers = (Object.keys(odds) as StickerRarity[]).filter((r) => catalog.some((s) => s.rarity === r));
+      const totalWeight = tiers.reduce((sum, r) => sum + odds[r], 0);
       let roll = randomInt(totalWeight);
       let rarity = tiers[0];
       for (const r of tiers) {
-        if (roll < STICKER_ODDS[r]) {
+        if (roll < odds[r]) {
           rarity = r;
           break;
         }
-        roll -= STICKER_ODDS[r];
+        roll -= odds[r];
       }
       const pool_ = catalog.filter((s) => s.rarity === rarity);
       const sticker = pool_[randomInt(pool_.length)];
 
       const { rows: ownedRows } = await client.query(
-        `SELECT quantity FROM tr_user_stickers WHERE user_id = $1 AND sticker_id = $2 FOR UPDATE`,
+        `SELECT 1 FROM tr_user_stickers WHERE user_id = $1 AND sticker_id = $2 FOR UPDATE`,
         [userId, sticker.id]
       );
-      const isDuplicate = (ownedRows[0]?.quantity ?? 0) > 0;
+      const isDuplicate = ownedRows.length > 0;
 
       const { rows: draw } = await client.query(
         `INSERT INTO tr_sticker_draws (user_id, sticker_id, is_duplicate) VALUES ($1, $2, $3) RETURNING id`,
         [userId, sticker.id, isDuplicate]
       );
       await client.query(
-        `INSERT INTO tr_user_stickers (user_id, sticker_id, quantity, total_obtained) VALUES ($1, $2, 1, 1)
+        `INSERT INTO tr_user_stickers (user_id, sticker_id, total_obtained) VALUES ($1, $2, 1)
          ON CONFLICT (user_id, sticker_id)
-         DO UPDATE SET quantity = tr_user_stickers.quantity + 1, total_obtained = tr_user_stickers.total_obtained + 1`,
+         DO UPDATE SET total_obtained = tr_user_stickers.total_obtained + 1, last_obtained_at = now()`,
         [userId, sticker.id]
       );
       await addLedger(client, userId, -SHOP_PRICES.stickerDraw, 'shop_sticker_draw', draw[0].id);
-      // ได้ซ้ำ (ยังมีชิ้นนี้อยู่ในมือ) คืน 1 แต้ม — ยังได้ชิ้นเพิ่มไว้แปะเหมือนเดิม
+      // ได้ซ้ำ (มีแบบนี้อยู่แล้ว ใช้ได้ไม่จำกัดอยู่แล้ว) คืน 1 แต้ม
       if (isDuplicate) {
         await addLedger(client, userId, SHOP_PRICES.stickerDuplicateRefund, 'shop_sticker_refund', draw[0].id);
       }
@@ -436,15 +446,13 @@ export class ShopService {
     });
   }
 
-  /** หักสติกเกอร์ 1 ชิ้นจากคลัง (ใช้ร่วมกับการคอมเมนต์ใน transaction เดียวกัน) */
-  async consumeSticker(client: PoolClient, userId: number, stickerId: number) {
+  /** ตรวจว่ามีสติกเกอร์แบบนี้ (ได้แล้วใช้ได้ไม่จำกัด ไม่หักชิ้น) — ใช้ตอนคอมเมนต์และแปะคำคม */
+  async requireOwnedSticker(client: PoolClient, userId: number, stickerId: number) {
     const { rows } = await client.query(
-      `UPDATE tr_user_stickers SET quantity = quantity - 1
-       WHERE user_id = $1 AND sticker_id = $2 AND quantity > 0
-       RETURNING quantity`,
+      `SELECT 1 FROM tr_user_stickers WHERE user_id = $1 AND sticker_id = $2`,
       [userId, stickerId]
     );
-    if (rows.length === 0) throw new ShopError('คุณไม่มีสติกเกอร์นี้เหลือแล้ว ลองสุ่มเพิ่มที่เมนูละลายแต้ม');
+    if (rows.length === 0) throw new ShopError('คุณยังไม่มีสติกเกอร์นี้ ลองสุ่มที่เมนูละลายแต้ม');
     const { rows: sticker } = await client.query(`SELECT id, name, image_url, emoji, rarity FROM ms_stickers WHERE id = $1`, [stickerId]);
     return mapSticker(sticker[0]);
   }
@@ -454,11 +462,22 @@ export class ShopService {
     const result = await inTransaction(async (client) => {
       const from = await lockBalance(client, fromUserId);
       await assertQuoteOwner(client, toUserId);
-      const sticker = await this.consumeSticker(client, fromUserId, stickerId);
+      const sticker = await this.requireOwnedSticker(client, fromUserId, stickerId);
+      // สติกเกอร์แต่ละแบบแปะบนคำคมได้คนเดียว (UNIQUE from_user_id + sticker_id)
       const { rows } = await client.query(
-        `INSERT INTO tr_quote_stickers (sticker_id, from_user_id, to_user_id) VALUES ($1, $2, $3) RETURNING id`,
+        `INSERT INTO tr_quote_stickers (sticker_id, from_user_id, to_user_id) VALUES ($1, $2, $3)
+         ON CONFLICT ON CONSTRAINT tr_quote_stickers_one_per_sticker_uq DO NOTHING
+         RETURNING id`,
         [stickerId, fromUserId, toUserId]
       );
+      if (rows.length === 0) {
+        const { rows: placed } = await client.query(
+          `SELECT u.name FROM tr_quote_stickers qs JOIN ms_users u ON u.id = qs.to_user_id
+           WHERE qs.from_user_id = $1 AND qs.sticker_id = $2`,
+          [fromUserId, stickerId]
+        );
+        throw new ShopError(`สติกเกอร์นี้แปะให้ ${placed[0]?.name ?? 'เพื่อน'} ไปแล้ว แต่ละแบบแปะบนคำคมได้คนเดียว (คอมเมนต์ในฟีดได้ไม่จำกัด)`);
+      }
       return { id: rows[0].id as number, fromName: from.name, sticker };
     });
     await notify(
@@ -493,7 +512,7 @@ export class StickerAdminService {
   private validate(name: string, rarity: string) {
     if (!name.trim()) throw new ShopError('กรุณาตั้งชื่อสติกเกอร์');
     if (name.trim().length > 50) throw new ShopError('ชื่อสติกเกอร์ต้องไม่เกิน 50 ตัวอักษร');
-    if (!(rarity in STICKER_ODDS)) throw new ShopError('ระดับสติกเกอร์ไม่ถูกต้อง');
+    if (!['common', 'rare', 'legendary'].includes(rarity)) throw new ShopError('ระดับสติกเกอร์ไม่ถูกต้อง');
   }
 
   private async audit(adminId: number, action: string, stickerId: number) {
