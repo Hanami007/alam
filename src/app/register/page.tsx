@@ -245,27 +245,6 @@ export default function RegisterPage() {
             ? { tone: 'info', text: 'รหัส 8 หลัก = รหัสระบบเดิม ระบบจัดเป็นศิษย์เก่า (ถ้ารหัสของคุณมี 10 หลัก พิมพ์ต่อได้เลย)' }
             : null;
 
-  // มาจาก MJU SSO (/register?sso=1): กรอกรหัสนักศึกษา/ชื่อที่มหาวิทยาลัยยืนยันแล้วให้ และล็อกรหัสไว้
-  // ข้อมูลอยู่ฝั่ง server (cookie httpOnly) — สมัครด้วยรหัสนี้แล้วบัญชีจะอนุมัติทันที (ดู /api/auth/register)
-  const [ssoStudentId, setSsoStudentId] = useState<string | null>(null);
-  useEffect(() => {
-    if (!new URLSearchParams(window.location.search).has('sso')) return;
-    let cancelled = false;
-    fetch('/api/auth/sso/pending', { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((d) => {
-        if (cancelled || !d?.pending?.studentId) return;
-        setSsoStudentId(d.pending.studentId);
-        handleStudentIdChange(d.pending.studentId);
-        if (d.pending.name) setName(String(d.pending.name).slice(0, FIELD_LIMITS.name));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   // คำนวณรุ่นซ้ำอีกครั้งเมื่อรายชื่อรุ่นโหลดเสร็จ เผื่อผู้ใช้พิมพ์รหัสนักศึกษาเสร็จก่อนที่ข้อมูลรุ่นจะโหลดมาทัน
   useEffect(() => {
     if (generations.length > 0 && parseStudentId(studentId)) {
@@ -463,34 +442,13 @@ export default function RegisterPage() {
 
             <div className="space-y-2">
               <h2 className="text-2xl sm:text-3xl font-black text-white">
-                {successData.autoApproved ? 'ลงทะเบียนสำเร็จ! เข้าใช้งานได้ทันที' : 'ลงทะเบียนสำเร็จ! รอการยืนยันตัวตน'}
+                ลงทะเบียนสำเร็จ! รอการยืนยันตัวตน
               </h2>
               <p className="text-sm text-slate-300 max-w-lg mx-auto leading-relaxed">
-                {successData.autoApproved ? (
-                  <>
-                    ยืนยันตัวตนผ่าน <span className="font-bold text-emerald-300">MJU SSO</span> แล้ว บัญชีของคุณได้รับการอนุมัติและเข้าสู่ระบบให้เรียบร้อย
-                  </>
-                ) : (
-                  <>
-                    บัญชีของคุณได้รับการบันทึกแล้ว และอยู่ในสถานะ <span className="font-bold text-amber-300">รอยืนยันตัวตน (Pending)</span> เมื่อเพื่อนร่วมรุ่นหรือผู้ดูแลระบบยืนยันแล้ว คุณจะเข้าสู่ระบบได้ทันที
-                  </>
-                )}
+                บัญชีของคุณได้รับการบันทึกแล้ว และอยู่ในสถานะ <span className="font-bold text-amber-300">รอยืนยันตัวตน (Pending)</span> เมื่อเพื่อนร่วมรุ่นหรือผู้ดูแลระบบยืนยันแล้ว คุณจะเข้าสู่ระบบได้ทันที
               </p>
             </div>
 
-            {successData.autoApproved ? (
-              <div className="pt-2">
-                {/* <a> โหลดหน้าใหม่ทั้งหน้า ให้ middleware เห็น cookie session ที่เพิ่งได้ */}
-                <a
-                  href="/feed"
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-indigo-600 p-4 text-sm font-bold text-white shadow-lg shadow-emerald-500/25 hover:brightness-110 active:scale-[0.98] transition-all cursor-pointer"
-                >
-                  <span>เข้าสู่หน้าวอลล์</span>
-                  <ArrowRight className="h-4 w-4" />
-                </a>
-              </div>
-            ) : (
-            <>
             <div className="rounded-2xl bg-indigo-950/50 border border-indigo-500/30 p-5 text-left space-y-3 text-xs text-slate-300">
               <p className="font-bold flex items-center gap-2 text-indigo-300 text-sm">
                 <ShieldCheck className="h-4 w-4 text-emerald-400" />
@@ -512,8 +470,6 @@ export default function RegisterPage() {
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
-            </>
-            )}
           </div>
         ) : (
           /* Main Form Card */
@@ -619,8 +575,6 @@ export default function RegisterPage() {
                         maxLength={10}
                         value={studentId}
                         onChange={(e) => handleStudentIdChange(e.target.value)}
-                        // รหัสจาก MJU SSO แก้ไม่ได้ — ถ้าแก้ได้ก็จะไม่ตรงกับที่มหาวิทยาลัยยืนยัน และเสียสิทธิ์อนุมัติทันที
-                        readOnly={ssoStudentId !== null && studentId === ssoStudentId}
                         placeholder="10 หลัก เช่น 66041013xx หรือรหัสเดิม 8 หลัก"
                         aria-describedby={studentIdHint ? 'register-student-id-hint' : undefined}
                         aria-invalid={studentIdHint?.tone === 'warn' || undefined}
@@ -630,12 +584,6 @@ export default function RegisterPage() {
                             : 'border-white/10 focus:border-indigo-500 focus:ring-indigo-500/20'
                         }`}
                       />
-                      {ssoStudentId !== null && studentId === ssoStudentId && (
-                        <p className="flex items-start gap-1.5 text-xs rounded-xl px-3 py-1.5 border text-emerald-200 bg-emerald-500/10 border-emerald-500/30">
-                          <ShieldCheck className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                          <span>ยืนยันตัวตนผ่าน MJU SSO แล้ว — สมัครเสร็จเข้าใช้งานได้ทันที ไม่ต้องรออนุมัติ</span>
-                        </p>
-                      )}
                       {studentIdHint && (
                         <p
                           id="register-student-id-hint"
