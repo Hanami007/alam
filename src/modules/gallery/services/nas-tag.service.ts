@@ -48,10 +48,13 @@ export class NasTagError extends Error {}
 export class NasTagService {
   async canTag(userId: number, role: string, generationLabel: string): Promise<boolean> {
     if (role === 'admin') return true;
+    // ชื่อโฟลเดอร์ NAS เป็น "รุ่น N" — เทียบด้วยเลขรุ่น (เหมือน nas-access) ไม่ผูกกับชื่อรุ่นใน DB
+    const genNumber = Number(/(\d+)/.exec(generationLabel)?.[1]);
+    if (!genNumber) return false;
     const { rows } = await pool.query(
       `SELECT 1 FROM tr_point_transactions t JOIN ms_generations g ON g.id::text = t.reference_id
-       WHERE t.user_id = $1 AND t.reason = 'unlock_generation' AND g.label = $2 LIMIT 1`,
-      [userId, generationLabel]
+       WHERE t.user_id = $1 AND t.reason = 'unlock_generation' AND g.gen_number = $2 LIMIT 1`,
+      [userId, genNumber]
     );
     return rows.length > 0;
   }

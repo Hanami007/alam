@@ -27,7 +27,8 @@ export class GalleryDbService {
   async getUserUnlockedGenerations(userId: number): Promise<string[]> {
     try {
       const { rows } = await pool.query(
-        `SELECT g.label AS generation
+        // ตอบเป็นชื่อโฟลเดอร์ NAS ("รุ่น N") ที่หน้าคลังภาพใช้เทียบ — ไม่ผูกกับชื่อรุ่นใน DB
+        `SELECT 'รุ่น ' || g.gen_number AS generation
          FROM tr_point_transactions t
          JOIN ms_generations g ON g.id::text = t.reference_id
          WHERE t.user_id = $1 AND t.reason = 'unlock_generation'`,

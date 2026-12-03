@@ -82,8 +82,9 @@ async function app() {
   try {
     await admin.query(`SET session_replication_role = replica`);
     await admin.query(`UPDATE ms_generations SET label = $2 WHERE id = $1`, [g.id, `${g.label} (ทดสอบ040)`]);
-    ok('เปลี่ยนชื่อรุ่นแล้วสมาชิก 59 ยังแท็กรูปรุ่นนั้นได้', await nasTagService.canTag(59, 'alumni', `${g.label} (ทดสอบ040)`));
-    ok('รายการรุ่นที่ปลดล็อกแสดงชื่อรุ่นใหม่', (await galleryDbService.getUserUnlockedGenerations(59)).includes(`${g.label} (ทดสอบ040)`));
+    // ผู้เรียกจริงส่งชื่อโฟลเดอร์ NAS ("รุ่น 28") ไม่ใช่ชื่อรุ่นใน DB
+    ok('เปลี่ยนชื่อรุ่นใน DB แล้วสมาชิก 59 ยังแท็กรูปในโฟลเดอร์ "รุ่น 28" ได้', await nasTagService.canTag(59, 'alumni', 'รุ่น 28'));
+    ok('รายการรุ่นที่ปลดล็อกยังตรงกับชื่อโฟลเดอร์ "รุ่น 28"', (await galleryDbService.getUserUnlockedGenerations(59)).includes('รุ่น 28'));
   } finally {
     await admin.query(`UPDATE ms_generations SET label = $2, updated_at = $3 WHERE id = $1`, [g.id, g.label, g.updated_at]);
     await admin.query(`SET session_replication_role = origin`);
