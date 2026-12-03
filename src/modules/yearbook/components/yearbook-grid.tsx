@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo, useEffect, useRef } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   BookOpen,
   Search,
@@ -34,6 +35,7 @@ import { resizeImageToDataUrl } from '@/lib/image-resize';
 import { FIELD_LIMITS } from '@/lib/field-limits';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
+import { StickerFace } from '@/modules/shop/components/shop-parts';
 import { DatePicker } from '@/components/ui/date-picker';
 
 export interface YearbookAlumnus {
@@ -58,6 +60,8 @@ export interface YearbookAlumnus {
   starCount?: number;
   /** ฉายาที่ติดตัวแล้ว (เพื่อนเห็นด้วยครบ 3 คน) เรียงจากเสียงเห็นด้วยมากสุด */
   titles?: { label: string; isFeatured: boolean; voteCount: number }[];
+  /** สติกเกอร์ที่เพื่อนแปะบนคำคม (จากเมนูละลายแต้ม) — แบบเดียวกันรวมเป็น count */
+  stickers?: { id: number; name: string; imageUrl: string | null; emoji: string | null; rarity: string; count: number }[];
   isAvailableForMentorship?: boolean;
 }
 
@@ -69,6 +73,10 @@ export function YearbookGrid() {
   const [viewMode, setViewMode] = useState<'grid' | 'compact'>('grid');
 
   const [selectedAlumnus, setSelectedAlumnus] = useState<YearbookAlumnus | null>(null);
+  // ลิงก์ /search?user=ID (จากการแจ้งเตือน/ข้อความแจ้งผลสติกเกอร์) → เปิดป๊อปอัปของคนนั้น
+  // ใช้ useSearchParams เพื่อให้เปิดได้แม้กดแจ้งเตือนตอนอยู่หน้านี้อยู่แล้ว (URL เปลี่ยนแต่หน้าไม่โหลดใหม่)
+  const searchParams = useSearchParams();
+  const openUserId = searchParams.get('user');
   // ฉายายาวที่ผู้ใช้กดขยายในป๊อปอัป (key = `${id คนนั้น}:${ฉายา}` เปิดคนอื่นแล้วกลับเป็นแบบย่อเอง)
   const [expandedTitleKeys, setExpandedTitleKeys] = useState<Set<string>>(new Set());
   const [alumniList, setAlumniList] = useState<YearbookAlumnus[]>([]);
@@ -181,6 +189,7 @@ export function YearbookGrid() {
               skills: [],
               starCount: item.starCount ?? 0,
               titles: Array.isArray(item.titles) ? item.titles : [],
+              stickers: Array.isArray(item.stickers) ? item.stickers : [],
               isAvailableForMentorship: Boolean(item.isAvailableForMentorship),
             };
           });
@@ -213,6 +222,14 @@ export function YearbookGrid() {
 
     loadData();
   }, []);
+
+  // เปิดป๊อปอัปครั้งเดียวต่อ ?user= หนึ่งค่า (จำไว้ว่าเปิดแล้ว — ปิดแล้วรายการอัปเดตจะไม่เด้งกลับมาเอง)
+  const [openedFromLink, setOpenedFromLink] = useState<string | null>(null);
+  if (openUserId && openUserId !== openedFromLink && alumniList.length > 0) {
+    setOpenedFromLink(openUserId);
+    const target = alumniList.find((a) => String(a.id) === openUserId);
+    if (target) setSelectedAlumnus(target);
+  }
 
   const isOwnEntry = (alumnus: YearbookAlumnus) => Boolean(currentUser) && String(alumnus.id) === String(currentUser.id);
 
@@ -767,6 +784,9 @@ export function YearbookGrid() {
                     </p>
                   )}
 
+                  {/* 4.1 สติกเกอร์ที่เพื่อนแปะบนคำคม */}
+                  <QuoteStickers stickers={alumnus.stickers} size={20} />
+
                   {/* 5. ปุ่มให้ดาว (ดาวสะสม) */}
                   <button
                     onClick={(e) => handleGiveStar(e, alumnus)}
@@ -847,6 +867,7 @@ export function YearbookGrid() {
                         &ldquo;{alumnus.quote}&rdquo;
                       </p>
                     )}
+                    <QuoteStickers stickers={alumnus.stickers} size={18} className="mt-1" />
                   </div>
                 </div>
 
@@ -1245,6 +1266,12 @@ export function YearbookGrid() {
                   <p className="text-sm font-serif italic font-bold text-amber-950 leading-relaxed">
                     &ldquo;{selectedAlumnus.quote}&rdquo;
                   </p>
+                  {(selectedAlumnus.stickers?.length ?? 0) > 0 && (
+                    <div className="mt-3 border-t border-dashed border-amber-200 pt-2.5">
+                      <p className="mb-1.5 text-xs font-bold text-amber-700">✨ สติกเกอร์จากเพื่อน</p>
+                      <QuoteStickers stickers={selectedAlumnus.stickers} size={30} showNames className="justify-center" />
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1332,3 +1359,32 @@ export function YearbookGrid() {
   );
 }
 
+/** สติกเกอร์ที่เพื่อนแปะบนคำคม — แสดงใต้คำคมในการ์ด/รายการ/ป๊อปอัป */
+function QuoteStickers({
+  stickers,
+  size,
+  showNames = false,
+  className = '',
+}: {
+  stickers?: YearbookAlumnus['stickers'];
+  size: number;
+  showNames?: boolean;
+  className?: string;
+}) {
+  if (!stickers || stickers.length === 0) return null;
+  return (
+    <div className={`flex flex-wrap items-center gap-1 ${className}`} aria-label="สติกเกอร์จากเพื่อน">
+      {stickers.map((s) => (
+        <span
+          key={s.id}
+          className="inline-flex items-center gap-0.5 rounded-full bg-white/80 pr-1.5 ring-1 ring-white"
+          title={`${s.name}${s.count > 1 ? ` ×${s.count}` : ''}`}
+        >
+          <StickerFace sticker={s} size={size} />
+          {showNames && <span className="text-xs font-semibold text-slate-600">{s.name}</span>}
+          {s.count > 1 && <span className="text-xs font-bold text-slate-500">×{s.count}</span>}
+        </span>
+      ))}
+    </div>
+  );
+}
