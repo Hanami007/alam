@@ -1,6 +1,7 @@
 import { getCurrentUser } from '@/lib/auth';
 import { publicErrorMessage } from '@/lib/api-error';
 import { feedDbService } from '@/modules/feed/services/feed.service';
+import { targetFromBody } from '@/modules/feed/feed-target';
 import { bannedWordsResponse, findBannedWords } from '@/lib/content-filter';
 import { NextResponse } from 'next/server';
 
@@ -16,10 +17,11 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const { postId, title, content, category, poll } = body;
+    const { title, content, category, poll } = body;
+    const target = targetFromBody(body); // { postId } หรือ { pollId }
     const keepImages: unknown = body.keepImages ?? [];
     const newImages: unknown = body.newImages ?? [];
-    if (!postId || typeof title !== 'string') {
+    if (!target || typeof title !== 'string') {
       return NextResponse.json({ success: false, error: 'ข้อมูลไม่ครบถ้วน' }, { status: 400 });
     }
     if (!isStringArray(keepImages) || !isStringArray(newImages)) {
@@ -34,10 +36,10 @@ export async function POST(req: Request) {
       [title, content ?? '', pollData?.question ?? '', ...(pollData?.options ?? [])].filter(Boolean)
     );
     if (foundKeywords.length > 0) {
-      return bannedWordsResponse(foundKeywords, 'โพสต์');
+      return bannedWordsResponse(foundKeywords, target.kind === 'poll' ? 'โพล' : 'โพสต์');
     }
 
-    const post = await feedDbService.updatePost(Number(postId), user.id, {
+    const post = await feedDbService.updatePost(target, user.id, {
       title,
       content: typeof content === 'string' ? content : '',
       category: typeof category === 'string' ? category : '',

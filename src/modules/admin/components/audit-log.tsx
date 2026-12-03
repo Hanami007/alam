@@ -19,6 +19,8 @@ import { api } from '@/lib/api-client';
 interface AuditLogRow {
   id: number;
   action: string;
+  /** ชื่อไทยจาก ms_audit_actions — ใช้เมื่อ ACTION_INFO ไม่มีไอคอนเฉพาะของการกระทำนั้น */
+  action_label: string;
   target_type: string | null;
   target_id: number | null;
   metadata: Record<string, any> | null;
@@ -36,9 +38,13 @@ const ACTION_INFO: Record<string, { label: string; icon: any; color: string }> =
   approve_post: { label: 'อนุมัติโพสต์', icon: FileCheck, color: 'text-emerald-600 bg-emerald-50' },
   reject_post: { label: 'ปฏิเสธโพสต์', icon: FileX, color: 'text-rose-600 bg-rose-50' },
   delete_post: { label: 'ลบโพสต์', icon: Trash2, color: 'text-rose-600 bg-rose-50' },
+  delete_poll: { label: 'ลบโพล', icon: Trash2, color: 'text-rose-600 bg-rose-50' },
   hof_finalize: { label: 'ประกาศผล HOF', icon: Trophy, color: 'text-amber-600 bg-amber-50' },
   hof_create_cycle: { label: 'เปิดรอบโหวต HOF ใหม่', icon: Vote, color: 'text-purple-600 bg-purple-50' },
-  USER_REGISTER_CONSENT: { label: 'ยืนยันความยินยอมสมัครสมาชิก', icon: ShieldCheck, color: 'text-indigo-600 bg-indigo-50' },};
+  register_consent: { label: 'ยืนยันความยินยอมสมัครสมาชิก', icon: ShieldCheck, color: 'text-indigo-600 bg-indigo-50' },
+  // ไม่มีโค้ดบันทึกแล้ว (SSO ใช้กับอาจารย์เท่านั้น) แต่ DB ที่เคยรันโค้ด SSO ชุดแรกอาจมีบันทึกเก่าอยู่
+  sso_verified: { label: 'ยืนยันตัวตนผ่าน MJU SSO', icon: ShieldCheck, color: 'text-emerald-600 bg-emerald-50' },
+};
 const DEFAULT_ACTION_INFO = { label: '', icon: Activity, color: 'text-slate-600 bg-slate-50' };
 
 function getTargetLabel(log: AuditLogRow): string | null {
@@ -126,7 +132,7 @@ export function AuditLog() {
           </div>
         ) : (
           logs.map((log) => {
-            const info = ACTION_INFO[log.action] || { ...DEFAULT_ACTION_INFO, label: log.action };
+            const info = ACTION_INFO[log.action] || { ...DEFAULT_ACTION_INFO, label: log.action_label || log.action };
             const Icon = info.icon;
             const targetLabel = getTargetLabel(log);
             return (

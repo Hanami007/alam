@@ -6,7 +6,7 @@ import { FIELD_LIMITS } from '@/lib/field-limits';
 import { ModalPortal } from '@/components/ui/modal-portal';
 
 export interface ReportTarget {
-  targetType: 'post' | 'comment';
+  targetType: 'post' | 'poll' | 'comment';
   targetId: number;
   preview: string;
 }
@@ -87,7 +87,7 @@ export function ReportContentDialog({
               </div>
               <div>
                 <h2 id="report-dialog-title" className="text-base font-extrabold text-slate-900">
-                  รายงาน{target.targetType === 'post' ? 'โพสต์' : 'ความคิดเห็น'}
+                  รายงาน{{ post: 'โพสต์', poll: 'โพล', comment: 'ความคิดเห็น' }[target.targetType]}
                 </h2>
                 <p className="text-xs text-slate-500">ผู้ดูแลระบบจะตรวจสอบและซ่อนหรือลบหากไม่เหมาะสม</p>
               </div>

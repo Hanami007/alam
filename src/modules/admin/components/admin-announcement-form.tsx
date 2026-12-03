@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Megaphone, Pin, Send, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { api } from '@/lib/api-client';
 import { FIELD_LIMITS } from '@/lib/field-limits';
@@ -18,6 +18,17 @@ export function AdminAnnouncementForm({ onSuccess }: AdminAnnouncementFormProps)
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [contentWarning, setContentWarning] = useState<ContentWarning | null>(null);
+  // หมวดหมู่ประกาศดึงจาก ms_post_categories (admin_only)
+  const [categoryOptions, setCategoryOptions] = useState<string[]>(['ประกาศทางการ']);
+
+  useEffect(() => {
+    fetch('/api/feed/categories?options=admin')
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) setCategoryOptions(data);
+      })
+      .catch(() => {});
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -112,10 +123,11 @@ export function AdminAnnouncementForm({ onSuccess }: AdminAnnouncementFormProps)
               onChange={(e) => setCategory(e.target.value)}
               className="w-full rounded-2xl border border-slate-200 bg-slate-50/60 p-3 text-xs font-bold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none cursor-pointer"
             >
-              <option value="ประกาศทางการ">📢 ประกาศทางการ</option>
-              <option value="กิจกรรมศิษย์เก่า">🎉 กิจกรรมศิษย์เก่า</option>
-              <option value="รับสมัครงาน">💼 ข่าวรับสมัครงาน</option>
-              <option value="ทุนการศึกษา">🎓 ทุนการศึกษา & สิทธิประโยชน์</option>
+              {categoryOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
             </select>
           </div>
 

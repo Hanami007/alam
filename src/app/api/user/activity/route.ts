@@ -23,7 +23,7 @@ export async function GET(req: Request) {
       });
     }
 
-    const logs = await userDbService.getActivityLog(user.id);
+    const logs = await userDbService.getActivityLogs(user.id);
     return NextResponse.json(logs);
   } catch (err: any) {
     console.error('[API /api/user/activity] Error:', err);

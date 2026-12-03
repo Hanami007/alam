@@ -16,7 +16,7 @@ export async function GET() {
 /**
  * POST /api/shop/sticker
  *   { action: 'draw' }                     — สุ่ม 5 แต้ม (ได้ซ้ำคืน 1 แต้ม)
- *   { action: 'stick', stickerId, toUserId } — แปะบนคำคมของเพื่อน ใช้สติกเกอร์ 1 ชิ้น ไม่เสียแต้ม
+ *   { action: 'stick', stickerId, toUserId } — แปะบนคำคมของเพื่อน ไม่เสียแต้ม (แต่ละแบบแปะได้คนเดียว)
  */
 export async function POST(req: Request) {
   const { user, error } = await requireShopUser();

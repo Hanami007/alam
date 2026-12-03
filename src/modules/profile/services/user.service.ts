@@ -87,7 +87,7 @@ export interface ActivityLogEntry {
   points: number;
   reason: string;
   description: string;
-  createdAt: string;
+  created_at: string;
 }
 
 /**
@@ -172,50 +172,28 @@ export class UserDbService {
   }
 
   /**
-   * ดึงประวัติกิจกรรมและแต้มสะสมของผู้ใช้
+   * ประวัติกิจกรรมของผู้ใช้ (หน้าโปรไฟล์ → /api/user/activity) — อ่านจากสมุดแต้มที่เดียว
+   * เห็นทุกรายการที่ได้/ใช้แต้ม ชื่อรายการจาก ms_point_reasons ต่อท้ายด้วยชื่อโพสต์/โพล/รุ่นที่อ้างถึง (ถ้ายังมีอยู่)
    */
   async getActivityLogs(userId: number): Promise<ActivityLogEntry[]> {
     const { rows } = await pool.query(`
-      SELECT id, points, reason, created_at
-      FROM tr_point_transactions
-      WHERE user_id = $1
-      ORDER BY created_at DESC
-      LIMIT 30
+      SELECT t.id, t.points, t.reason, t.created_at,
+             r.label || COALESCE(': ' || COALESCE(p.title, pl.question, g.label), '') AS description
+      FROM tr_point_transactions t
+      JOIN ms_point_reasons r ON r.code = t.reason
+      LEFT JOIN tr_posts p ON t.reason IN ('comment_post', 'like_post', 'unlike_post') AND p.id::text = t.reference_id
+      LEFT JOIN tr_polls pl ON t.reason IN ('comment_poll', 'like_poll', 'unlike_poll', 'poll_vote') AND pl.id::text = t.reference_id
+      LEFT JOIN ms_generations g ON t.reason = 'unlock_generation' AND g.id::text = t.reference_id
+      WHERE t.user_id = $1
+      ORDER BY t.created_at DESC, t.id DESC
     `, [userId]);
-
-    // ชื่อ reason ต้องตรงกับที่โค้ดบันทึกจริง (เดิมใช้ vote_poll/unlock_photo ซึ่งไม่มีใครบันทึก รายการจริงเลย
-    // ขึ้นเป็น "ได้รับคะแนนกิจกรรม" ทั้งหมด รวมถึงการยกเลิกถูกใจที่ติดลบ) แต้มใช้ค่าจริงจากแถว ไม่เขียนตายตัว
-    const LABELS: Record<string, string> = {
-      comment_post: 'แสดงความคิดเห็นในโพสต์',
-      like_post: 'ถูกใจโพสต์ในกระดานข่าวสาร',
-      unlike_post: 'ยกเลิกถูกใจโพสต์',
-      poll_vote: 'ร่วมโหวตโพลสำรวจความคิดเห็น',
-      hof_vote: 'ร่วมโหวตศิษย์เก่าดีเด่น Hall of Fame',
-      unlock_generation: 'ตอบคำถามปลดล็อกคลังภาพรุ่น',
-      birthday_wish: 'ส่งคำอวยพรวันเกิด',
-      // เมนูละลายแต้ม (shop_ = ใช้แต้ม ไม่นับในแต้มสะสม)
-      shop_star: 'ให้ดาวคำคมเพื่อน',
-      star_received: 'คำคมของคุณได้ดาว',
-      shop_title_create: 'ตั้งฉายาให้เพื่อน',
-      shop_title_agree: 'เห็นด้วยกับฉายาของเพื่อน',
-      shop_title_remove: 'ลบฉายาของตัวเอง',
-      shop_sticker_draw: 'สุ่มสติกเกอร์',
-      shop_sticker_refund: 'สุ่มได้สติกเกอร์ซ้ำ คืนแต้ม',
-      // migration 1750000033000: แต้มที่มีอยู่ก่อนระบบบันทึกรายการแต้ม
-      legacy_balance: 'ยอดแต้มสะสมจากระบบเดิม',
-    };
-    return rows.map((r) => {
-      const signed = r.points > 0 ? `+${r.points}` : String(r.points);
-      const desc = `${LABELS[r.reason] ?? 'คะแนนกิจกรรม'} (${signed} แต้ม)`;
-
-      return {
-        id: r.id,
-        points: r.points,
-        reason: r.reason,
-        description: desc,
-        createdAt: r.created_at,
-      };
-    });
+    return rows.map((r) => ({
+      id: r.id,
+      points: r.points,
+      reason: r.reason,
+      description: r.description,
+      created_at: r.created_at,
+    }));
   }
 
   /**
@@ -436,7 +414,7 @@ export class UserDbService {
     // ลบไฟล์รูปเดิมทิ้ง — ยกเว้นถูกใช้เป็น snapshot ผลประกาศ Hall of Fame อยู่ (ต้องคงไว้ตามวันประกาศ)
     if (previousAvatar) {
       const { rows: inUse } = await pool.query(
-        `SELECT 1 FROM tr_hof_results WHERE snapshot_avatar = $1
+        `SELECT 1 FROM tr_hof_candidates WHERE snapshot_avatar = $1
          UNION ALL SELECT 1 FROM ms_users WHERE avatar_url = $1 LIMIT 1`,
         [previousAvatar]
       );
@@ -461,30 +439,6 @@ export class UserDbService {
       [userId]
     );
     return rows[0] ?? null;
-  }
-
-  /** ดึงประวัติกิจกรรมของผู้ใช้ (รูปแบบข้อความสำเร็จรูป ใช้ใน /api/user/activity) */
-  async getActivityLog(userId: number) {
-    const { rows } = await pool.query(
-      `
-      select description, points, created_at from (
-        select ('คอมเมนต์: ' || left(content, 40)) as description, points_earned as points, created_at
-        from tr_post_interactions where user_id = $1 and type = 'comment'
-        union all
-        select ('โหวตโพล: ' || (select question from tr_polls where id = tr_poll_votes.poll_id)) as description, points_awarded as points, voted_at as created_at
-        from tr_poll_votes where user_id = $1
-        union all
-        select ('โหวต Hall of Fame (' ||
-          case vote_category when 'same_generation' then 'ในรุ่น' else 'นอกรุ่น' end || ')') as description,
-          points, voted_at as created_at
-        from tr_hof_votes where voter_id = $1
-
-      ) activity
-      order by created_at desc
-      `,
-      [userId]
-    );
-    return rows;
   }
 
 }

@@ -3,6 +3,7 @@ import { publicErrorMessage } from '@/lib/api-error';
 import {
   reportDbService,
   type ReportAction,
+  REPORT_TARGET_TYPES,
   type ReportTargetType,
 } from '@/modules/moderation/services/report.service';
 import { NextResponse } from 'next/server';
@@ -30,7 +31,7 @@ export async function GET(req: Request) {
   }
 }
 
-/** PATCH /api/admin/reports { targetType, targetId, action: hide|unhide|delete|dismiss } */
+/** PATCH /api/admin/reports { targetType: post|poll|comment, targetId, action: hide|unhide|delete|dismiss } */
 export async function PATCH(req: Request) {
   const admin = await requireAdmin();
   if (!admin) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -41,7 +42,7 @@ export async function PATCH(req: Request) {
     const targetId = Number(body.targetId);
     const action = body.action as ReportAction;
     if (
-      !['post', 'comment'].includes(targetType) ||
+      !REPORT_TARGET_TYPES.includes(targetType) ||
       !Number.isInteger(targetId) ||
       !['hide', 'unhide', 'delete', 'dismiss'].includes(action)
     ) {
