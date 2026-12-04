@@ -7,6 +7,12 @@ FROM node:20-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
+# Next.js build ด้วย Turbopack ต้องใช้คอมไพเลอร์ SWC แบบ native ของ Alpine (musl) แต่ package-lock.json
+# ที่สร้างบน Windows ไม่มีข้อมูล libc ทำให้ npm ci บน Alpine ติดตั้งตัว gnu (glibc) ซึ่งโหลดไม่ได้
+# → build ล้มด้วย "Turbopack is not supported on this platform ... Only WebAssembly bindings were loaded"
+# (พบ 4 ธ.ค. 2569) ติดตั้งตัว musl ที่ตรงกับเวอร์ชัน next เพิ่มเสมอ — ไม่ขึ้นกับว่า lockfile ถูกสร้างจากเครื่องไหน
+RUN npm install --no-save --no-audit --no-fund \
+      "@next/swc-linux-$(node -p "process.arch === 'arm64' ? 'arm64' : 'x64'")-musl@$(node -p "require('next/package.json').version")"
 
 # ─────────────────────────────────────────────────────────────────
 # Stage 2: build แอป (Next.js standalone output)
