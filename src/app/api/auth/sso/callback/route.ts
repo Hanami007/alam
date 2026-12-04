@@ -1,9 +1,9 @@
 import { cookies } from 'next/headers';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { createSession, SESSION_MAX_AGE_SECONDS } from '@/lib/auth';
 import { pool } from '@/lib/db';
 import { FIELD_LIMITS } from '@/lib/field-limits';
-import { exchangeSsoCode, ssoClientId } from '@/lib/sso';
+import { exchangeSsoCode, redirectWithinSite, ssoClientId } from '@/lib/sso';
 import { notificationDbService } from '@/modules/notifications/services/notification.service';
 
 /**
@@ -17,7 +17,7 @@ import { notificationDbService } from '@/modules/notifications/services/notifica
  * นักศึกษา (studentID อย่างเดียว) ไม่รองรับ: มหาวิทยาลัยลบบัญชี SSO หลังจบการศึกษา ให้สมัครสมาชิกของเว็บแทน
  */
 export async function GET(req: NextRequest) {
-  const to = (path: string) => NextResponse.redirect(new URL(path, req.url));
+  const to = redirectWithinSite;
 
   const clientId = ssoClientId();
   if (!clientId) return to('/login?sso_error=not_configured');
