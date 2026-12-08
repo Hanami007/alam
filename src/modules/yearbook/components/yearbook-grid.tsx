@@ -35,7 +35,18 @@ import { resizeImageToDataUrl } from '@/lib/image-resize';
 import { FIELD_LIMITS } from '@/lib/field-limits';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
-import { StickerFace, StickerScatter } from '@/modules/shop/components/shop-parts';
+import { StickerFace, StickerScatter, type ScatterPiece } from '@/modules/shop/components/shop-parts';
+
+/** เหรียญดาวเด่น 3 อันดับแรก — แสดงตอนเรียง "ดาวมากสุด" */
+const MEDALS = [
+  { emoji: '🥇', ring: 'bg-yellow-300' },
+  { emoji: '🥈', ring: 'bg-slate-200' },
+  { emoji: '🥉', ring: 'bg-orange-200' },
+];
+
+/** ราคาลบสติกเกอร์ที่เพื่อนแปะ — ต้องตรงกับ SHOP_PRICES.stickerRemove / stickerRemoveRefund ใน shop.service */
+const STICKER_REMOVE_COST = 5;
+const STICKER_REMOVE_REFUND = 1;
 import { DatePicker } from '@/components/ui/date-picker';
 
 export interface YearbookAlumnus {
@@ -62,6 +73,8 @@ export interface YearbookAlumnus {
   titles?: { label: string; isFeatured: boolean; voteCount: number }[];
   /** สติกเกอร์ที่เพื่อนแปะบนคำคม (จากเมนูละลายแต้ม) — แบบเดียวกันรวมเป็น count */
   stickers?: { id: number; name: string; imageUrl: string | null; emoji: string | null; rarity: string; count: number }[];
+  /** สติกเกอร์ทีละชิ้น ใหม่สุดก่อน พร้อมคนแปะ (ป๊อปอัปแปะรอบการ์ด / เจ้าของลบออกได้) */
+  placements?: ScatterPiece[];
   isAvailableForMentorship?: boolean;
 }
 
@@ -190,6 +203,7 @@ export function YearbookGrid() {
               starCount: item.starCount ?? 0,
               titles: Array.isArray(item.titles) ? item.titles : [],
               stickers: Array.isArray(item.stickers) ? item.stickers : [],
+              placements: Array.isArray(item.placements) ? item.placements : [],
               isAvailableForMentorship: Boolean(item.isAvailableForMentorship),
             };
           });
@@ -258,6 +272,36 @@ export function YearbookGrid() {
       setStatusAlert({ type: 'error', message: err.message || 'ให้ดาวไม่สำเร็จ' });
     } finally {
       setGivingStarId(null);
+    }
+  };
+
+  // เจ้าของคำคมลบสติกเกอร์ที่เพื่อนแปะ (ระบบเดียวกับเมนูละลายแต้ม: 5 แต้ม คืนคนแปะ 1 แต้ม)
+  const handleRemoveSticker = async (alumnus: YearbookAlumnus, placementId: number): Promise<true | string> => {
+    try {
+      const res = await fetch('/api/shop/sticker', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'remove', placementId }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'ลบสติกเกอร์ไม่สำเร็จ');
+      // เอาชิ้นนั้นออกจากรายการ และนับจำนวนต่อแบบใหม่ (แถวสติกเกอร์บนการ์ด)
+      const strip = (a: YearbookAlumnus): YearbookAlumnus => {
+        if (String(a.id) !== String(alumnus.id)) return a;
+        const placements = (a.placements ?? []).filter((p) => p.placementId !== placementId);
+        const removed = (a.placements ?? []).find((p) => p.placementId === placementId);
+        const stickers = (a.stickers ?? [])
+          .map((st) => (removed && st.id === removed.id ? { ...st, count: st.count - 1 } : st))
+          .filter((st) => st.count > 0);
+        return { ...a, placements, stickers };
+      };
+      setAlumniList((prev) => prev.map(strip));
+      setSelectedAlumnus((prev) => (prev ? strip(prev) : prev));
+      notifyPointsUpdated(0); // แถบเมนู/โปรไฟล์ดึงแต้มใหม่
+      return true;
+    } catch (err: any) {
+      // ป๊อปอัปไม่มีที่แสดง statusAlert — ส่งข้อความกลับไปโชว์ในกล่องยืนยันข้างสติกเกอร์แทน
+      return err.message || 'ลบสติกเกอร์ไม่สำเร็จ';
     }
   };
 
@@ -486,6 +530,19 @@ export function YearbookGrid() {
     // ดาวมากสุด → น้อยสุด (ดาวเท่ากันคงลำดับเดิม = ล่าสุดก่อน)
     return sortBy === 'stars' ? [...matched].sort((a, b) => (b.starCount ?? 0) - (a.starCount ?? 0)) : matched;
   }, [searchQuery, selectedGeneration, selectedCareer, selectedProvince, alumniList, sortBy]);
+
+  // เหรียญ 🥇🥈🥉 ตอนเรียง "ดาวมากสุด" (ย้ายมาจากโหมดส่งดาวในหน้าละลายแต้ม)
+  // อันดับนับทั้งหนังสือรุ่น ไม่ขึ้นกับตัวกรอง · ต้องมีดาวอย่างน้อย 1 ดวง · ดาวเท่ากันใครอยู่ก่อนในรายการได้อันดับดีกว่า
+  const medalRankOf = useMemo(() => {
+    const ranks = new Map<string, number>();
+    if (sortBy !== 'stars') return ranks;
+    [...alumniList]
+      .filter((a) => (a.starCount ?? 0) > 0)
+      .sort((a, b) => (b.starCount ?? 0) - (a.starCount ?? 0))
+      .slice(0, 3)
+      .forEach((a, i) => ranks.set(String(a.id), i + 1));
+    return ranks;
+  }, [alumniList, sortBy]);
 
   const isFiltered =
     searchQuery.trim() !== '' ||
@@ -718,14 +775,28 @@ export function YearbookGrid() {
             const pastelRing = isMe ? 'ring-amber-300' : PASTEL_RINGS[idx % PASTEL_RINGS.length];
             const pastelBadge = isMe ? 'bg-amber-100 text-amber-700 border-amber-200' : PASTEL_BADGES[idx % PASTEL_BADGES.length];
 
+            const medalRank = medalRankOf.get(String(alumnus.id));
+            const medal = medalRank ? MEDALS[medalRank - 1] : null;
+
             return (
               <div
                 key={alumnus.id}
                 onClick={() => setSelectedAlumnus(alumnus)}
-                className={`group relative flex flex-row items-stretch gap-0 bg-gradient-to-r ${pastelGrad} border border-white/80 rounded-2xl shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 cursor-pointer overflow-hidden`}
+                className={`group relative isolate flex flex-row items-stretch gap-0 bg-gradient-to-r ${pastelGrad} border border-white/80 rounded-2xl shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 cursor-pointer overflow-hidden`}
               >
                 {/* Decorative blob */}
                 <div className="absolute -right-6 -bottom-6 h-20 w-20 rounded-full bg-white/40 blur-xl pointer-events-none" />
+
+                {/* เหรียญดาวเด่น (เฉพาะตอนเรียงดาวมากสุด) มุมขวาบน */}
+                {medal && (
+                  <span
+                    className={`absolute right-2.5 top-2.5 z-20 flex h-11 w-11 rotate-6 items-center justify-center rounded-full border-2 border-white text-[28px] ${medal.ring}`}
+                    title={`ดาวเด่นอันดับ ${medalRank}`}
+                    aria-label={`ดาวเด่นอันดับ ${medalRank}`}
+                  >
+                    {medal.emoji}
+                  </span>
+                )}
 
                 {/* 1. รูปภาพสี่เหลี่ยม (ด้านซ้าย ยืดเต็มความสูง มี rounded ซ้ายตามการ์ด) */}
                 <div className="relative shrink-0 w-[96px] sm:w-[110px] overflow-hidden rounded-l-2xl">
@@ -743,7 +814,7 @@ export function YearbookGrid() {
                 </div>
 
                 {/* RIGHT: badge + ชื่อ + คำคม · ปุ่มดาวตรึงมุมขวาล่างทุกการ์ด (เว้นที่ด้านล่างไว้ให้) */}
-                <div className="flex flex-col min-w-0 flex-1 gap-1.5 relative z-10 px-4 pt-3.5 pb-11 justify-center">
+                <div className={`flex flex-col min-w-0 flex-1 gap-1.5 relative z-10 pl-4 pt-3.5 pb-11 justify-center ${medal ? 'pr-14' : 'pr-4'}`}>
                   {/* 2. รุ่น Badge + สถานะ */}
                   <div className="flex flex-wrap items-center gap-1.5">
                     {alumnus.generation && (
@@ -824,6 +895,7 @@ export function YearbookGrid() {
               currentUser &&
               (String(alumnus.id) === String(currentUser.id) || alumnus.studentId === currentUser.student_id);
             const pastelRing = isMe ? 'ring-amber-300' : PASTEL_RINGS[idx % PASTEL_RINGS.length];
+            const medalRank = medalRankOf.get(String(alumnus.id));
 
             return (
               <div
@@ -844,6 +916,11 @@ export function YearbookGrid() {
                     <div className="flex flex-wrap items-center gap-1.5">
                       {/* 2. ชื่อ */}
                       <h4 className="text-sm sm:text-base font-bold text-slate-800 truncate">
+                        {medalRank && (
+                          <span className="mr-1" title={`ดาวเด่นอันดับ ${medalRank}`} aria-label={`ดาวเด่นอันดับ ${medalRank}`}>
+                            {MEDALS[medalRank - 1].emoji}
+                          </span>
+                        )}
                         {alumnus.name} {alumnus.nickname ? `(${alumnus.nickname})` : ''}
                       </h4>
                       {/* 3. รุ่น */}
@@ -1346,7 +1423,20 @@ export function YearbookGrid() {
             </div>
 
             {/* สติกเกอร์ที่เพื่อนแปะ — อยู่นอกกล่องที่เลื่อนได้ จึงยื่นออกนอกขอบการ์ดได้ */}
-            <StickerScatter key={String(selectedAlumnus.id)} stickers={selectedAlumnus.stickers} />
+            <StickerScatter
+              key={String(selectedAlumnus.id)}
+              pieces={selectedAlumnus.placements}
+              removal={
+                isOwnEntry(selectedAlumnus)
+                  ? {
+                      cost: STICKER_REMOVE_COST,
+                      refund: STICKER_REMOVE_REFUND,
+                      canAfford: true, // หนังสือรุ่นไม่ได้โหลดแต้มคงเหลือ — server ตรวจและแจ้งเองถ้าแต้มไม่พอ
+                      onRemove: (placementId) => handleRemoveSticker(selectedAlumnus, placementId),
+                    }
+                  : undefined
+              }
+            />
             </div>
           </div>
         </ModalPortal>

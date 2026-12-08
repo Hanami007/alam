@@ -22,6 +22,8 @@ const POINT_REASON_LABEL: Record<string, { icon: string; label: string }> = {
   shop_title_remove: { icon: '🗑️', label: 'ลบฉายา' },
   shop_sticker_draw: { icon: '🎁', label: 'สุ่มสติกเกอร์' },
   shop_sticker_refund: { icon: '♻️', label: 'ได้สติกเกอร์ซ้ำ คืนแต้ม' },
+  shop_sticker_remove: { icon: '🧽', label: 'ลบสติกเกอร์ที่เพื่อนแปะ' },
+  shop_sticker_remove_refund: { icon: '↩️', label: 'สติกเกอร์ที่คุณแปะถูกลบ คืนแต้ม' },
   admin_grant: { icon: '🎁', label: 'แต้มพิเศษจากผู้ดูแลระบบ' },
 };
 
@@ -385,7 +387,8 @@ export function RulesDialog({
  * ช่องวางสติกเกอร์ตามขอบการ์ดป๊อปอัป บางชิ้นยื่นออกนอกกรอบ (เลี่ยงปุ่มปิดมุมขวาบน และปุ่มให้ดาวกลางล่าง)
  * มุมเอียง/ขนาด (คละ 48–68px) กำหนดไว้ตายตัว ไม่สุ่ม — เปิดกี่ครั้งก็แปะที่เดิม เหมือนสติกเกอร์ที่แปะไว้จริง
  */
-const STICKER_SLOTS: { top: string; side: 'left' | 'right'; x: number; rot: number; size: number }[] = [
+type StickerSlot = { top: string; side: 'left' | 'right'; x: number; rot: number; size: number };
+const STICKER_SLOTS: StickerSlot[] = [
   { top: '-4%', side: 'left', x: 22, rot: -14, size: 64 },
   { top: '20%', side: 'right', x: -30, rot: 12, size: 56 },
   { top: '13%', side: 'left', x: -28, rot: 9, size: 60 },
@@ -399,79 +402,171 @@ const STICKER_SLOTS: { top: string; side: 'left' | 'right'; x: number; rot: numb
   { top: '29%', side: 'left', x: -12, rot: 18, size: 56 },
   { top: '82%', side: 'left', x: -26, rot: -10, size: 58 },
 ];
-/** แปะซ้ำได้สูงสุดกี่ชิ้นต่อแบบ (ได้ ×5 ก็แปะให้เห็น 3 ชิ้น พอให้รู้ว่าเยอะ) */
-const MAX_COPIES = 3;
+/**
+ * ตำแหน่งชิ้นที่ i: 12 ชิ้นแรกใช้ช่องที่จัดไว้ · ชิ้นถัดไปคำนวณจากลำดับ (ตายตัว ไม่สุ่ม เปิดกี่ครั้งก็ที่เดิม)
+ * กระจายรอบขอบ: ซ้าย → ขวา → ขอบบน → ขอบล่าง วนไป · ขอบบนห่างมุม 96–151px (เลี่ยงปุ่มปิด) · ขอบล่างชิดมุม ≤ 47px (เลี่ยงปุ่มให้ดาวกลางล่าง)
+ */
+function stickerSlot(i: number): StickerSlot {
+  if (i < STICKER_SLOTS.length) return STICKER_SLOTS[i];
+  const k = i - STICKER_SLOTS.length;
+  const side: StickerSlot['side'] = k % 2 === 0 ? 'left' : 'right';
+  const rot = ((k * 47) % 41) - 20; // -20…20 องศา
+  const size = 46 + ((k * 13) % 19); // 46…64 px
+  const edge = Math.floor(k / 2) % 4; // 0,1 = ขอบข้าง · 2 = ขอบบน · 3 = ขอบล่าง
+  if (edge === 2) return { top: '-5%', side, x: 96 + ((k * 29) % 56), rot, size };
+  if (edge === 3) return { top: '93%', side, x: 4 + ((k * 31) % 44), rot, size };
+  // ขอบข้าง: ไล่ความสูงแบบกระจาย (ก้าว 37% วน) และยื่นออกนอกกรอบคละกัน
+  return { top: `${4 + ((k * 37) % 86)}%`, side, x: -(8 + ((k * 17) % 26)), rot, size };
+}
 
-/** สติกเกอร์ที่ถูกแปะบนคำคม (แบบเดียวกันรวมเป็น count) */
-export type ScatterSticker = Pick<ShopSticker, 'id' | 'name' | 'imageUrl' | 'emoji'> & { count: number };
+/** สติกเกอร์ 1 ชิ้นที่ถูกแปะบนคำคม (มี placementId/fromName เมื่อรู้ว่าใครแปะ) */
+export type ScatterPiece = Pick<ShopSticker, 'id' | 'name' | 'imageUrl' | 'emoji'> & {
+  placementId?: number;
+  fromName?: string | null;
+};
+
+/** ตัวเลือกให้เจ้าของคำคมลบสติกเกอร์ (ส่งมาเฉพาะป๊อปอัปการ์ดของตัวเอง) */
+export interface StickerRemoval {
+  cost: number;
+  refund: number;
+  canAfford: boolean;
+  /** true = ลบสำเร็จ (ผู้เรียกอัปเดตข้อมูลเอง) · ข้อความ = ไม่สำเร็จ ให้โชว์ในกล่องยืนยัน · false = ไม่สำเร็จ แจ้งเองแล้ว */
+  onRemove: (placementId: number) => Promise<boolean | string>;
+}
 
 /**
- * สติกเกอร์จากเพื่อน แปะกระจายตามขอบการ์ดป๊อปอัป — ชี้/แตะเพื่อดูชื่อ
+ * สติกเกอร์จากเพื่อน แปะกระจายตามขอบการ์ดป๊อปอัป — ชี้/แตะเพื่อดูชื่อและคนแปะ
+ * การ์ดของตัวเอง (ส่ง removal) มีปุ่ม "ลบออก" พร้อมยืนยันก่อนหักแต้ม แบบเดียวกับลบฉายา
  * ใช้ในป๊อปอัปหนังสือรุ่นและหน้าละลายแต้ม: วางไว้ในกรอบนอกที่ไม่ตัดขอบ (relative) เพื่อให้ยื่นออกนอกการ์ดได้
  */
-export function StickerScatter({ stickers }: { stickers?: ScatterSticker[] }) {
+export function StickerScatter({ pieces, removal }: { pieces?: ScatterPiece[]; removal?: StickerRemoval }) {
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
-  if (!stickers || stickers.length === 0) return null;
+  const [confirmIdx, setConfirmIdx] = useState<number | null>(null);
+  const [removingId, setRemovingId] = useState<number | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  if (!pieces || pieces.length === 0) return null;
 
-  // แบบเดียวกันแปะหลายครั้ง → แปะซ้ำให้เห็นจริง (สลับแบบกันไปมา ไม่ให้ชิ้นซ้ำกองติดกัน)
-  const pieces: { sticker: ScatterSticker; copy: number }[] = [];
-  for (let copy = 0; copy < MAX_COPIES; copy++) {
-    for (const st of stickers) if (st.count > copy) pieces.push({ sticker: st, copy });
+  // แสดงครบทุกชิ้น (ใหม่สุดก่อน ตามที่ API เรียงมา) — เกิน 12 ช่องแรกใช้ตำแหน่งจากสูตร
+  const shown = pieces;
+
+  function close() {
+    setActiveIdx(null);
+    setConfirmIdx(null);
+    setRemoveError(null);
   }
-  const shown = pieces.slice(0, STICKER_SLOTS.length);
-  const hidden = pieces.length - shown.length;
+
+  async function confirmRemove(placementId: number) {
+    if (!removal || removingId !== null) return;
+    setRemovingId(placementId);
+    try {
+      const result = await removal.onRemove(placementId);
+      if (result === true) close();
+      else if (typeof result === 'string') setRemoveError(result);
+    } finally {
+      setRemovingId(null);
+    }
+  }
 
   return (
     // --out: สัดส่วนที่ยื่นออกนอกการ์ด — มือถือการ์ดชิดขอบจอ ยื่นแค่ครึ่งเดียวไม่ให้หลุดจอ
     <div className="pointer-events-none absolute inset-0 z-[5] [--out:0.45] sm:[--out:1]" aria-label="สติกเกอร์จากเพื่อน">
-      {shown.map(({ sticker, copy }, i) => {
-        const slot = STICKER_SLOTS[i];
-        const open = activeIdx === i;
-        const label = `${sticker.name}${sticker.count > 1 ? ` ×${sticker.count}` : ''}`;
+      {shown.map((piece, i) => {
+        const slot = stickerSlot(i);
+        const open = activeIdx === i || confirmIdx === i;
+        const confirming = confirmIdx === i;
+        const canRemove = Boolean(removal && piece.placementId);
+        const below = parseFloat(slot.top) < 20; // แถวบนโชว์กล่องข้อมูลด้านล่าง ไม่ให้พ้นจอ
         return (
-          <button
-            key={`${sticker.id}-${copy}`}
-            type="button"
-            aria-label={`สติกเกอร์ ${label}`}
-            onClick={() => setActiveIdx(open ? null : i)}
-            onBlur={() => setActiveIdx((cur) => (cur === i ? null : cur))}
-            className="group pointer-events-auto absolute cursor-pointer animate-shop-pop focus:outline-none"
+          <div
+            key={piece.placementId ?? `${piece.id}-${i}`}
+            className={`group pointer-events-auto absolute animate-shop-pop ${open ? 'z-20' : 'hover:z-20'}`}
             style={{
               top: slot.top,
               [slot.side]: slot.x < 0 ? `calc(var(--out) * ${slot.x}px)` : slot.x,
               animationDelay: `${i * 70}ms`,
             }}
           >
-            <span
-              className="block transition-transform duration-200 group-hover:scale-125 group-focus-visible:scale-125"
-              style={{
-                transform: `rotate(${slot.rot}deg)`,
-                // ขอบขาวแบบสติกเกอร์ไดคัท
-                filter:
-                  'drop-shadow(1.5px 0 0 #fff) drop-shadow(-1.5px 0 0 #fff) drop-shadow(0 1.5px 0 #fff) drop-shadow(0 -1.5px 0 #fff) drop-shadow(0 2px 2px rgba(15,23,42,0.18))',
+            <button
+              type="button"
+              aria-label={`สติกเกอร์ ${piece.name}${piece.fromName ? ` แปะโดย ${piece.fromName}` : ''}`}
+              aria-expanded={open}
+              onClick={() => {
+                setConfirmIdx(null);
+                setActiveIdx(open ? null : i);
               }}
+              className="block cursor-pointer focus:outline-none"
             >
-              <StickerFace sticker={sticker} size={slot.size} />
-            </span>
-            <span
+              <span
+                className="block transition-transform duration-200 group-hover:scale-125 group-focus-within:scale-125"
+                style={{
+                  transform: `rotate(${slot.rot}deg)`,
+                  // ขอบขาวแบบสติกเกอร์ไดคัท
+                  filter:
+                    'drop-shadow(1.5px 0 0 #fff) drop-shadow(-1.5px 0 0 #fff) drop-shadow(0 1.5px 0 #fff) drop-shadow(0 -1.5px 0 #fff) drop-shadow(0 2px 2px rgba(15,23,42,0.18))',
+                }}
+              >
+                <StickerFace sticker={piece} size={slot.size} />
+              </span>
+            </button>
+
+            {/* กล่องข้อมูล: ชื่อ · คนแปะ · (การ์ดตัวเอง) ปุ่มลบ — ใช้ padding แทน margin ให้เลื่อนเมาส์จากสติกเกอร์เข้ากล่องได้ไม่หลุด */}
+            <div
               role="tooltip"
-              className={`pointer-events-none absolute z-10 whitespace-nowrap rounded-full bg-slate-900 px-2.5 py-1 text-xs font-bold text-white transition-opacity ${
-                // แถวบนโชว์ป้ายด้านล่าง / ชิดฝั่งเดียวกับสติกเกอร์ — ไม่ให้ล้นขอบการ์ดแล้วโดนตัด
-                parseFloat(slot.top) < 20 ? 'top-full mt-1.5' : 'bottom-full mb-1.5'
-              } ${slot.side === 'left' ? 'left-0' : 'right-0'} ${
-                open ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'
-              }`}
+              className={`absolute ${below ? 'top-full pt-1.5' : 'bottom-full pb-1.5'} ${
+                slot.side === 'left' ? 'left-0' : 'right-0'
+              } transition-opacity ${open ? 'visible opacity-100' : 'invisible opacity-0 group-hover:visible group-hover:opacity-100'}`}
             >
-              {label}
-            </span>
-          </button>
+              <div className="w-max max-w-[220px] rounded-2xl bg-slate-900 px-3 py-2 text-left text-xs text-white">
+                <p className="font-bold">{piece.name}</p>
+                <p className="text-white/70">แปะโดย {piece.fromName ?? 'ผู้ใช้ที่ลบบัญชีแล้ว'}</p>
+
+                {canRemove && removal && !confirming && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRemoveError(null);
+                      setConfirmIdx(i);
+                    }}
+                    className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 font-bold text-white hover:bg-rose-500 cursor-pointer"
+                  >
+                    🗑️ ลบออก · 🪙{removal.cost}
+                  </button>
+                )}
+
+                {canRemove && removal && confirming && (
+                  <div className="mt-1.5 space-y-1.5 rounded-xl bg-white/10 p-2">
+                    <p className="font-semibold">
+                      ลบสติกเกอร์นี้? ใช้ {removal.cost} แต้ม
+                      <span className="block text-white/70">
+                        (คืนให้ {piece.fromName ?? 'คนแปะ'} {removal.refund} แต้ม)
+                      </span>
+                    </p>
+                    {!removal.canAfford && <p className="font-bold text-rose-300">แต้มไม่พอ ต้องใช้ {removal.cost} แต้ม</p>}
+                    {removeError && <p className="font-bold text-rose-300">{removeError}</p>}
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!removal.canAfford || removingId !== null}
+                        onClick={() => confirmRemove(piece.placementId!)}
+                        className="rounded-full bg-rose-500 px-3 py-1 font-bold text-white hover:bg-rose-400 disabled:opacity-40 cursor-pointer"
+                      >
+                        {removingId === piece.placementId ? 'กำลังลบ…' : 'ลบ'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmIdx(null)}
+                        className="rounded-full px-2 py-1 font-semibold text-white/80 hover:text-white cursor-pointer"
+                      >
+                        ยกเลิก
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         );
       })}
-      {hidden > 0 && (
-        <span className="absolute bottom-4 left-4 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700">
-          +{hidden} ชิ้น
-        </span>
-      )}
     </div>
   );
 }

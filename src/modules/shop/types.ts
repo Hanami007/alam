@@ -2,10 +2,15 @@
 
 export type StickerRarity = 'common' | 'rare' | 'legendary';
 
+/** ชื่อและสีประจำระดับ: R = เงิน, SR = ม่วง, SSR = ทอง (ใช้ทั้งป้าย ขอบการ์ดอัลบั้ม และหน้าแอดมิน) */
 export const RARITY_STYLE: Record<StickerRarity, { label: string; badge: string; frame: string }> = {
-  common: { label: 'ธรรมดา', badge: 'bg-slate-100 text-slate-600', frame: 'border-slate-200 bg-white' },
-  rare: { label: 'หายาก', badge: 'bg-sky-100 text-sky-700', frame: 'border-sky-200 bg-sky-50/60' },
-  legendary: { label: 'ตำนาน', badge: 'bg-amber-100 text-amber-700', frame: 'border-amber-300 bg-gradient-to-br from-amber-50 to-pink-50' },
+  common: { label: 'R', badge: 'bg-slate-200 text-slate-700', frame: 'border-slate-300 bg-gradient-to-br from-white to-slate-100' },
+  rare: { label: 'SR', badge: 'bg-violet-500 text-white', frame: 'border-violet-400 bg-gradient-to-br from-violet-50 to-fuchsia-50' },
+  legendary: {
+    label: 'SSR',
+    badge: 'bg-gradient-to-r from-yellow-300 via-amber-400 to-yellow-500 text-amber-950',
+    frame: 'border-yellow-400 bg-gradient-to-br from-yellow-50 via-amber-100 to-yellow-200',
+  },
 };
 
 export interface ShopSticker {
@@ -28,6 +33,12 @@ export interface ShopTitle {
   value: number;
 }
 
+export interface StickerPlacement extends ShopSticker {
+  placementId: number;
+  fromUserId: number;
+  fromName: string | null;
+}
+
 export interface ShopQuote {
   userId: number;
   name: string;
@@ -39,6 +50,8 @@ export interface ShopQuote {
   starredToday: boolean;
   titles: ShopTitle[];
   stickers: (ShopSticker & { count: number })[];
+  /** สติกเกอร์ทีละชิ้น ใหม่สุดก่อน พร้อมคนแปะ (ป๊อปอัปแปะรอบการ์ด / เจ้าของลบออกได้) */
+  placements: StickerPlacement[];
 }
 
 export interface PointHistoryItem {
@@ -59,6 +72,8 @@ export interface ShopOverview {
     titleVotesToActivate: number;
     stickerDraw: number;
     stickerDuplicateRefund: number;
+    stickerRemove: number;
+    stickerRemoveRefund: number;
   };
   odds: Record<StickerRarity, number>;
   quotes: ShopQuote[];
