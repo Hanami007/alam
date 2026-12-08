@@ -33,9 +33,9 @@ const CAPSULES = [
 
 /** สีแคปซูลที่หล่นออกมา = ใบ้ระดับความหายาก */
 const DROP_COLOR: Record<StickerRarity, string> = {
-  common: '#7DD3FC',
-  rare: '#A78BFA',
-  legendary: 'linear-gradient(135deg, #FDE047, #F59E0B 45%, #F472B6)',
+  common: '#CBD5E1', // R เงิน
+  rare: '#A78BFA', // SR ม่วง
+  legendary: 'linear-gradient(135deg, #FEF08A, #FACC15 40%, #D97706)', // SSR ทอง
 };
 
 function Capsule({ color, size, style, className = '' }: { color: string; size: number; style?: CSSProperties; className?: string }) {
@@ -205,13 +205,17 @@ export function GachaRevealDialog({
   // ลำแสงหมุนหลังสติกเกอร์ (ซ้ำเป็นแฉกเท่าๆ กัน) — ธรรมดาไม่มี
   const rays =
     r === 'legendary'
-      ? 'repeating-conic-gradient(from 0deg, #FDE047 0deg 9deg, transparent 9deg 22.5deg, #F9A8D4 22.5deg 31.5deg, transparent 31.5deg 45deg)'
+      ? 'repeating-conic-gradient(from 0deg, #FDE047 0deg 9deg, transparent 9deg 22.5deg, #F59E0B 22.5deg 31.5deg, transparent 31.5deg 45deg)'
       : r === 'rare'
         ? 'repeating-conic-gradient(from 0deg, #C4B5FD 0deg 8deg, transparent 8deg 22.5deg, #7DD3FC 22.5deg 30.5deg, transparent 30.5deg 45deg)'
         : null;
   const frame =
-    r === 'legendary' ? 'border-amber-300 bg-amber-50' : r === 'rare' ? 'border-violet-200 bg-violet-50' : 'border-sky-200 bg-sky-50';
-  const headline = r === 'legendary' ? 'แจ็กพอต!!' : r === 'rare' ? 'ของหายาก!' : isDuplicate ? 'ได้ซ้ำ!' : 'ได้ของใหม่!';
+    r === 'legendary'
+      ? 'border-yellow-400 bg-gradient-to-b from-yellow-50 via-amber-50 to-yellow-100'
+      : r === 'rare'
+        ? 'border-violet-400 bg-violet-50'
+        : 'border-slate-300 bg-slate-50';
+  const headline = r === 'legendary' ? 'SSR แจ็กพอต!!' : r === 'rare' ? 'ได้ SR!' : isDuplicate ? 'ได้ซ้ำ!' : 'ได้ของใหม่!';
 
   return (
     <ModalPortal>

@@ -139,7 +139,7 @@ export function StickerManager() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-slate-900">สติกเกอร์ในตู้สุ่ม</h2>
-          <p className="text-xs text-slate-500">สมาชิกสุ่มได้ที่เมนูละลายแต้ม (5 แต้มต่อครั้ง) · โอกาส ธรรมดา 70% · หายาก 25% · ตำนาน 5%</p>
+          <p className="text-xs text-slate-500">สมาชิกสุ่มได้ที่เมนูละลายแต้ม (5 แต้มต่อครั้ง) · โอกาส R 70% · SR 25% · SSR 5%</p>
         </div>
         <div className="flex gap-1.5">
           {activeByRarity.map(({ r, n }) => (
