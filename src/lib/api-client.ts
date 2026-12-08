@@ -62,9 +62,21 @@ export const api = {
 
   // Hall of Fame API
   hof: {
-    // /api/hof คืน { candidates, campaignStatus, campaignTitle } ไม่ใช่ array เปล่าๆ แล้ว
+    // /api/hof คืน { candidates, campaign, me (ตั๋วโหวตของฉัน), voterCount } — ดู src/app/api/hof/route.ts
     getCandidates: () =>
-      fetchJson<{ candidates: any[]; campaignStatus: 'open' | 'closed'; campaignTitle: string | null }>('/api/hof'),
+      fetchJson<{
+        candidates: import('@/modules/hall-of-fame/hof-vote').HofCandidateApiRow[];
+        campaign: { id: number; title: string; status: 'open' | 'closed'; periodEnd: string | null } | null;
+        me: {
+          userId: number;
+          generationId: number | null;
+          generationNumber: number | null;
+          votes: { same_generation: number | null; other_generation: number | null };
+        } | null;
+        voterCount: number;
+        campaignStatus: 'open' | 'closed';
+        campaignTitle: string | null;
+      }>('/api/hof'),
   },
 
   // Gallery & Photo Archive API

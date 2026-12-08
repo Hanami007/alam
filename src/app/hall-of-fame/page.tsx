@@ -1,69 +1,50 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { HallOfFameGrid } from '@/modules/hall-of-fame/components/hall-of-fame-grid';
+import { useEffect, useState } from 'react';
+import { HallOfFameGrid, type HofPageData } from '@/modules/hall-of-fame/components/hall-of-fame-grid';
+import { toHofCandidate } from '@/modules/hall-of-fame/hof-vote';
 import { AppShell } from '@/components/layout/app-shell';
 import { api } from '@/lib/api-client';
 
 export default function HallOfFamePage() {
-  const [candidates, setCandidates] = useState<any[]>([]);
-  const [campaignStatus, setCampaignStatus] = useState<'open' | 'closed'>('closed');
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<HofPageData | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    async function loadCandidates() {
-      try {
-        setLoading(true);
-        const res = await api.hof.getCandidates();
-        // /api/hof เดิมคืน array ตรงๆ ตอนนี้เปลี่ยนเป็น { candidates, campaignStatus } เพื่อให้
-        // หน้านี้รู้ว่าตอนนี้เปิดโหวตอยู่ไหม — เผื่อ response เก่าที่ยังเป็น array (เช่น cache ค้าง) ไว้ด้วย
-        const data = Array.isArray(res) ? res : res?.candidates;
-        setCampaignStatus(!Array.isArray(res) && res?.campaignStatus === 'open' ? 'open' : 'closed');
-        if (Array.isArray(data)) {
-          const formatted = data.map((p: any) => {
-            const genLabel: string = p.generation || p.generation_label || '';
-            const genMatch = genLabel.match(/(\d+)/);
-            const generationNumber = genMatch ? parseInt(genMatch[1], 10) : undefined;
-
-            return {
-              id: p.id,
-              name: p.name,
-              studentId: p.studentId || p.student_id || undefined,
-              company: p.company || '',
-              position: p.position || p.occupation || 'ศิษย์เก่า',
-              avatar_url: p.avatarUrl || p.avatar_url || p.image || '',
-              description: p.achievement || p.description || '',
-              generation_label: genLabel,
-              generationNumber,
-              votes: typeof p.hofPoints === 'number' ? p.hofPoints : (typeof p.hof_points === 'number' ? p.hof_points : 0),
-              employmentType: p.employmentType || p.employment_type || undefined,
-            };
-          });
-          setCandidates(formatted);
-        }
-      } catch (err) {
+    api.hof
+      .getCandidates()
+      .then((res) =>
+        setData({
+          candidates: (res?.candidates ?? []).map(toHofCandidate),
+          campaign: res?.campaign ?? null,
+          me: res?.me ?? null,
+          voterCount: res?.voterCount ?? 0,
+        })
+      )
+      .catch((err) => {
         console.error('[HallOfFamePage] Error fetching candidates:', err);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    loadCandidates();
+        setFailed(true);
+      });
   }, []);
 
   return (
     <AppShell>
-      {loading ? (
-        <div className="space-y-6 animate-pulse">
-          <div className="h-28 rounded-3xl bg-slate-200/70" />
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {[1, 2, 3, 4, 5, 6].map((i) => (
-              <div key={i} className="h-80 rounded-3xl bg-slate-200/70" />
-            ))}
+      {failed ? (
+        <div className="mx-auto max-w-md rounded-3xl border border-rose-100 bg-white p-10 text-center shadow-xs">
+          <p className="text-base font-bold text-slate-800">โหลดข้อมูลศิษย์เก่าดีเด่นไม่สำเร็จ</p>
+          <p className="mt-1 text-sm text-slate-500">ลองรีเฟรชหน้านี้อีกครั้ง</p>
+        </div>
+      ) : !data ? (
+        <div className="mx-auto max-w-6xl animate-pulse space-y-6">
+          <div className="h-36 rounded-3xl bg-slate-200/70" />
+          <div className="h-16 rounded-2xl bg-slate-200/70" />
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.3fr_1fr]">
+            <div className="h-96 rounded-3xl bg-slate-200/70" />
+            <div className="h-96 rounded-3xl bg-slate-200/70" />
           </div>
         </div>
       ) : (
-        <HallOfFameGrid initialCandidates={candidates} campaignStatus={campaignStatus} />
+        <HallOfFameGrid data={data} />
       )}
     </AppShell>
   );

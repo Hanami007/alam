@@ -18,9 +18,22 @@ export interface HofCandidateRecord {
   employmentType?: string;
   generation?: string;
   generationOptionId?: number;
+  generationNumber?: number | null;
   achievement: string;
   hofPoints: number;
   voteCount: number;
+}
+
+/** ตั๋วโหวตของผู้ใช้ในแคมเปญปัจจุบัน — หน้าโหวตใช้แสดงตั๋ว 2 ใบ (ในรุ่น/นอกรุ่น) และปุ่มของแต่ละคน */
+export interface HofVotingContext {
+  me: {
+    userId: number;
+    generationId: number | null;
+    generationNumber: number | null;
+    votes: { same_generation: number | null; other_generation: number | null };
+  };
+  /** จำนวนคนที่ร่วมโหวตในแคมเปญนี้ (ไม่นับซ้ำ) */
+  voterCount: number;
 }
 
 export class HofDbService {
@@ -34,10 +47,11 @@ export class HofDbService {
    * "ตัวปัจจุบัน" ทำให้เปิดพร้อมกันได้ 2 แคมเปญ และหน้าโหวตจะสุ่มว่าใช้อันไหน (ไม่ deterministic)
    * เปลี่ยนเป็น DESC ให้ทั้งสองระบบอ้างอิง "แคมเปญปัจจุบัน" เป็นแถวเดียวกันเสมอ
    */
-  async getCampaignStatus(): Promise<{ id: number; status: 'open' | 'closed'; title: string } | null> {
+  async getCampaignStatus(): Promise<{ id: number; status: 'open' | 'closed'; title: string; periodEnd: string | null } | null> {
     try {
       const { rows } = await pool.query(
-        `SELECT id, status, title FROM ms_hof_campaigns ORDER BY id DESC LIMIT 1`
+        `SELECT id, status, title, to_char(period_end, 'YYYY-MM-DD') AS "periodEnd"
+         FROM ms_hof_campaigns ORDER BY id DESC LIMIT 1`
       );
       return rows[0] ?? null;
     } catch (err) {
@@ -112,6 +126,7 @@ export class HofDbService {
           u.company,
           u.generation_id,
           gen.label as generation,
+          gen.gen_number,
           ct.label as employment_type,
           COALESCE(SUM(hv.points), 0)::int as hof_points,
           COALESCE(COUNT(hv.id), 0)::int as vote_count
@@ -121,8 +136,8 @@ export class HofDbService {
         LEFT JOIN ms_career_types ct ON ct.id = u.career_type_id
         LEFT JOIN tr_hof_votes hv ON hv.candidate_id = hc.id AND hv.campaign_id = hc.campaign_id
         WHERE hc.campaign_id = $1 AND u.student_status = 'alumni'
-        GROUP BY hc.id, hc.user_id, hc.description, u.student_id, u.show_student_id, u.name, u.avatar_url, u.position, u.company, u.generation_id, gen.label, ct.label
-        ORDER BY hof_points DESC, vote_count DESC
+        GROUP BY hc.id, hc.user_id, hc.description, u.student_id, u.show_student_id, u.name, u.avatar_url, u.position, u.company, u.generation_id, gen.label, gen.gen_number, ct.label
+        ORDER BY hof_points DESC, vote_count DESC, u.name
       `, [campaign.id]);
 
       return rows.map((r) => ({
@@ -136,6 +151,7 @@ export class HofDbService {
         employmentType: r.employment_type,
         generation: r.generation,
         generationOptionId: r.generation_id,
+        generationNumber: r.gen_number ?? null,
         achievement: r.achievement,
         hofPoints: r.hof_points,
         voteCount: r.vote_count,
@@ -144,6 +160,34 @@ export class HofDbService {
       console.error('[HofDbService] getCandidates error:', err);
       return [];
     }
+  }
+
+  /** ตั๋วโหวตของผู้ใช้ (ใช้ไปกับใครแล้ว) + จำนวนคนร่วมโหวต ในแคมเปญที่ระบุ */
+  async getVotingContext(userId: number, campaignId: number): Promise<HofVotingContext> {
+    const [{ rows: me }, { rows: votes }, { rows: count }] = await Promise.all([
+      pool.query(
+        `SELECT u.generation_id, gen.gen_number
+         FROM ms_users u LEFT JOIN ms_generations gen ON gen.id = u.generation_id
+         WHERE u.id = $1`,
+        [userId]
+      ),
+      pool.query(`SELECT vote_category, candidate_id FROM tr_hof_votes WHERE campaign_id = $1 AND voter_id = $2`, [
+        campaignId,
+        userId,
+      ]),
+      pool.query(`SELECT COUNT(DISTINCT voter_id)::int AS n FROM tr_hof_votes WHERE campaign_id = $1`, [campaignId]),
+    ]);
+    const used = (category: string): number | null =>
+      votes.find((v) => v.vote_category === category)?.candidate_id ?? null;
+    return {
+      me: {
+        userId,
+        generationId: me[0]?.generation_id ?? null,
+        generationNumber: me[0]?.gen_number ?? null,
+        votes: { same_generation: used('same_generation'), other_generation: used('other_generation') },
+      },
+      voterCount: count[0]?.n ?? 0,
+    };
   }
 
   /**
