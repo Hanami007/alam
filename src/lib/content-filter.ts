@@ -42,13 +42,32 @@ function containsKeyword(tokens: string[], keyword: string): boolean {
   return false;
 }
 
+// ตัวคั่นที่แทรกระหว่างตัวอักษรไทยเพื่อเลี่ยงตัวกรอง เช่น ค.ว.ย / ค_ว_ย / ค*ว*ย
+// (ช่องว่างและขีด เช่น "ค ว ย" "ค-ว-ย" ตัดคำแล้วต่อกันได้เองอยู่แล้วใน containsKeyword)
+const THAI_SEPARATED = /(?<=[฀-๿])[._*~+|\\/]+(?=[฀-๿])/g;
+// ตัวอักษรเดียวกันซ้ำ 3 ตัวขึ้นไป (ยืดคำเลี่ยงตัวกรอง เช่น ควยยยย สัสสส) — ซ้ำ 2 ตัวไม่ยุบ เพราะเกิดได้ตรงรอยต่อคำปกติ
+// เช่น "โหดเหี้ยม|มาก" ถ้ายุบ "มม" จะกลายเป็น "เหี้ยมาก"
+const REPEATED = /(.)\1{2,}/gu;
+
+/** รูปแบบข้อความที่ใช้เทียบ: ตามจริง · ตัดตัวคั่นระหว่างอักษรไทย · ตัดตัวคั่นแล้วยุบอักษรซ้ำ */
+function textVariants(text: string): { plain: string[][]; collapsed: string[] } {
+  const normalized = normalize(text);
+  const squeezed = normalized.replace(THAI_SEPARATED, '');
+  return { plain: [tokenize(normalized), tokenize(squeezed)], collapsed: tokenize(squeezed.replace(REPEATED, '$1')) };
+}
+
 /** คืนรายการคำต้องห้ามที่พบใน texts (ไม่ซ้ำ ตามลำดับรายการคำต้องห้าม) */
 export function matchBannedWords(texts: string[], keywords: string[]): string[] {
-  const tokenLists = texts.filter(Boolean).map(tokenize);
+  const variants = texts.filter(Boolean).map(textVariants);
   return keywords.filter((raw) => {
     // ตัดช่องว่างในคำต้องห้ามออก — เทียบกับคำที่ตัดแล้วซึ่งไม่มีช่องว่างอยู่แล้ว
     const keyword = tokenize(raw).join('');
-    return keyword.length > 0 && tokenLists.some((tokens) => containsKeyword(tokens, keyword));
+    if (keyword.length === 0) return false;
+    // ข้อความที่ยุบอักษรซ้ำ เทียบกับคำต้องห้ามที่ยุบแบบเดียวกัน
+    const collapsedKeyword = keyword.replace(REPEATED, '$1');
+    return variants.some(
+      (v) => v.plain.some((tokens) => containsKeyword(tokens, keyword)) || containsKeyword(v.collapsed, collapsedKeyword)
+    );
   });
 }
 

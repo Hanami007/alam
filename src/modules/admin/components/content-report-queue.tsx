@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { EyeOff, Eye, Flag, Loader2, RefreshCw, Trash2, XCircle, MessageSquare, FileText } from 'lucide-react';
+import { Ban, EyeOff, Eye, Flag, Loader2, RefreshCw, Trash2, XCircle, MessageSquare, FileText } from 'lucide-react';
 
 interface ReportReasonEntry {
   reason: string;
@@ -54,6 +54,10 @@ export function ContentReportQueue({ onCountChange }: { onCountChange?: (count: 
   const [error, setError] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+  // เพิ่มคำต้องห้ามจากรายงาน — ไม่ต้องไปหน้าตั้งค่าคำต้องห้ามแยก
+  const [keywordFor, setKeywordFor] = useState<string | null>(null);
+  const [keywordDraft, setKeywordDraft] = useState('');
+  const [keywordNotice, setKeywordNotice] = useState<{ key: string; text: string; ok: boolean } | null>(null);
 
   // setState ทั้งหมดอยู่ใน callback ของ promise — เรียกจาก effect ได้โดยไม่ render ซ้อน
   const load = useCallback(
@@ -99,6 +103,35 @@ export function ContentReportQueue({ onCountChange }: { onCountChange?: (count: 
       await load();
     } catch (err: any) {
       setError(err.message);
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  function openKeywordForm(key: string) {
+    // ถ้าแอดมินลากคลุมคำในตัวอย่างข้อความไว้ ใส่คำนั้นให้เลย
+    const selected = typeof window !== 'undefined' ? window.getSelection()?.toString().trim() ?? '' : '';
+    setKeywordFor(key);
+    setKeywordDraft(selected.slice(0, 50));
+    setKeywordNotice(null);
+  }
+
+  async function addKeyword(key: string) {
+    const keyword = keywordDraft.trim();
+    if (!keyword) return;
+    setBusyKey(key);
+    try {
+      const res = await fetch('/api/admin/keywords', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keyword }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'เพิ่มคำต้องห้ามไม่สำเร็จ');
+      setKeywordFor(null);
+      setKeywordNotice({ key, ok: true, text: `เพิ่ม "${keyword}" เป็นคำต้องห้ามแล้ว — โพสต์/ความคิดเห็นใหม่ที่มีคำนี้จะถูกบล็อก` });
+    } catch (err: any) {
+      setKeywordNotice({ key, ok: false, text: err.message });
     } finally {
       setBusyKey(null);
     }
@@ -217,6 +250,14 @@ export function ContentReportQueue({ onCountChange }: { onCountChange?: (count: 
                       >
                         <XCircle className="h-3.5 w-3.5" /> ไม่ผิด (ยกเลิกรายงาน)
                       </button>
+                      <button
+                        disabled={busy}
+                        onClick={() => openKeywordForm(key)}
+                        title="ลากคลุมคำในตัวอย่างข้อความก่อนกด จะใส่คำนั้นให้อัตโนมัติ"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Ban className="h-3.5 w-3.5" /> เพิ่มเป็นคำต้องห้าม
+                      </button>
                     </>
                   )}
                   {view === 'resolved' && item.isHidden && (
@@ -230,6 +271,42 @@ export function ContentReportQueue({ onCountChange }: { onCountChange?: (count: 
                   )}
                   {busy && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
                 </div>
+                {keywordFor === key && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      addKeyword(key);
+                    }}
+                    className="flex flex-wrap items-center gap-2 rounded-xl bg-rose-50/60 p-2.5"
+                  >
+                    <input
+                      autoFocus
+                      value={keywordDraft}
+                      maxLength={50}
+                      onChange={(e) => setKeywordDraft(e.target.value)}
+                      placeholder="คำที่ต้องการบล็อก"
+                      aria-label="คำต้องห้ามใหม่"
+                      className="min-w-[10rem] flex-1 rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-sm focus:border-rose-400 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy || keywordDraft.trim().length < 2}
+                      className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      เพิ่ม
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setKeywordFor(null)}
+                      className="rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-700 cursor-pointer"
+                    >
+                      ยกเลิก
+                    </button>
+                  </form>
+                )}
+                {keywordNotice?.key === key && (
+                  <p className={`text-xs font-semibold ${keywordNotice.ok ? 'text-emerald-700' : 'text-rose-600'}`}>{keywordNotice.text}</p>
+                )}
               </li>
             );
           })}
