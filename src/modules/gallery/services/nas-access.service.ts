@@ -59,7 +59,7 @@ export async function checkNasImageAccess(target: {
     try {
       const { rows } = await pool.query(
         `SELECT 1 FROM tr_photo_tags t JOIN ms_gallery_photos p ON p.id = t.photo_id
-         WHERE p.nas_path = $1 AND t.tagged_user_id = $2 LIMIT 1`,
+         WHERE p.nas_path = $1 AND t.tagged_user_id = $2 AND t.status <> 'declined' LIMIT 1`,
         [target.path, user.id]
       );
       if (rows.length > 0) return null;

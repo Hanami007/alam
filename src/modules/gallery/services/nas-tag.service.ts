@@ -29,6 +29,8 @@ export interface AlbumPhoto {
   generation: string | null;
   folder: string;
   taggedByName: string | null;
+  /** member = สมาชิกแท็ก · face_match = ระบบแนะนำจากใบหน้า (scripts/face-match) */
+  source: 'member' | 'face_match';
   createdAt: string;
 }
 
@@ -66,7 +68,7 @@ export class NasTagService {
        JOIN ms_gallery_photos p ON p.id = t.photo_id
        JOIN ms_users u ON u.id = t.tagged_user_id
        LEFT JOIN ms_users tb ON tb.id = t.tagged_by
-       WHERE p.nas_path = $1
+       WHERE p.nas_path = $1 AND t.status <> 'declined'
        ORDER BY t.created_at`,
       [path]
     );
@@ -134,15 +136,29 @@ export class NasTagService {
     return rows[0].id;
   }
 
-  /** คนที่ถูกแท็กตอบรับ (accept) หรือปฏิเสธ (decline = ลบแท็ก) */
+  /**
+   * คนที่ถูกแท็กตอบรับ (accept) หรือปฏิเสธ
+   * ปฏิเสธแท็กจากสมาชิก = ลบแท็ก · ปฏิเสธแท็กแนะนำจากใบหน้า = เก็บเป็น declined ไม่ให้ระบบเสนอรูปเดิมซ้ำ
+   */
   async respond(tagId: number, userId: number, accept: boolean): Promise<boolean> {
-    const { rowCount } = accept
-      ? await pool.query(
-          `UPDATE tr_photo_tags SET status = 'accepted', responded_at = now()
-           WHERE id = $1 AND tagged_user_id = $2 AND status = 'pending'`,
-          [tagId, userId]
-        )
-      : await pool.query(`DELETE FROM tr_photo_tags WHERE id = $1 AND tagged_user_id = $2 AND status = 'pending'`, [tagId, userId]);
+    if (accept) {
+      const { rowCount } = await pool.query(
+        `UPDATE tr_photo_tags SET status = 'accepted', responded_at = now()
+         WHERE id = $1 AND tagged_user_id = $2 AND status = 'pending'`,
+        [tagId, userId]
+      );
+      return Boolean(rowCount);
+    }
+    const { rowCount: declined } = await pool.query(
+      `UPDATE tr_photo_tags SET status = 'declined', responded_at = now()
+       WHERE id = $1 AND tagged_user_id = $2 AND status = 'pending' AND source = 'face_match'`,
+      [tagId, userId]
+    );
+    if (declined) return true;
+    const { rowCount } = await pool.query(
+      `DELETE FROM tr_photo_tags WHERE id = $1 AND tagged_user_id = $2 AND status = 'pending'`,
+      [tagId, userId]
+    );
     return Boolean(rowCount);
   }
 
@@ -157,7 +173,7 @@ export class NasTagService {
 
   async getAlbum(userId: number): Promise<{ tagged: AlbumPhoto[]; pending: AlbumPhoto[] }> {
     const { rows } = await pool.query(
-      `SELECT t.id, p.nas_path AS photo_path, g.label AS generation, p.folder, t.status, t.created_at, tb.name AS tagged_by_name
+      `SELECT t.id, p.nas_path AS photo_path, g.label AS generation, p.folder, t.status, t.source, t.created_at, tb.name AS tagged_by_name
        FROM tr_photo_tags t
        JOIN ms_gallery_photos p ON p.id = t.photo_id
        LEFT JOIN ms_generations g ON g.id = p.generation_id
@@ -173,6 +189,7 @@ export class NasTagService {
       generation: r.generation,
       folder: r.folder,
       taggedByName: r.tagged_by_name,
+      source: r.source,
       createdAt: r.created_at,
     });
     return {

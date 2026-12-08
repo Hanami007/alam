@@ -44,3 +44,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# เครื่องมือจับคู่ใบหน้า: venv, โมเดล, ภาพแคช และผลลัพธ์ (ข้อมูลส่วนบุคคล) อยู่ในเครื่องเท่านั้น
+scripts/face-match/.venv/
+scripts/face-match/models/
+scripts/face-match/cache/
+scripts/face-match/out/
