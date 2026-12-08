@@ -998,9 +998,9 @@ export class FeedDbService {
     const t = TARGET_SQL[target.kind];
     const { rows: found } = await pool.query(
       isPoll
-        ? `SELECT author_id AS requested_by, author_id AS owner_id
+        ? `SELECT author_id AS requested_by, author_id AS owner_id, COALESCE(description, '') AS current_content
            FROM tr_polls WHERE id = $1 AND NOT is_hidden`
-        : `SELECT requested_by, COALESCE(requested_by, published_by) AS owner_id
+        : `SELECT requested_by, COALESCE(requested_by, published_by) AS owner_id, COALESCE(content, '') AS current_content
            FROM tr_posts WHERE id = $1 AND status IN ('published', 'approved') AND NOT is_hidden`,
       [target.id]
     );
@@ -1016,7 +1016,8 @@ export class FeedDbService {
     const isMemberPost = post.requested_by !== null;
     const lengthError =
       checkLength(title, isMemberPost ? 'memberPostTitle' : 'postTitle', 'หัวข้อโพสต์') ||
-      checkLength(content, isMemberPost ? 'memberPostContent' : 'postContent', 'เนื้อหาโพสต์') ||
+      // ข้อความเดิมที่ไม่ได้แก้ไม่ต้องตรวจซ้ำ — ข้อมูลที่ย้ายมา (เช่นรายละเอียดโพลจาก migration 040) อาจยาวกว่าเพดานปัจจุบัน
+      (content === post.current_content ? null : checkLength(content, isMemberPost ? 'memberPostContent' : 'postContent', 'เนื้อหาโพสต์')) ||
       checkLength(category, 'postCategory', 'หมวดหมู่');
     if (lengthError) throw new Error(lengthError);
 

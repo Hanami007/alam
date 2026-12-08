@@ -178,7 +178,8 @@ export class UserDbService {
   async getActivityLogs(userId: number): Promise<ActivityLogEntry[]> {
     const { rows } = await pool.query(`
       SELECT t.id, t.points, t.reason, t.created_at,
-             r.label || COALESCE(': ' || COALESCE(p.title, pl.question, g.label), '') AS description
+             CASE WHEN g.id IS NOT NULL THEN r.label || ' ' || g.gen_number  -- "ตอบคำถามปลดล็อกคลังภาพรุ่น 28"
+                  ELSE r.label || COALESCE(': ' || COALESCE(p.title, pl.question), '') END AS description
       FROM tr_point_transactions t
       JOIN ms_point_reasons r ON r.code = t.reason
       LEFT JOIN tr_posts p ON t.reason IN ('comment_post', 'like_post', 'unlike_post') AND p.id::text = t.reference_id

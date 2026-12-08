@@ -76,13 +76,17 @@ export class LeaderService {
       if (t.status !== 'approved') throw new Error('แต่งตั้งได้เฉพาะสมาชิกที่อนุมัติแล้ว');
       if (!t.generation_id) throw new Error('สมาชิกคนนี้ยังไม่ได้ระบุรุ่น');
 
-      // หัวหน้าคนเดิมของรุ่นนี้ (ถ้ามีและไม่ใช่คนนี้) — ล็อกแถวรุ่นกันแต่งตั้งซ้อนกัน
-      const { rows: previous } = await client.query(
-        `SELECT u.name FROM ms_generations g JOIN ms_users u ON u.id = g.leader_user_id
-         WHERE g.id = $1 AND g.leader_user_id <> $2
-         FOR UPDATE OF g`,
-        [t.generation_id, userId]
+      // ล็อกแถวรุ่นก่อนเสมอ (กันแต่งตั้งซ้อนกัน) แล้วค่อยดูหัวหน้าคนเดิม — เดิมล็อกพร้อม JOIN ชื่อ
+      // ถ้ารุ่นยังไม่มีหัวหน้าจะไม่ได้ล็อกอะไร และถ้ารออีกคนแต่งตั้งเสร็จ JOIN ใช้ข้อมูลเก่า ได้ replacedName ว่าง
+      const { rows: locked } = await client.query(
+        `SELECT leader_user_id FROM ms_generations WHERE id = $1 FOR UPDATE`,
+        [t.generation_id]
       );
+      const previousLeaderId: number | null = locked[0]?.leader_user_id ?? null;
+      const { rows: previous } =
+        previousLeaderId && previousLeaderId !== userId
+          ? await client.query(`SELECT name FROM ms_users WHERE id = $1`, [previousLeaderId])
+          : { rows: [] as { name: string }[] };
       // คนละ 1 รุ่น: ถ้าคนนี้เป็นหัวหน้ารุ่นอื่นค้างอยู่ (ข้อมูลเก่า) ปลดก่อน ไม่งั้นติด UNIQUE
       await client.query(`UPDATE ms_generations SET leader_user_id = NULL WHERE leader_user_id = $1 AND id <> $2`, [
         userId,

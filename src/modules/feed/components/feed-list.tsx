@@ -278,8 +278,13 @@ export function FeedList({
     const match = window.location.hash.match(/^#((?:post|poll)-\d+)$/);
     if (!match || handledHashRef.current === window.location.hash) return;
     const uid = match[1];
-    if (!posts.some((p) => uidOf(p) === uid)) return;
     const hash = window.location.hash;
+    if (!posts.some((p) => uidOf(p) === uid)) {
+      // FeedList แสดงหลังโหลดฟีดเสร็จ — ไม่เจอ = ถูกลบ/ซ่อน หรือเป็นลิงก์เก่า (เช่นโพลที่เคยเป็นโพสต์ก่อน migration 040)
+      handledHashRef.current = hash;
+      showFeedToast('ไม่พบโพสต์นี้ในฟีด อาจถูกลบไปแล้ว หรือเก่ากว่ารายการที่ฟีดแสดง', 'error');
+      return;
+    }
     // ทำเครื่องหมายว่าจัดการแล้วตอน timer ทำงานจริงเท่านั้น — เดิมตั้งก่อน ถ้า effect ถูก cleanup
     // (React Strict Mode รัน effect ซ้ำ หรือ posts เปลี่ยนติดกัน) timer ถูกยกเลิกแต่รอบถัดไปข้ามไปหมด กล่องจึงไม่เปิด
     const timer = setTimeout(() => {
