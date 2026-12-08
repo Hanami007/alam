@@ -1,15 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Mali } from 'next/font/google';
-import { Check, Loader2, Lock, RefreshCw, Sparkles, Star, Trash2, Wand2 } from 'lucide-react';
+import { Check, ChevronDown, GraduationCap, Loader2, Lock, RefreshCw, Sparkles, Star, ThumbsUp, Trash2, Wand2, X } from 'lucide-react';
 import { notifyPointsUpdated } from '@/lib/events';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/components/ui/content-warning-modal';
 import { RARITY_STYLE, type ShopOverview, type ShopQuote, type ShopSticker, type ShopTitle } from '../types';
 import { GachaMachine, GachaRevealDialog, type GachaPhase } from './gacha-machine';
-import { Avatar, Confetti, StickerScatter, type StickerRemoval, FriendPicker, PointsHistoryDialog, RulesDialog, StickerFace, pointReasonMeta } from './shop-parts';
+import { Avatar, Confetti, StickerScatter, TitleActivatedDialog, TitleTag, type StickerRemoval, FriendPicker, PointsHistoryDialog, RulesDialog, StickerFace, pointReasonMeta } from './shop-parts';
 
 type Tab = 'mycard' | 'titles' | 'stickers';
 /** ข้อความแจ้งผล — แนบลิงก์ได้ (เช่น "ดูในหนังสือรุ่น") */
@@ -582,14 +582,7 @@ function QuoteCardBody({ quote, rank }: { quote: ShopQuote; rank?: number }) {
         {titles.length > 0 && (
           <div className="flex flex-wrap justify-center gap-1.5">
             {titles.map((t) => (
-              <span
-                key={t.id}
-                className={`max-w-full truncate rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                  t.isFeatured ? 'bg-gradient-to-r from-purple-500 to-pink-500 text-white' : 'border border-violet-200 bg-violet-50 text-violet-700'
-                }`}
-              >
-                🏷️ {t.label}
-              </span>
+              <TitleTag key={t.id} label={t.label} featured={t.isFeatured} size={t.isFeatured ? 'md' : 'sm'} />
             ))}
           </div>
         )}
@@ -624,9 +617,9 @@ function MyTitles({ me, data, busy, run }: SectionProps & { me: ShopQuote }) {
             <li key={t.id} className={`rounded-2xl bg-white p-3 ring-2 ${t.isFeatured ? 'ring-violet-400' : 'ring-violet-100'}`}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-slate-800">🏷️ {t.label}</p>
+                  <TitleTag label={t.label} featured={t.isFeatured} />
                   <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-400">
-                    <VoteDots count={t.voteCount} needed={needed} />
+                    <VoterSlots voters={t.voters} needed={needed} size={20} />
                     {t.status === 'active' ? 'ติดตัวแล้ว' : 'รอเสียง'} · ตั้งโดย {t.createdByName ?? 'ผู้ใช้ที่ลบบัญชีแล้ว'}
                   </p>
                 </div>
@@ -639,7 +632,7 @@ function MyTitles({ me, data, busy, run }: SectionProps & { me: ShopQuote }) {
                       )
                     }
                     className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold cursor-pointer ${
-                      t.isFeatured ? 'bg-gradient-to-r from-violet-500 to-pink-500 text-white' : 'bg-violet-50 text-violet-700 hover:bg-violet-100'
+                      t.isFeatured ? 'bg-violet-500 text-white' : 'bg-violet-50 text-violet-700 hover:bg-violet-100'
                     }`}
                   >
                     {t.isFeatured ? '★ ฉายาหลัก' : 'ตั้งเป็นฉายาหลัก'}
@@ -747,16 +740,34 @@ function MyStickers({ me, removal }: { me: ShopQuote; removal: StickerRemoval })
   );
 }
 
-/* ───────────────────────── ส่วนที่ 2 · ฉายาจากเพื่อน ───────────────────────── */
-
-/** จุดนับเสียงเห็นด้วย ●●○ (ครบ 3 = ติดตัว เกินจากนั้นแสดงเป็นตัวเลข) */
-function VoteDots({ count, needed }: { count: number; needed: number }) {
+/** แถบเสียงเห็นด้วยเป็นรูปเพื่อน: เติมช่องตามลำดับคนที่กด ช่องว่าง = "?" · เกินจำนวนที่ต้องการแสดง +N */
+function VoterSlots({ voters, needed, size = 26 }: { voters: ShopTitle['voters']; needed: number; size?: number }) {
+  const extra = voters.length - needed;
   return (
-    <span className="inline-flex items-center gap-1" aria-label={`เห็นด้วย ${count} จาก ${needed}`}>
-      {Array.from({ length: needed }).map((_, i) => (
-        <span key={i} className={`h-2 w-2 rounded-full ${i < count ? 'bg-violet-500' : 'bg-slate-200'}`} />
-      ))}
-      {count > needed && <span className="text-xs font-bold text-violet-600">+{count - needed}</span>}
+    <span className="inline-flex items-center" aria-label={`เห็นด้วย ${voters.length} จาก ${needed} คน`}>
+      {Array.from({ length: needed }).map((_, i) => {
+        const v = voters[i];
+        return v ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            key={v.userId}
+            src={v.avatarUrl || DEFAULT_AVATAR}
+            alt=""
+            title={v.name}
+            className={`rounded-full border-2 border-white object-cover ring-1 ring-violet-200 ${i > 0 ? '-ml-1.5' : ''}`}
+            style={{ width: size, height: size }}
+          />
+        ) : (
+          <span
+            key={`empty-${i}`}
+            className={`flex items-center justify-center rounded-full border-2 border-dashed border-violet-200 bg-violet-50 text-xs font-bold text-violet-300 ${i > 0 ? '-ml-1.5' : ''}`}
+            style={{ width: size, height: size }}
+          >
+            ?
+          </span>
+        );
+      })}
+      {extra > 0 && <span className="ml-1 text-xs font-bold text-violet-600">+{extra}</span>}
     </span>
   );
 }
@@ -776,42 +787,106 @@ function StepBadge({ n, label, done }: { n: number; label: string; done: boolean
   );
 }
 
+/** คำสำหรับปุ่ม 🎲 สุ่มไอเดียฉายา (หน้า + หลัง) */
+const IDEA_FRONT = ['สาย', 'เทพ', 'เจ้าแม่', 'ราชา', 'มนุษย์', 'เซียน', 'นักล่า', 'ตัวตึง', 'ขุนพล', 'จอมยุทธ์'];
+const IDEA_BACK = [
+  { w: 'โค้ด', e: '💻' },
+  { w: 'สไลด์', e: '📊' },
+  { w: 'กาแฟ', e: '☕' },
+  { w: 'ส่งงานตีสาม', e: '🌙' },
+  { w: 'ชาบู', e: '🍲' },
+  { w: 'แคปชั่น', e: '✍️' },
+  { w: 'เกมมือถือ', e: '🎮' },
+  { w: 'ประชุม', e: '🗣️' },
+  { w: 'แก้บั๊ก', e: '🐞' },
+  { w: 'ถ่ายรูป', e: '📸' },
+  { w: 'ขนมหวาน', e: '🍰' },
+  { w: 'นอนดึก', e: '🦉' },
+];
+function randomIdea() {
+  const back = IDEA_BACK[Math.floor(Math.random() * IDEA_BACK.length)];
+  return `${back.e} ${IDEA_FRONT[Math.floor(Math.random() * IDEA_FRONT.length)]}${back.w}`;
+}
+
+/* ───────────────────────── ส่วนที่ 2 · ตั้งฉายา (เครื่องปั๊ม + ปัดการ์ดโหวต) ───────────────────────── */
+
 function TitlesSection({ data, busy, run }: SectionProps) {
   const { prices, wallet } = data;
   const [friendId, setFriendId] = useState<number | null>(null);
   const [label, setLabel] = useState('');
+  const [rolling, setRolling] = useState(false);
+  // ปั๊มสำเร็จ → ตราปั๊มบนการ์ดตัวอย่าง (key เปลี่ยน = เล่นแอนิเมชันใหม่)
+  const [stamp, setStamp] = useState<{ key: number; label: string } | null>(null);
+  // ฉายาที่เพิ่งติดตัวเพราะเสียงของเรา → ป๊อปอัปฉลองกลางจอ
+  const [celebrate, setCelebrate] = useState<{ t: ShopTitle; q: ShopQuote; voters: ShopTitle['voters'] } | null>(null);
+  const closeCelebrate = useCallback(() => setCelebrate(null), []);
   const friend = data.quotes.find((q) => q.userId === friendId) ?? null;
   const needed = prices.titleVotesToActivate;
 
-  // ฉายาของเพื่อนที่ยังรอเสียง — ชวนช่วยกด (ไม่รวมที่ตัวเองตั้ง/เห็นด้วยแล้ว) ใกล้ครบขึ้นก่อน
+  // ฉายาของเพื่อนที่ยังรอเสียง (ไม่รวมที่ตัวเองตั้ง/เห็นด้วยแล้ว) ใกล้ครบขึ้นก่อน → กองการ์ดปัดโหวต
   const waiting = useMemo(
     () =>
       data.quotes
         .filter((q) => !q.isMine)
         .flatMap((q) => q.titles.filter((t) => t.status === 'pending' && !t.createdByMe && !t.votedByMe).map((t) => ({ q, t })))
-        .sort((a, b) => b.t.voteCount - a.t.voteCount)
-        .slice(0, 8),
+        .sort((a, b) => b.t.voteCount - a.t.voteCount),
     [data.quotes]
   );
 
-  function agree(titleId: number, titleLabel: string) {
-    run(`agree-${titleId}`, '/api/shop/title', { action: 'agree', titleId }, (r) =>
-      r.activated ? `ครบ ${needed} เสียง! "${titleLabel}" ติดตัวแล้ว 🎉` : `เห็นด้วยกับ "${titleLabel}" แล้ว`
+  // ฉายาเพื่อนที่เราเห็นด้วยและติดตัวแล้ว (แผง "ฉายาที่คุณช่วยให้ติดตัว")
+  const helped = useMemo(
+    () =>
+      data.quotes
+        .filter((q) => !q.isMine)
+        .flatMap((q) => q.titles.filter((t) => t.status === 'active' && t.votedByMe).map((t) => ({ q, t }))),
+    [data.quotes]
+  );
+
+  // ฉายาที่เราปั๊มเองและยังรอเสียง (ติดตามความคืบหน้าในแผงข้างของกองการ์ด)
+  const mine = useMemo(
+    () => data.quotes.flatMap((q) => q.titles.filter((t) => t.createdByMe && t.status === 'pending').map((t) => ({ q, t }))),
+    [data.quotes]
+  );
+
+  async function agree(t: ShopTitle): Promise<{ activated: boolean } | null> {
+    const res = await run(`agree-${t.id}`, '/api/shop/title', { action: 'agree', titleId: t.id }, (r) =>
+      r.activated ? '' : `เห็นด้วยกับ "${t.label}" แล้ว`
     );
+    const q = data.quotes.find((x) => x.titles.some((y) => y.id === t.id));
+    if (res?.activated && q) setCelebrate({ t, q, voters: t.voters });
+    return res ? { activated: Boolean(res.activated) } : null;
   }
 
   async function create() {
     if (!friend || !label.trim()) return;
+    const stamped = label.trim();
     const res = await run('create-title', '/api/shop/title', { action: 'create', ownerId: friend.userId, label }, () =>
-      `ตั้งฉายา "${label.trim()}" ให้ ${friend.name} แล้ว รอเพื่อนเห็นด้วยอีก ${needed} คน`
+      `ปั๊มฉายา "${stamped}" ให้ ${friend.name} แล้ว รอเพื่อนเห็นด้วยอีก ${needed} คน`
     );
-    if (res) setLabel('');
+    if (res) {
+      setStamp((prev) => ({ key: (prev?.key ?? 0) + 1, label: stamped }));
+      setLabel('');
+    }
+  }
+
+  /** 🎲 หมุนคำแบบสล็อตสั้นๆ แล้วหยุดที่ไอเดียสุดท้าย */
+  function rollIdea() {
+    if (rolling) return;
+    setRolling(true);
+    let n = 0;
+    const timer = setInterval(() => {
+      setLabel(randomIdea());
+      if (++n >= 9) {
+        clearInterval(timer);
+        setRolling(false);
+      }
+    }, 70);
   }
 
   const agreeButton = (t: ShopTitle) => (
     <button
       disabled={busy !== null || wallet.balance < prices.titleAgree}
-      onClick={() => agree(t.id, t.label)}
+      onClick={() => agree(t)}
       className={`${GAME_BTN} ${BTN.violet} px-3 py-1 text-xs`}
     >
       {busy === `agree-${t.id}` ? <Loader2 className="h-3 w-3 animate-spin" /> : '👍'} เห็นด้วย · {prices.titleAgree}
@@ -821,43 +896,52 @@ function TitlesSection({ data, busy, run }: SectionProps) {
   return (
     // grid-cols-1 = minmax(0,1fr): ไม่ให้แถวรายชื่อเพื่อน (เลื่อนแนวนอน) ดันคอลัมน์จนกว้างเกินจอ
     <div className="grid grid-cols-1 gap-5">
-      <div className="min-w-0 space-y-5">
-        {/* ตั้งฉายาให้เพื่อน */}
-        <section className={`${MODE.titles.card} space-y-4 p-5`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className={`${cuteFont.className} text-lg font-bold text-slate-900`}>🏷️ ตั้งฉายาให้เพื่อน</h2>
-            <div className="flex flex-wrap items-center gap-3">
-              <StepBadge n={1} label="เลือกเพื่อน" done={Boolean(friend)} />
-              <StepBadge n={2} label="ตั้งฉายา" done={Boolean(friend && label.trim())} />
-              <StepBadge n={3} label={`เพื่อนเห็นด้วย ${needed} คน`} done={false} />
-            </div>
-          </div>
-          <FriendPicker quotes={data.quotes} selectedId={friendId} onSelect={setFriendId} />
+      {celebrate && (
+        <TitleActivatedDialog
+          label={celebrate.t.label}
+          friendName={celebrate.q.name}
+          avatarUrl={celebrate.q.avatarUrl}
+          voters={celebrate.voters}
+          titleClassName={cuteFont.className}
+          onClose={closeCelebrate}
+        />
+      )}
 
-          {friend ? (
-            <div className="space-y-3 rounded-2xl bg-white p-4 ring-2 ring-violet-100 animate-fade-in">
-              <div className="flex items-center gap-2.5">
-                <Avatar src={friend.avatarUrl} name={friend.name} size={32} />
-                <p className="text-sm font-bold text-slate-800">ฉายาของ {friend.name}</p>
-              </div>
-              {friend.titles.length === 0 ? (
-                <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500">ยังไม่มีใครตั้งฉายาให้ {friend.name} เป็นคนแรกเลย ✨</p>
-              ) : (
-                <ul className="space-y-1.5">
-                  {friend.titles.map((t) => (
-                    <TitleRow key={t.id} title={t} needed={needed}>
-                      {t.createdByMe ? (
-                        <span className="text-xs font-semibold text-slate-400">คุณตั้ง</span>
-                      ) : t.votedByMe ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-violet-500">
-                          <Check className="h-3 w-3" /> เห็นด้วยแล้ว
-                        </span>
-                      ) : (
-                        agreeButton(t)
-                      )}
-                    </TitleRow>
-                  ))}
-                </ul>
+      {/* ───── เครื่องปั๊มฉายา ───── */}
+      <section id="title-stamp-machine" className={`${MODE.titles.card} min-w-0 scroll-mt-32 space-y-4 p-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className={`${cuteFont.className} text-lg font-bold text-slate-900`}>🏷️ เครื่องปั๊มฉายา</h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <StepBadge n={1} label="เลือกเพื่อน" done={Boolean(friend)} />
+            <StepBadge n={2} label="ตั้งฉายา" done={Boolean(friend && label.trim())} />
+            <StepBadge n={3} label={`เพื่อนเห็นด้วย ${needed} คน`} done={false} />
+          </div>
+        </div>
+        <FriendPicker quotes={data.quotes} selectedId={friendId} onSelect={setFriendId} />
+
+        {friend ? (
+          <div className="grid gap-4 animate-fade-in md:grid-cols-[minmax(0,300px)_minmax(0,1fr)]">
+            <StampPreview friend={friend} label={label.trim()} stamp={stamp} />
+
+            <div className="min-w-0 space-y-3">
+              {friend.titles.length > 0 && (
+                <FriendTitleCloud
+                  key={friend.userId}
+                  friendName={friend.name}
+                  titles={friend.titles}
+                  needed={needed}
+                  action={(t) =>
+                    t.createdByMe ? (
+                      <span className="text-xs font-semibold text-slate-400">คุณตั้ง</span>
+                    ) : t.votedByMe ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-violet-500">
+                        <Check className="h-3 w-3" /> เห็นด้วยแล้ว
+                      </span>
+                    ) : (
+                      agreeButton(t)
+                    )
+                  }
+                />
               )}
 
               <div>
@@ -885,82 +969,573 @@ function TitlesSection({ data, busy, run }: SectionProps) {
                   maxLength={30}
                   onChange={(e) => setLabel(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && create()}
-                  placeholder="หรือพิมพ์ฉายาเอง (ไม่เกิน 30 ตัว)"
+                  placeholder="พิมพ์ฉายาเอง (ไม่เกิน 30 ตัว)"
                   className="min-w-0 flex-1 rounded-2xl border border-slate-200 bg-white px-3.5 py-2 text-sm focus:border-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-100"
                 />
                 <button
-                  onClick={create}
-                  disabled={!label.trim() || busy !== null || wallet.balance < prices.titleCreate}
-                  className={`${GAME_BTN} ${BTN.violet} shrink-0 px-4 py-2 text-xs`}
+                  onClick={rollIdea}
+                  disabled={rolling}
+                  title="สุ่มไอเดียฉายา"
+                  aria-label="สุ่มไอเดียฉายา"
+                  className={`${GAME_BTN} ${BTN.white} shrink-0 px-3 py-2 text-base`}
                 >
-                  {busy === 'create-title' ? <Loader2 className="h-4 w-4 animate-spin" /> : `ตั้งฉายา · ${prices.titleCreate}`}
+                  <span className={rolling ? 'inline-block animate-spin' : 'inline-block'}>🎲</span>
                 </button>
               </div>
-              {label.trim() && (
-                <p className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                  ตัวอย่างบนการ์ด:
-                  <span className="rounded-full bg-gradient-to-r from-violet-500 to-pink-500 px-2.5 py-0.5 font-bold text-white">🏷️ {label.trim()}</span>
-                </p>
-              )}
+              <button
+                onClick={create}
+                disabled={!label.trim() || busy !== null || wallet.balance < prices.titleCreate}
+                className={`${GAME_BTN} ${BTN.violet} w-full py-2.5 text-sm`}
+              >
+                {busy === 'create-title' ? <Loader2 className="h-4 w-4 animate-spin" /> : `🔨 ปั๊ม! · 🪙${prices.titleCreate}`}
+              </button>
               {wallet.balance < prices.titleCreate && <NotEnough need={prices.titleCreate} have={wallet.balance} />}
             </div>
-          ) : (
-            <p className="rounded-2xl border border-dashed border-violet-200 bg-white/70 py-4 text-center text-xs text-slate-500">
-              👆 เลือกเพื่อนด้านบนก่อน แล้วค่อยตั้งฉายา
-            </p>
-          )}
-        </section>
+          </div>
+        ) : (
+          <p className="rounded-2xl border border-dashed border-violet-200 bg-white/70 py-4 text-center text-xs text-slate-500">
+            👆 เลือกเพื่อนด้านบนก่อน แล้วค่อยปั๊มฉายา
+          </p>
+        )}
+      </section>
 
-        {/* ฉายาที่รอเสียง */}
-        <section className={`${MODE.titles.card} p-5`}>
-          <h2 className={`${cuteFont.className} text-lg font-bold text-slate-900`}>🤝 ช่วยเพื่อนให้ฉายาติดตัว</h2>
-          <p className="text-xs text-slate-500">ฉายาที่ใกล้ครบขึ้นก่อน กดเห็นด้วย {prices.titleAgree} แต้ม</p>
-          {waiting.length === 0 ? (
-            <p className="mt-3 rounded-2xl bg-slate-50 py-6 text-center text-xs text-slate-400">ตอนนี้ไม่มีฉายาที่รอเสียงจากคุณ</p>
-          ) : (
-            <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-              {waiting.map(({ q, t }) => (
-                <li key={t.id} className="flex flex-col gap-2 rounded-2xl bg-violet-50/70 p-3 ring-2 ring-violet-100">
-                  <div className="flex items-center gap-2">
-                    <Avatar src={q.avatarUrl} name={q.name} size={28} />
-                    <span className="min-w-0 truncate text-xs font-semibold text-slate-500">ฉายาของ {q.name}</span>
-                  </div>
-                  <p className="truncate text-sm font-extrabold text-slate-800">🏷️ {t.label}</p>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-                      <VoteDots count={t.voteCount} needed={needed} /> ขาดอีก {Math.max(0, needed - t.voteCount)}
-                    </span>
-                    {agreeButton(t)}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-
+      {/* ───── ปัดการ์ดโหวตฉายา ───── */}
+      <section className={`${MODE.titles.card} min-w-0 p-5`}>
+        <TitleSwipeDeck
+          heading={
+            <>
+              <h2 className={`${cuteFont.className} text-lg font-bold text-slate-900`}>🃏 ปัดการ์ดโหวตฉายา</h2>
+              <p className="text-xs text-slate-500">
+                ปัดขวา = เห็นด้วย ({prices.titleAgree} แต้ม) · ปัดซ้าย = ข้าม · เสียงที่ {needed} ทำให้ฉายาติดตัว
+              </p>
+            </>
+          }
+          items={waiting}
+          helped={helped}
+          mine={mine}
+          myGeneration={data.quotes.find((q) => q.isMine)?.generation ?? null}
+          needed={needed}
+          price={prices.titleAgree}
+          canAfford={wallet.balance >= prices.titleAgree}
+          busy={busy !== null}
+          onAgree={agree}
+          onGoStamp={() => document.getElementById('title-stamp-machine')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+        />
+      </section>
     </div>
   );
 }
 
-function TitleRow({ title, needed, children }: { title: ShopTitle; needed: number; children: React.ReactNode }) {
+/** การ์ดตัวอย่างของเพื่อน: เห็นฉายาที่กำลังพิมพ์บนการ์ดสดๆ · ปั๊มสำเร็จมีตราปั๊มกระแทกลง */
+function StampPreview({ friend, label, stamp }: { friend: ShopQuote; label: string; stamp: { key: number; label: string } | null }) {
+  const active = friend.titles.filter((t) => t.status === 'active').sort((a, b) => Number(b.isFeatured) - Number(a.isFeatured));
   return (
-    <li className="flex items-center gap-3 rounded-2xl bg-slate-50/80 px-3 py-2">
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-bold text-slate-800">🏷️ {title.label}</p>
-        <p className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-slate-400">
-          <VoteDots count={title.voteCount} needed={needed} />
-          {title.status === 'active' ? (
-            <span className="text-emerald-600">ติดตัวแล้ว · {title.voteCount} เสียง</span>
-          ) : (
-            `ขาดอีก ${Math.max(0, needed - title.voteCount)} เสียง`
-          )}
-        </p>
+    <div className="relative overflow-hidden rounded-[24px] border-2 border-violet-100 bg-gradient-to-b from-violet-50 via-white to-pink-50/60 p-4 text-center">
+      <p className="text-xs font-bold text-violet-400">ตัวอย่างบนการ์ด</p>
+      <div className="mt-2 flex justify-center">
+        <Avatar src={friend.avatarUrl} name={friend.name} size={72} />
       </div>
-      <div className="shrink-0">{children}</div>
-    </li>
+      <p className={`${cuteFont.className} mt-2 text-lg font-bold text-slate-900`}>{friend.name}</p>
+      {friend.generation && <p className="text-xs text-slate-400">{friend.generation}</p>}
+
+      <div className="mt-2 flex min-h-[28px] flex-wrap justify-center gap-1.5">
+        {active.slice(0, 2).map((t) => (
+          <TitleTag key={t.id} label={t.label} featured={t.isFeatured} />
+        ))}
+        {label ? (
+          <TitleTag key={label} label={label} size="md" className="animate-shop-pop" />
+        ) : (
+          <TitleTag label="ฉายาใหม่…" size="md" placeholder />
+        )}
+      </div>
+      <p className="mt-2 line-clamp-2 text-xs italic text-slate-400">&ldquo;{friend.quote}&rdquo;</p>
+
+      {/* ตราปั๊ม: เล่นครั้งเดียวหลังปั๊มสำเร็จ */}
+      {stamp && (
+        <span
+          key={stamp.key}
+          className="pointer-events-none absolute inset-0 flex items-center justify-center animate-title-stamp"
+          aria-hidden
+        >
+          <span className="-rotate-12 rounded-2xl border-4 border-rose-500/80 bg-white/70 px-4 py-2 text-center text-rose-600">
+            <span className={`${cuteFont.className} block text-2xl font-bold`}>ปั๊มแล้ว!</span>
+            <span className="block max-w-[200px] truncate text-xs font-bold">{stamp.label}</span>
+          </span>
+        </span>
+      )}
+    </div>
   );
 }
+
+/**
+ * โหวตฉายาแบบปัดการ์ด — ซ้าย: กองการ์ด (ลากได้ / ปุ่ม / ปุ่มลูกศรคีย์บอร์ด) · ขวา: แผงสถิติ + ใกล้ติดตัว + ที่เคยช่วยให้ติดตัว
+ * ข้ามเก็บไว้ในเครื่อง (รีเฟรชแล้วกลับมา) · เห็นด้วยแล้วข้อมูลโหลดใหม่ การ์ดใบนั้นหายไปเอง
+ */
+function TitleSwipeDeck({
+  heading,
+  items,
+  helped,
+  mine,
+  myGeneration,
+  needed,
+  price,
+  canAfford,
+  busy,
+  onAgree,
+  onGoStamp,
+}: {
+  heading: React.ReactNode;
+  items: { q: ShopQuote; t: ShopTitle }[];
+  /** ฉายาที่เราเห็นด้วยแล้วและติดตัวแล้ว (ผลงานของเรา) */
+  helped: { q: ShopQuote; t: ShopTitle }[];
+  /** ฉายาที่เราปั๊มเองและยังรอเสียง — คนตั้งกดเห็นด้วยเองไม่ได้ จึงไม่อยู่ในกองการ์ด แต่ติดตามได้ในแผงข้าง */
+  mine: { q: ShopQuote; t: ShopTitle }[];
+  myGeneration: string | null;
+  needed: number;
+  price: number;
+  canAfford: boolean;
+  busy: boolean;
+  onAgree: (t: ShopTitle) => Promise<{ activated: boolean } | null>;
+  onGoStamp: () => void;
+}) {
+  const [skipped, setSkipped] = useState<Set<number>>(new Set());
+  const [priorityId, setPriorityId] = useState<number | null>(null);
+  const [dx, setDx] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [leaving, setLeaving] = useState<'left' | 'right' | null>(null);
+  const [session, setSession] = useState({ agreed: 0, skipped: 0, activated: 0 });
+  const startX = useRef<number | null>(null);
+
+  // ตัวกรองรุ่น ('' = ทุกรุ่น) · ใช้กับกองการ์ดและแผง "อีกเสียงเดียว"
+  const [gen, setGen] = useState('');
+  const [genOpen, setGenOpen] = useState(false);
+  const genCounts = new Map<string, number>();
+  for (const { q } of items) if (q.generation) genCounts.set(q.generation, (genCounts.get(q.generation) ?? 0) + 1);
+  const genOptions = [
+    { id: '', label: 'ทุกรุ่น', n: items.length },
+    ...(myGeneration ? [{ id: myGeneration, label: `⭐ รุ่นของฉัน · ${myGeneration}`, n: genCounts.get(myGeneration) ?? 0 }] : []),
+    ...[...genCounts.entries()]
+      .filter(([g]) => g !== myGeneration)
+      .sort(([a], [b]) => a.localeCompare(b, 'th', { numeric: true }))
+      .map(([g, n]) => ({ id: g, label: g, n })),
+  ];
+  const inGen = ({ q }: { q: ShopQuote }) => !gen || q.generation === gen;
+  const filtered = items.filter(inGen);
+
+  // ใบที่เลือกจาก "อีกเสียงเดียว" ขึ้นก่อน
+  const queue = filtered
+    .filter(({ t }) => !skipped.has(t.id))
+    .sort((a, b) => Number(b.t.id === priorityId) - Number(a.t.id === priorityId));
+  const top = queue[0];
+  const almost = filtered.filter(({ t }) => needed - t.voteCount === 1 && !skipped.has(t.id));
+  const SWIPE = 90; // ลากเกินกี่ px ถึงนับเป็นการปัด
+
+  async function agreeTop() {
+    if (!top || busy || !canAfford || leaving) return;
+    setLeaving('right');
+    await wait(220);
+    const res = await onAgree(top.t);
+    setLeaving(null);
+    setDx(0);
+    if (!res) return; // ไม่สำเร็จ → การ์ดกลับที่เดิม (ข้อความแจ้งผลขึ้นจาก run แล้ว)
+    setSession((s) => ({ ...s, agreed: s.agreed + 1, activated: s.activated + Number(res.activated) }));
+  }
+
+  async function skipTop() {
+    if (!top || leaving) return;
+    setLeaving('left');
+    await wait(220);
+    setSkipped((prev) => new Set(prev).add(top.t.id));
+    setSession((s) => ({ ...s, skipped: s.skipped + 1 }));
+    setLeaving(null);
+    setDx(0);
+  }
+
+  // ปุ่มลูกศร ← ข้าม / → เห็นด้วย (ไม่ทำงานตอนพิมพ์ในช่องกรอก) — ผูกใหม่ทุกครั้งที่ render ให้ใช้การ์ดใบปัจจุบัน
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        skipTop();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        agreeTop();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  function onPointerDown(e: React.PointerEvent) {
+    if (leaving || busy) return;
+    startX.current = e.clientX;
+    setDragging(true);
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+  function onPointerMove(e: React.PointerEvent) {
+    if (startX.current === null) return;
+    setDx(e.clientX - startX.current);
+  }
+  function onPointerUp() {
+    if (startX.current === null) return;
+    startX.current = null;
+    setDragging(false);
+    if (dx > SWIPE && canAfford) agreeTop();
+    else if (dx < -SWIPE) skipTop();
+    else setDx(0);
+  }
+
+  const offset = leaving === 'right' ? 520 : leaving === 'left' ? -520 : dx;
+  const likeOpacity = Math.min(Math.max(offset / SWIPE, 0), 1);
+  const skipOpacity = Math.min(Math.max(-offset / SWIPE, 0), 1);
+
+  return (
+    <>
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0">{heading}</div>
+      {items.length > 0 && (
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setGenOpen((o) => !o)}
+            aria-haspopup="listbox"
+            aria-expanded={genOpen}
+            className={`flex min-w-[150px] items-center justify-between gap-2 rounded-2xl border-2 px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              gen ? 'border-violet-300 bg-violet-50 text-violet-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <span className="flex items-center gap-1.5">
+              <GraduationCap className="h-3.5 w-3.5" />
+              {gen || 'ทุกรุ่น'}
+            </span>
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${genOpen ? 'rotate-180' : ''}`} />
+          </button>
+          {genOpen && (
+            <>
+              {/* คลิกที่อื่นเพื่อปิด */}
+              <button type="button" aria-label="ปิดตัวเลือกรุ่น" className="fixed inset-0 z-20 cursor-default" onClick={() => setGenOpen(false)} />
+              <ul
+                role="listbox"
+                className="absolute right-0 top-full z-30 mt-1.5 max-h-64 w-56 overflow-y-auto rounded-2xl border-2 border-slate-100 bg-white p-1.5 animate-fade-in"
+              >
+                {genOptions.map((o) => (
+                  <li key={o.id || 'all'} role="option" aria-selected={gen === o.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGen(o.id);
+                        setPriorityId(null);
+                        setGenOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold transition-colors cursor-pointer ${
+                        gen === o.id ? 'bg-violet-500 text-white' : 'text-slate-600 hover:bg-violet-50'
+                      }`}
+                    >
+                      <span className="truncate">{o.label}</span>
+                      <span className={gen === o.id ? 'text-violet-100' : 'text-slate-400'}>{o.n} ใบ</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+    <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+      {/* ───── กองการ์ด (พื้นลายจุด ให้พื้นที่ไม่โล่ง) ───── */}
+      <div
+        className="relative flex min-h-[400px] flex-col items-center justify-center gap-4 overflow-hidden rounded-[24px] border-2 border-violet-100 px-4 py-5"
+        style={{
+          background:
+            'radial-gradient(circle, rgba(167,139,250,0.22) 1.5px, transparent 1.6px) 0 0 / 20px 20px, linear-gradient(160deg, #F5F3FF, #FDF2F8)',
+        }}
+      >
+        {top ? (
+          <>
+            {/* จำนวนที่เหลือ: ป้ายเล็กมุมขวาบน */}
+            <span className="absolute right-3 top-3 rounded-full bg-white/80 px-2.5 py-0.5 text-xs font-bold text-violet-600 ring-1 ring-violet-100">
+              เหลือ {queue.length} ใบ
+            </span>
+            <div className="relative h-[292px] w-full max-w-[260px]">
+              {/* ใบที่ซ้อนอยู่ด้านหลัง เอียงคนละทางให้เห็นเป็นกอง */}
+              {queue.slice(1, 3).map(({ t }, i) => (
+                <div
+                  key={t.id}
+                  className="absolute inset-0 rounded-[24px] border-2 border-violet-100 bg-white"
+                  style={{ transform: i === 0 ? 'rotate(-5deg) translateY(6px)' : 'rotate(6deg) translateY(10px)', zIndex: 2 - i }}
+                  aria-hidden
+                />
+              ))}
+
+              {/* ใบบนสุด (ลากได้) */}
+              <div
+                key={top.t.id}
+                role="group"
+                aria-label={`ฉายา ${top.t.label} ของ ${top.q.name}`}
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={onPointerUp}
+                className={`absolute inset-0 z-10 flex cursor-grab touch-pan-y select-none flex-col items-center rounded-[24px] border-2 border-violet-200 bg-gradient-to-b from-white via-white to-violet-50 p-4 text-center active:cursor-grabbing ${
+                  dragging ? '' : 'transition-transform duration-200'
+                } ${leaving ? 'opacity-0 transition-[transform,opacity] duration-200' : ''}`}
+                style={{ transform: `translateX(${offset}px) rotate(${offset / 18}deg)` }}
+              >
+                <span
+                  className="absolute left-4 top-4 -rotate-12 rounded-xl border-4 border-emerald-500 bg-white/80 px-2 py-0.5 text-sm font-extrabold text-emerald-600"
+                  style={{ opacity: likeOpacity }}
+                  aria-hidden
+                >
+                  👍 เห็นด้วย
+                </span>
+                <span
+                  className="absolute right-4 top-4 rotate-12 rounded-xl border-4 border-slate-400 bg-white/80 px-2 py-0.5 text-sm font-extrabold text-slate-500"
+                  style={{ opacity: skipOpacity }}
+                  aria-hidden
+                >
+                  ข้าม ✖
+                </span>
+                {needed - top.t.voteCount === 1 && (
+                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-orange-500 px-3 py-0.5 text-xs font-extrabold text-white animate-shop-bob">
+                    🔥 อีกเสียงเดียวติดตัว!
+                  </span>
+                )}
+
+                <div className="mt-3">
+                  <Avatar src={top.q.avatarUrl} name={top.q.name} size={60} />
+                </div>
+                <p className={`${cuteFont.className} mt-1.5 text-base font-bold text-slate-900`}>{top.q.name}</p>
+                {top.q.generation && <p className="text-xs text-slate-400">{top.q.generation}</p>}
+                <TitleTag label={top.t.label} size="md" className="mt-2.5" />
+                <div className="mt-2.5 flex items-center gap-2 text-xs font-semibold text-slate-500">
+                  <VoterSlots voters={top.t.voters} needed={needed} />
+                  ขาดอีก {Math.max(0, needed - top.t.voteCount)}
+                </div>
+                <p className="mt-2 line-clamp-1 max-w-full px-1 text-xs leading-5 italic text-slate-400">&ldquo;{top.q.quote}&rdquo;</p>
+                <p className="mt-auto pt-2 text-xs text-slate-400">ตั้งโดย {top.t.createdByName ?? 'ผู้ใช้ที่ลบบัญชีแล้ว'}</p>
+              </div>
+            </div>
+
+            <div className="relative z-20 mt-2 grid w-full max-w-[260px] grid-cols-2 gap-2.5">
+              <button
+                onClick={skipTop}
+                disabled={leaving !== null}
+                aria-label="ข้ามใบนี้"
+                className="group/skip inline-flex h-12 flex-col items-center justify-center rounded-2xl border-2 border-slate-200 bg-white text-sm font-bold leading-tight text-slate-600 transition-all hover:-translate-y-0.5 hover:border-rose-300 hover:text-rose-500 active:translate-y-0 active:scale-95 disabled:opacity-45 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <X className="h-4 w-4" strokeWidth={3} /> ข้าม
+                </span>
+                <span className="text-[11px] font-semibold text-slate-400 group-hover/skip:text-rose-400">ไม่เสียแต้ม</span>
+              </button>
+              <button
+                onClick={agreeTop}
+                disabled={!canAfford || busy || leaving !== null}
+                aria-label={`เห็นด้วย ใช้ ${price} แต้ม`}
+                className="inline-flex h-12 flex-col items-center justify-center rounded-2xl border-2 border-violet-500 bg-violet-500 text-sm font-bold leading-tight text-white transition-all hover:-translate-y-0.5 hover:border-violet-400 hover:bg-violet-400 active:translate-y-0 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ThumbsUp className="h-4 w-4" strokeWidth={2.5} />}
+                  เห็นด้วย
+                </span>
+                <span className="text-[11px] font-semibold text-violet-100">ใช้ {price} แต้ม</span>
+              </button>
+            </div>
+            {!canAfford && <p className="text-xs font-semibold text-rose-500">แต้มไม่พอ ต้องใช้ {price} แต้มต่อเสียง</p>}
+          </>
+        ) : (
+          /* ───── โหวตครบแล้ว: ชวนทำอย่างอื่นต่อ ───── */
+          <div className="flex max-w-sm flex-col items-center text-center">
+            <div className="relative h-24 w-32" aria-hidden>
+              <span className="absolute left-2 top-3 h-20 w-14 -rotate-12 rounded-2xl border-2 border-violet-200 bg-white" />
+              <span className="absolute right-2 top-3 h-20 w-14 rotate-12 rounded-2xl border-2 border-pink-200 bg-white" />
+              <span className="absolute left-1/2 top-0 flex h-20 w-14 -translate-x-1/2 items-center justify-center rounded-2xl border-2 border-violet-300 bg-white text-3xl animate-shop-bob">
+                🎉
+              </span>
+            </div>
+            <p className={`${cuteFont.className} mt-3 text-xl font-bold text-slate-800`}>
+              {gen && filtered.length === 0 ? `${gen} ไม่มีฉายารอเสียงจากคุณ` : gen ? `${gen} ปัดครบแล้ว!` : 'โหวตครบทุกใบแล้ว!'}
+            </p>
+            <p className="mt-1 text-sm text-slate-500">
+              {session.agreed > 0 ? `รอบนี้คุณเห็นด้วย ${session.agreed} ฉายา` : 'ตอนนี้ไม่มีฉายาที่รอเสียงจากคุณ'} · มีฉายาใหม่เมื่อไหร่จะขึ้นมาให้ปัดอีก
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <button onClick={onGoStamp} className={`${GAME_BTN} ${BTN.violet} px-4 py-2 text-sm`}>
+                🔨 ไปปั๊มฉายาให้เพื่อน
+              </button>
+              {gen && (
+                <button onClick={() => setGen('')} className={`${GAME_BTN} ${BTN.white} px-4 py-2 text-sm`}>
+                  🎓 ดูทุกรุ่น
+                </button>
+              )}
+              {skipped.size > 0 && (
+                <button onClick={() => setSkipped(new Set())} className={`${GAME_BTN} ${BTN.white} px-4 py-2 text-sm`}>
+                  ↩️ ดูใบที่ข้าม ({skipped.size})
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ───── แผงข้าง ───── */}
+      <aside className="space-y-3">
+        <div className="rounded-2xl border-2 border-orange-100 bg-orange-50/60 p-3">
+          <p className="text-sm font-extrabold text-orange-700">🔥 อีกเสียงเดียวติดตัว</p>
+          {almost.length === 0 ? (
+            <p className="mt-1 text-xs text-slate-500">ยังไม่มีฉายาที่ขาดอีกเสียงเดียว</p>
+          ) : (
+            <ul className="mt-2 max-h-[150px] space-y-1.5 overflow-y-auto overscroll-contain pr-1">
+              {almost.map(({ q, t }) => (
+                <li key={t.id}>
+                  <button
+                    onClick={() => setPriorityId(t.id)}
+                    className="flex w-full items-center gap-2 rounded-xl bg-white px-2 py-1.5 text-left hover:ring-2 hover:ring-orange-200 cursor-pointer"
+                    title="ดึงการ์ดใบนี้ขึ้นมาโหวตก่อน"
+                  >
+                    <Avatar src={q.avatarUrl} name={q.name} size={26} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-bold text-slate-700">{t.label}</span>
+                      <span className="block truncate text-xs text-slate-400">{q.name}</span>
+                    </span>
+                    <span className="shrink-0 text-xs font-bold text-orange-600">โหวต →</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="rounded-2xl border-2 border-violet-100 bg-white p-3">
+          <p className="text-sm font-extrabold text-violet-700">📮 ฉายาที่คุณปั๊ม · รอเพื่อนเห็นด้วย ({mine.length})</p>
+          <p className="text-xs text-slate-400">คนตั้งกดเห็นด้วยเองไม่ได้ จึงไม่อยู่ในกองการ์ด</p>
+          {mine.length === 0 ? (
+            <p className="mt-1.5 text-xs text-slate-500">ยังไม่มี · ลองปั๊มฉายาให้เพื่อนดูสิ</p>
+          ) : (
+            <ul className="mt-2 max-h-[150px] space-y-1.5 overflow-y-auto overscroll-contain pr-1">
+              {mine.map(({ q, t }) => (
+                <li key={t.id} className="flex items-center gap-2 rounded-xl bg-violet-50/60 px-2 py-1.5">
+                  <Avatar src={q.avatarUrl} name={q.name} size={26} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-bold text-slate-700">{t.label}</span>
+                    <span className="block truncate text-xs text-slate-400">{q.name}</span>
+                  </span>
+                  <VoterSlots voters={t.voters} needed={needed} size={16} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="rounded-2xl border-2 border-emerald-100 bg-emerald-50/50 p-3">
+          <p className="text-sm font-extrabold text-emerald-700">🏅 ฉายาที่คุณช่วยให้ติดตัว ({helped.length})</p>
+          {helped.length === 0 ? (
+            <p className="mt-1 text-xs text-slate-500">ยังไม่มี · เห็นด้วยกับฉายาเพื่อนให้ครบ {needed} เสียงดูสิ</p>
+          ) : (
+            <div className="mt-2 flex max-h-[92px] flex-wrap gap-1.5 overflow-y-auto overscroll-contain pr-1">
+              {helped.map(({ q, t }) => (
+                <span key={t.id} title={`ฉายาของ ${q.name}`} className="inline-flex max-w-full">
+                  <TitleTag label={t.label} featured={t.isFeatured} />
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </aside>
+    </div>
+    </>
+  );
+}
+
+/**
+ * ฉายาที่มีอยู่ของเพื่อน: กลุ่มป้ายแขวน (ไม่ทำให้การ์ดยาวขึ้นเรื่อยๆ)
+ * โชว์ 6 ป้ายแรก ที่เหลือกด "+N ดูทั้งหมด" · กดป้าย → กล่องรายละเอียดใต้กลุ่มป้าย (คนเห็นด้วย / คนตั้ง / ปุ่มเห็นด้วย)
+ */
+const CLOUD_LIMIT = 6;
+function FriendTitleCloud({
+  friendName,
+  titles,
+  needed,
+  action,
+}: {
+  friendName: string;
+  titles: ShopTitle[];
+  needed: number;
+  action: (t: ShopTitle) => React.ReactNode;
+}) {
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  // ติดตัวแล้วขึ้นก่อน แล้วตามด้วยเสียงมาก
+  const sorted = [...titles].sort((a, b) => Number(b.status === 'active') - Number(a.status === 'active') || b.voteCount - a.voteCount);
+  const shown = showAll ? sorted : sorted.slice(0, CLOUD_LIMIT);
+  const hidden = sorted.length - shown.length;
+  const open = titles.find((t) => t.id === openId) ?? null;
+
+  return (
+    <div>
+      <p className="mb-1.5 text-xs font-bold text-slate-500">
+        ฉายาที่มีอยู่ของ {friendName} ({titles.length}) · กดที่ป้ายเพื่อดู/เห็นด้วย
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {shown.map((t) => {
+          const selected = openId === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              aria-expanded={selected}
+              onClick={() => setOpenId(selected ? null : t.id)}
+              className={`max-w-full rounded-lg transition-transform cursor-pointer hover:-translate-y-0.5 focus:outline-none ${selected ? '-translate-y-0.5' : ''}`}
+            >
+              <TitleTag
+                label={t.label}
+                featured={t.isFeatured}
+                selected={selected}
+                suffix={t.status === 'active' ? '✓' : `${t.voteCount}/${needed}`}
+              />
+            </button>
+          );
+        })}
+        {hidden > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowAll(true)}
+            className="rounded-full bg-violet-50 px-2.5 py-1 text-xs font-bold text-violet-600 hover:bg-violet-100 cursor-pointer"
+          >
+            +{hidden} ดูทั้งหมด
+          </button>
+        )}
+        {showAll && sorted.length > CLOUD_LIMIT && (
+          <button
+            type="button"
+            onClick={() => setShowAll(false)}
+            className="rounded-full px-2 py-1 text-xs font-semibold text-slate-400 hover:text-slate-600 cursor-pointer"
+          >
+            ย่อ
+          </button>
+        )}
+      </div>
+
+      {open && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-violet-50/70 px-3 py-2.5 ring-2 ring-violet-100 animate-fade-in">
+          <div className="min-w-0">
+            <TitleTag label={open.label} featured={open.isFeatured} size="md" wrap />
+            <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-500">
+              <VoterSlots voters={open.voters} needed={needed} size={22} />
+              {open.status === 'active' ? `ติดตัวแล้ว · ${open.voteCount} เสียง` : `ขาดอีก ${Math.max(0, needed - open.voteCount)} เสียง`}
+              <span className="text-slate-400">· ตั้งโดย {open.createdByName ?? 'ผู้ใช้ที่ลบบัญชีแล้ว'}</span>
+            </p>
+          </div>
+          <div className="shrink-0">{action(open)}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 
 /* ───────────────────────── ส่วนที่ 3 · ตู้สุ่มสติกเกอร์ ───────────────────────── */
 

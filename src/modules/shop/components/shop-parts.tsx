@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Check, Search, X } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
+import { shortenTitle } from '@/lib/title-text';
 import type { PointHistoryItem, ShopQuote, ShopSticker } from '../types';
 
 /** ชื่อรายการแต้มที่คนอ่านเข้าใจ — key ตรงกับ tr_point_transactions.reason */
@@ -204,6 +205,109 @@ export function PointsHistoryDialog({ items, onClose }: { items: PointHistoryIte
   );
 }
 
+/**
+ * ป้ายฉายาแบบป้ายแขวนกระดาษ (ใช้ทั้งเว็บ: ละลายแต้ม + หนังสือรุ่น)
+ * หัวแหลมด้านซ้ายมีรูร้อยเชือก · พื้นครีม ขอบม่วง ตัวหนังสือม่วงเข้ม
+ * ขอบทำจาก 2 ชั้นตัดทรงเดียวกัน (ชั้นนอกสีขอบ ชั้นในพื้นครีม) เพราะ clip-path ตัดเส้นขอบปกติทิ้ง
+ * featured = ฉายาหลัก (ขอบเข้มขึ้น + ดาว) · placeholder = ยังไม่ได้พิมพ์ (จาง)
+ * suffix = ข้อความต่อท้าย (เช่น จำนวนเสียง) · wrap = แสดงเต็มและขึ้นบรรทัดใหม่ (ไม่ย่อ)
+ * ฉายายาวเกิน TITLE_SHORT_LIMIT (15) ตัวอักษรที่ตาเห็น ย่อเป็น … แล้วชี้/แตะเพื่อดูฉายาเต็มในกล่องเล็กด้านบน
+ */
+export function TitleTag({
+  label,
+  size = 'sm',
+  featured = false,
+  selected = false,
+  placeholder = false,
+  suffix,
+  wrap = false,
+  className = '',
+}: {
+  label: string;
+  size?: 'sm' | 'md' | 'lg';
+  featured?: boolean;
+  /** กำลังถูกเลือกอยู่: ขอบเข้มขึ้นเฉยๆ (ไม่มีดาว ไม่ได้แปลว่าเป็นฉายาหลัก) */
+  selected?: boolean;
+  placeholder?: boolean;
+  suffix?: React.ReactNode;
+  wrap?: boolean;
+  className?: string;
+}) {
+  const sz = {
+    sm: { text: 'text-xs', pad: 'py-0.5 pl-[18px] pr-2.5', hole: 'left-[7px] h-1.5 w-1.5', notch: 9 },
+    md: { text: 'text-sm', pad: 'py-1 pl-[22px] pr-3', hole: 'left-[8px] h-2 w-2', notch: 11 },
+    lg: { text: 'text-base', pad: 'py-1.5 pl-[26px] pr-4', hole: 'left-[10px] h-2.5 w-2.5', notch: 13 },
+  }[size];
+  const shape = `polygon(${sz.notch}px 0, 100% 0, 100% 100%, ${sz.notch}px 100%, 0 50%)`;
+  const edge = placeholder ? 'bg-violet-200' : featured || selected ? 'bg-violet-500' : 'bg-violet-300';
+  const short = wrap || placeholder ? { text: label, truncated: false } : shortenTitle(label);
+  const tag = (
+    <span className={`relative inline-flex max-w-full rounded-r-lg p-[2px] ${edge} ${short.truncated ? '' : className}`} style={{ clipPath: shape }}>
+      <span
+        className={`relative flex min-w-0 items-center gap-1 rounded-r-md text-left font-extrabold ${sz.text} ${sz.pad} ${
+          placeholder ? 'bg-white font-semibold text-violet-300' : featured ? 'bg-violet-50 text-violet-800' : 'bg-[#FFFBF2] text-violet-800'
+        }`}
+        style={{ clipPath: shape }}
+      >
+        {/* รูร้อยเชือก */}
+        <span
+          className={`absolute top-1/2 -translate-y-1/2 rounded-full border-2 bg-white ${sz.hole} ${featured || selected ? 'border-violet-500' : 'border-violet-300'}`}
+          aria-hidden
+        />
+        {featured && <span aria-hidden>★</span>}
+        <span className={wrap ? 'break-words' : 'truncate'}>{short.text}</span>
+        {suffix !== undefined && <span className="shrink-0 font-semibold opacity-60">{suffix}</span>}
+      </span>
+    </span>
+  );
+  if (!short.truncated) return tag;
+  return <TruncatedTitle label={label} className={className}>{tag}</TruncatedTitle>;
+}
+
+/**
+ * ป้ายฉายาที่ถูกย่อ: ชี้/แตะแล้วโชว์ฉายาเต็มในกล่องลอย
+ * กล่องวาดผ่าน portal ด้วยตำแหน่ง fixed — ไม่โดนการ์ดที่ตัดขอบ (overflow-hidden) ตัด และขยับไม่ให้ล้นขอบจอ
+ */
+function TruncatedTitle({ label, className, children }: { label: string; className: string; children: React.ReactNode }) {
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  function show(e: React.SyntheticEvent<HTMLElement>) {
+    const r = e.currentTarget.getBoundingClientRect();
+    setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - 248)), top: r.top - 6 });
+  }
+  const hide = () => setPos(null);
+  // เลื่อนหน้าแล้วกล่องไม่ตามป้าย → ปิดไปเลย
+  useEffect(() => {
+    if (!pos) return;
+    window.addEventListener('scroll', hide, true);
+    return () => window.removeEventListener('scroll', hide, true);
+  }, [pos]);
+
+  return (
+    <span
+      tabIndex={0}
+      aria-label={`ฉายา ${label}`}
+      onMouseEnter={show}
+      onMouseLeave={hide}
+      onFocus={show}
+      onBlur={hide}
+      className={`relative inline-flex max-w-full rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300 ${className}`}
+    >
+      {children}
+      {pos && (
+        <ModalPortal>
+          <span
+            role="tooltip"
+            className="pointer-events-none fixed z-[90] w-max max-w-[240px] -translate-y-full rounded-xl bg-slate-900 px-2.5 py-1.5 text-left text-xs font-bold leading-snug text-white animate-fade-in"
+            style={{ left: pos.left, top: pos.top }}
+          >
+            {label}
+          </span>
+        </ModalPortal>
+      )}
+    </span>
+  );
+}
+
 /** รูปสติกเกอร์ — รูปที่แอดมินอัปโหลด หรืออีโมจิชั่วคราว */
 export function StickerFace({ sticker, size = 40 }: { sticker: Pick<ShopSticker, 'name' | 'imageUrl' | 'emoji'>; size?: number }) {
   if (sticker.imageUrl) {
@@ -258,7 +362,14 @@ const PICKER_ACCENT = {
   },
 } as const;
 
-/** เลือกเพื่อนจากรายชื่อคนที่มีคำคมในหนังสือรุ่น (ค้นหาด้วยชื่อหรือรุ่น) */
+/** จำนวนเพื่อนแนะนำใต้ช่องค้นหา */
+const SUGGEST_COUNT = 5;
+
+/**
+ * เลือกเพื่อน: ช่องค้นหา (พิมพ์แล้วรายชื่อเด้งลงมา) + เพื่อนแนะนำ 5 คน
+ * แนะนำ = รุ่นเดียวกับเราก่อน แล้วคนที่มีฉายา/สติกเกอร์น้อยก่อน (ยังไม่ค่อยมีใครตั้งให้)
+ * เลือกแล้ว ช่องค้นหาเปลี่ยนเป็นการ์ดเพื่อนที่เลือก กด "ค้นหา" เพื่อเลือกคนใหม่
+ */
 export function FriendPicker({
   quotes,
   selectedId,
@@ -272,62 +383,167 @@ export function FriendPicker({
 }) {
   const a = PICKER_ACCENT[accent];
   const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const [searching, setSearching] = useState(false);
+
+  const friends = quotes.filter((x) => !x.isMine);
+  const myGen = quotes.find((x) => x.isMine)?.generation ?? null;
+  const selected = friends.find((x) => x.userId === selectedId) ?? null;
+
   const keyword = q.trim().toLowerCase();
-  const list = quotes.filter(
-    (x) => !x.isMine && (!keyword || x.name.toLowerCase().includes(keyword) || (x.generation ?? '').toLowerCase().includes(keyword))
+  const results = friends.filter(
+    (x) => !keyword || x.name.toLowerCase().includes(keyword) || (x.generation ?? '').toLowerCase().includes(keyword)
   );
+
+  const weight = (x: ShopQuote) => x.titles.length + x.placements.length;
+  const suggested = [...friends]
+    .sort(
+      (x, y) =>
+        Number(Boolean(myGen) && y.generation === myGen) - Number(Boolean(myGen) && x.generation === myGen) ||
+        weight(x) - weight(y) ||
+        x.name.localeCompare(y.name, 'th')
+    )
+    .slice(0, SUGGEST_COUNT);
+
+  function pick(id: number) {
+    onSelect(id);
+    setQ('');
+    setOpen(false);
+    setSearching(false);
+  }
+
+  function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setOpen(true);
+      setActive((i) => Math.min(i + 1, results.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActive((i) => Math.max(i - 1, 0));
+    } else if (e.key === 'Enter' && open && results[active]) {
+      e.preventDefault();
+      pick(results[active].userId);
+    } else if (e.key === 'Escape') {
+      setOpen(false);
+      if (selected) setSearching(false);
+    }
+  }
+
+  const showSearch = !selected || searching;
+
   return (
-    <div className="space-y-2">
-      <label className="relative block">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="ค้นหาชื่อเพื่อน หรือรุ่น"
-          className={`w-full rounded-2xl border-2 border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 ${a.focus}`}
-        />
-      </label>
-      {/* เว้นขอบบน/ล่างไว้ให้วงแหวนและป้ายถูก ไม่โดนกล่องเลื่อนตัด */}
-      <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-2 pt-1.5 scrollbar-hide">
-        {list.length === 0 ? (
-          <p className="py-3 text-xs text-slate-400">ไม่พบเพื่อนที่มีคำคมในหนังสือรุ่น</p>
-        ) : (
-          list.map((x) => {
+    <div className="space-y-2.5">
+      {showSearch ? (
+        <div className="relative">
+          <label className="relative block">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              value={q}
+              autoFocus={searching}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setOpen(true);
+                setActive(0);
+              }}
+              onFocus={() => setOpen(true)}
+              onBlur={() => {
+                setOpen(false);
+                if (selected) setSearching(false);
+              }}
+              onKeyDown={onKeyDown}
+              role="combobox"
+              aria-expanded={open}
+              aria-controls="friend-picker-list"
+              aria-autocomplete="list"
+              placeholder="พิมพ์ชื่อเพื่อน หรือรุ่น"
+              className={`w-full rounded-2xl border-2 border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 ${a.focus}`}
+            />
+          </label>
+
+          {open && (
+            <ul
+              id="friend-picker-list"
+              role="listbox"
+              className="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-[248px] overflow-y-auto overscroll-contain rounded-2xl border-2 border-slate-100 bg-white p-1.5 animate-fade-in"
+            >
+              {results.length === 0 ? (
+                <li className="px-3 py-3 text-xs text-slate-400">ไม่พบเพื่อนชื่อ &ldquo;{q.trim()}&rdquo;</li>
+              ) : (
+                results.map((x, i) => (
+                  <li key={x.userId} role="option" aria-selected={i === active}>
+                    <button
+                      type="button"
+                      // กันช่องค้นหาเสียโฟกัสก่อนคลิกติด
+                      onMouseDown={(e) => e.preventDefault()}
+                      onMouseEnter={() => setActive(i)}
+                      onClick={() => pick(x.userId)}
+                      className={`flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left cursor-pointer ${i === active ? a.cardOn : ''}`}
+                    >
+                      <Avatar src={x.avatarUrl} name={x.name} size={32} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-bold text-slate-700">{x.name}</span>
+                        <span className="block truncate text-xs text-slate-400">
+                          {x.generation ?? 'ไม่ระบุรุ่น'} · ฉายา {x.titles.length}
+                        </span>
+                      </span>
+                      {selectedId === x.userId && <Check className={`h-4 w-4 shrink-0 ${a.name}`} strokeWidth={3} />}
+                    </button>
+                  </li>
+                ))
+              )}
+            </ul>
+          )}
+        </div>
+      ) : (
+        <div className={`flex items-center gap-3 rounded-2xl px-3 py-2 animate-fade-in ${a.cardOn}`}>
+          <span className="relative">
+            <Avatar src={selected.avatarUrl} name={selected.name} size={44} />
+            <span
+              className={`absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white text-white ${a.badge}`}
+              aria-hidden
+            >
+              <Check className="h-3 w-3" strokeWidth={3} />
+            </span>
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className={`block truncate text-sm font-extrabold ${a.name}`}>{selected.name}</span>
+            <span className="block truncate text-xs text-slate-500">{selected.generation ?? 'ไม่ระบุรุ่น'}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setSearching(true)}
+            className="shrink-0 rounded-full border-2 border-white bg-white px-3 py-1 text-xs font-bold text-slate-600 hover:border-slate-200 cursor-pointer"
+          >
+            <Search className="mr-1 inline h-3 w-3" />
+            ค้นหา
+          </button>
+        </div>
+      )}
+
+      {suggested.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs font-bold text-slate-400">✨ แนะนำ</span>
+          {suggested.map((x) => {
             const on = selectedId === x.userId;
             return (
               <button
                 key={x.userId}
-                onClick={() => onSelect(x.userId)}
+                type="button"
+                onClick={() => pick(x.userId)}
                 aria-pressed={on}
-                className={`group flex w-[84px] shrink-0 flex-col items-center gap-1.5 rounded-2xl px-1 py-2 text-center transition-colors cursor-pointer ${
-                  on ? a.cardOn : 'hover:bg-slate-50'
+                title={`${x.name}${x.generation ? ` · ${x.generation}` : ''}`}
+                className={`inline-flex max-w-[150px] items-center gap-1.5 rounded-full border-2 py-0.5 pl-0.5 pr-2.5 text-xs font-bold transition-colors cursor-pointer ${
+                  on ? `border-transparent ${a.badge} text-white` : 'border-slate-100 bg-white text-slate-600 hover:border-slate-200'
                 }`}
               >
-                <span className="relative">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={x.avatarUrl || DEFAULT_AVATAR}
-                    alt=""
-                    className={`h-14 w-14 rounded-full object-cover ring-[3px] ring-offset-2 transition-all ${
-                      on ? a.ring : 'ring-slate-100 group-hover:ring-slate-200'
-                    }`}
-                  />
-                  {on && (
-                    <span
-                      className={`absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white text-white animate-shop-pop ${a.badge}`}
-                      aria-hidden
-                    >
-                      <Check className="h-3 w-3" strokeWidth={3} />
-                    </span>
-                  )}
-                </span>
-                <span className={`w-full truncate text-xs font-bold ${on ? a.name : 'text-slate-700'}`}>{x.name}</span>
-                <span className="-mt-1 w-full truncate text-xs text-slate-400">{x.generation ?? ''}</span>
+                <Avatar src={x.avatarUrl} name={x.name} size={22} />
+                <span className="truncate">{x.name.split(' ')[0]}</span>
               </button>
             );
-          })
-        )}
-      </div>
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -568,5 +784,105 @@ export function StickerScatter({ pieces, removal }: { pieces?: ScatterPiece[]; r
         );
       })}
     </div>
+  );
+}
+
+/**
+ * ป๊อปอัปฉลองฉายาติดตัว (แบบเดียวกับตอนได้สติกเกอร์จากตู้กาชา): ลำแสงหมุน + ป้ายฉายาเด้งขึ้นกลางจอ + พลุ
+ */
+export function TitleActivatedDialog({
+  label,
+  friendName,
+  avatarUrl,
+  voters,
+  titleClassName,
+  onClose,
+}: {
+  label: string;
+  friendName: string;
+  avatarUrl: string | null;
+  voters: { userId: number; name: string; avatarUrl: string | null }[];
+  titleClassName: string;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <ModalPortal>
+      <Confetti />
+      <div
+        className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm animate-fade-in"
+        onClick={onClose}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="title-activated-heading"
+          onClick={(e) => e.stopPropagation()}
+          className="relative w-full max-w-sm overflow-hidden rounded-[32px] border-4 border-violet-400 bg-gradient-to-b from-violet-50 via-white to-pink-50 px-6 pb-6 pt-8 text-center animate-shop-pop"
+        >
+          <button
+            onClick={onClose}
+            aria-label="ปิด"
+            className="absolute right-3 top-3 z-10 rounded-full border-2 border-white bg-white/80 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+
+          <p id="title-activated-heading" className={`${titleClassName} relative z-10 text-2xl font-bold text-slate-900`}>
+            ฉายาติดตัวแล้ว!
+          </p>
+
+          <div className="relative mx-auto my-4 flex h-44 w-full items-center justify-center">
+            <span
+              className="absolute left-1/2 top-1/2 h-80 w-80 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-70"
+              aria-hidden
+            >
+              <span
+                className="absolute inset-0 rounded-full animate-gacha-rays"
+                style={{
+                  background:
+                    'repeating-conic-gradient(from 0deg, #C4B5FD 0deg 8deg, transparent 8deg 22.5deg, #F9A8D4 22.5deg 30.5deg, transparent 30.5deg 45deg)',
+                  maskImage: 'radial-gradient(circle, black 25%, transparent 70%)',
+                  WebkitMaskImage: 'radial-gradient(circle, black 25%, transparent 70%)',
+                }}
+              />
+            </span>
+            <span className="relative flex flex-col items-center gap-3 animate-gacha-pop-in">
+              <Avatar src={avatarUrl} name={friendName} size={72} />
+              <TitleTag label={label} size="lg" wrap />
+            </span>
+          </div>
+
+          <div className="relative space-y-1.5">
+            <p className={`${titleClassName} text-lg font-bold text-slate-800`}>{friendName}</p>
+            <p className="text-sm font-semibold text-slate-500">ได้ฉายาใหม่ เพราะเสียงของคุณเป็นเสียงสุดท้าย 🎉</p>
+            {voters.length > 0 && (
+              <div className="flex items-center justify-center gap-1.5 pt-1 text-xs font-semibold text-slate-400">
+                <span className="flex -space-x-1.5">
+                  {voters.slice(0, 5).map((v) => (
+                    <span key={v.userId} className="rounded-full ring-2 ring-white">
+                      <Avatar src={v.avatarUrl} name={v.name} size={22} />
+                    </span>
+                  ))}
+                </span>
+                เพื่อนที่ช่วยกันเห็นด้วย
+              </div>
+            )}
+          </div>
+
+          <button
+            onClick={onClose}
+            className="relative mt-5 w-full rounded-2xl bg-violet-500 py-2.5 text-sm font-extrabold text-white transition-all hover:bg-violet-400 active:scale-95 cursor-pointer"
+          >
+            เยี่ยมเลย!
+          </button>
+        </div>
+      </div>
+    </ModalPortal>
   );
 }

@@ -30,6 +30,8 @@ export interface ShopTitle {
   createdByName: string | null;
   createdByMe: boolean;
   votedByMe: boolean;
+  /** คนที่เห็นด้วย เรียงตามลำดับที่กด (แถบเสียงแบบรูปเพื่อน) */
+  voters: { userId: number; name: string; avatarUrl: string | null }[];
   value: number;
 }
 

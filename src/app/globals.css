@@ -113,6 +113,21 @@ body {
 }
 
 /* ── เมนูละลายแต้ม ── */
+/* เครื่องปั๊มฉายา: ตราปั๊มกระแทกลงบนการ์ดแล้วค่อยจางหาย */
+@keyframes title-stamp {
+  0% { opacity: 0; transform: scale(2.4) rotate(-8deg); }
+  18% { opacity: 1; transform: scale(0.94) rotate(0deg); }
+  26% { transform: scale(1.04); }
+  34% { transform: scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1); }
+}
+.animate-title-stamp { animation: title-stamp 1.8s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .animate-title-stamp { animation: title-stamp-fade 1.8s ease both; }
+  @keyframes title-stamp-fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+}
+
 /* ตู้กาชา: แคปซูลกระเด้งในโดม / แคปซูลหล่นลงช่อง / ฝาแตก / แสงหมุนหลังสติกเกอร์ (--r = มุมเอียงเดิมของแคปซูล) */
 @keyframes gacha-tumble {
   0%, 100% { transform: translate(0, 0) rotate(var(--r, 0deg)); }

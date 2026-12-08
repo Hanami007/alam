@@ -30,12 +30,11 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api-client';
 import { notifyPointsUpdated } from '@/lib/events';
-import { shortenTitle } from '@/lib/title-text';
 import { resizeImageToDataUrl } from '@/lib/image-resize';
 import { FIELD_LIMITS } from '@/lib/field-limits';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
-import { StickerFace, StickerScatter, type ScatterPiece } from '@/modules/shop/components/shop-parts';
+import { StickerFace, StickerScatter, TitleTag, type ScatterPiece } from '@/modules/shop/components/shop-parts';
 
 /** เหรียญดาวเด่น 3 อันดับแรก — แสดงตอนเรียง "ดาวมากสุด" */
 const MEDALS = [
@@ -90,8 +89,6 @@ export function YearbookGrid() {
   // ใช้ useSearchParams เพื่อให้เปิดได้แม้กดแจ้งเตือนตอนอยู่หน้านี้อยู่แล้ว (URL เปลี่ยนแต่หน้าไม่โหลดใหม่)
   const searchParams = useSearchParams();
   const openUserId = searchParams.get('user');
-  // ฉายายาวที่ผู้ใช้กดขยายในป๊อปอัป (key = `${id คนนั้น}:${ฉายา}` เปิดคนอื่นแล้วกลับเป็นแบบย่อเอง)
-  const [expandedTitleKeys, setExpandedTitleKeys] = useState<Set<string>>(new Set());
   const [alumniList, setAlumniList] = useState<YearbookAlumnus[]>([]);
   const [isListLoading, setIsListLoading] = useState(true);
   // รุ่นที่มีข้อมูลจริงในระบบเท่านั้น (ดึงจาก lookup_options) ใช้เป็นตัวเลือกในฟอร์มแก้ไขของฉัน
@@ -314,18 +311,7 @@ export function YearbookGrid() {
     return (
       <div className="flex flex-wrap items-center gap-1">
         {shown.map((t) => (
-          <span
-            key={t.label}
-            title={t.isFeatured ? `ฉายาที่เจ้าของเลือกโชว์: ${t.label}` : `ฉายาจากเพื่อน: ${t.label}`}
-            className={`inline-flex max-w-full items-center truncate rounded-full px-2 py-0.5 text-[10px] sm:text-[11px] font-bold border ${
-              t.isFeatured
-                ? 'bg-gradient-to-r from-purple-500 to-pink-500 text-white border-transparent shadow-xs'
-                : 'bg-white/80 text-purple-700 border-purple-200'
-            }`}
-          >
-            🏷️ {shortenTitle(t.label).text}
-            {showVotes && <span className="ml-1 opacity-70">· {t.voteCount}</span>}
-          </span>
+          <TitleTag key={t.label} label={t.label} featured={t.isFeatured} suffix={showVotes ? `· ${t.voteCount}` : undefined} />
         ))}
         {showVotes && titles.length > max && (
           <span className="rounded-full bg-white/70 px-1.5 py-0.5 text-[10px] font-bold text-slate-500 border border-slate-200">
@@ -1272,47 +1258,16 @@ export function YearbookGrid() {
                     const all = selectedAlumnus.titles;
                     const main = all.find((t) => t.isFeatured) ?? all[0];
                     const others = all.filter((t) => t !== main);
-                    const renderChip = (t: (typeof all)[number], isMain: boolean) => {
-                      const key = `${selectedAlumnus.id}:${t.label}`;
-                      const short = shortenTitle(t.label);
-                      const expanded = expandedTitleKeys.has(key);
-                      const chipClass = `inline-flex max-w-full items-center rounded-full border font-bold text-left ${
-                        isMain ? 'px-3 py-1 text-xs' : 'px-2 py-0.5 text-[11px]'
-                      } ${
-                        t.isFeatured
-                          ? 'bg-gradient-to-r from-purple-500 to-pink-500 text-white border-transparent shadow-xs'
-                          : 'bg-white text-purple-700 border-purple-200'
-                      }`;
-                      const content = (
-                        <>
-                          <span className="break-words">🏷️ {expanded ? t.label : short.text}</span>
-                          <span className="ml-1 shrink-0 opacity-70">· {t.voteCount}</span>
-                        </>
-                      );
-                      return short.truncated ? (
-                        <button
-                          key={key}
-                          type="button"
-                          aria-expanded={expanded}
-                          title={expanded ? 'กดเพื่อย่อ' : 'กดเพื่อดูฉายาเต็ม'}
-                          onClick={() =>
-                            setExpandedTitleKeys((prev) => {
-                              const next = new Set(prev);
-                              if (next.has(key)) next.delete(key);
-                              else next.add(key);
-                              return next;
-                            })
-                          }
-                          className={`${chipClass} cursor-pointer hover:brightness-95`}
-                        >
-                          {content}
-                        </button>
-                      ) : (
-                        <span key={key} className={chipClass} title="ตัวเลข = จำนวนเพื่อนที่เห็นด้วย">
-                          {content}
-                        </span>
-                      );
-                    };
+                    // ฉายายาวเกิน 15 ตัว TitleTag ย่อเป็น … เอง และชี้/แตะเพื่อดูฉายาเต็ม (แทนปุ่มกดขยายแบบเดิม)
+                    const renderChip = (t: (typeof all)[number], isMain: boolean) => (
+                      <TitleTag
+                        key={`${selectedAlumnus.id}:${t.label}`}
+                        label={t.label}
+                        featured={t.isFeatured}
+                        size={isMain ? 'md' : 'sm'}
+                        suffix={`· ${t.voteCount}`}
+                      />
+                    );
                     return (
                       <div className="mt-2 space-y-1.5">
                         <div className="flex justify-center">{renderChip(main, true)}</div>

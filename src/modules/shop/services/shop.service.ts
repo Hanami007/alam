@@ -201,6 +201,16 @@ export class ShopService {
     ]);
 
     const votedTitleIds = new Set(votes.rows.map((r) => r.title_id));
+    // คนที่เห็นด้วยกับแต่ละฉายา (แถบเสียงแบบรูปเพื่อน) เรียงตามลำดับที่กด
+    const { rows: voterRows } = await pool.query(
+      `SELECT v.title_id, u.id, u.name, u.avatar_url
+       FROM tr_title_votes v JOIN ms_users u ON u.id = v.voter_id
+       ORDER BY v.created_at, v.voter_id`
+    );
+    const votersOf = new Map<number, { userId: number; name: string; avatarUrl: string | null }[]>();
+    for (const v of voterRows) {
+      votersOf.set(v.title_id, [...(votersOf.get(v.title_id) ?? []), { userId: v.id, name: v.name, avatarUrl: v.avatar_url }]);
+    }
     const starredToday = new Set(myStarsToday.rows.map((r) => r.receiver_id));
 
     const quoteCards = quotes.rows.map((q) => {
@@ -215,6 +225,7 @@ export class ShopService {
           createdByName: t.created_by_name,
           createdByMe: t.created_by === viewerId,
           votedByMe: votedTitleIds.has(t.id),
+          voters: votersOf.get(t.id) ?? [],
           // มูลค่า = แต้มทั้งหมดที่คนใช้ไปกับฉายานี้ (ตั้ง 3 + เห็นด้วยคนละ 1) = ค่าลบออก
           value: SHOP_PRICES.titleCreate + t.vote_count * SHOP_PRICES.titleAgree,
         }));
