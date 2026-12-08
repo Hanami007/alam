@@ -51,8 +51,9 @@ function getTargetLabel(log: AuditLogRow): string | null {
   if (log.target_user_name) return log.target_user_name;
   if (log.target_post_title) return `"${log.target_post_title}"`;
   if (log.target_campaign_title) return log.target_campaign_title;
-  // สมาชิกที่ถูกลบไปแล้ว join หาชื่อจาก users ไม่เจออีกต่อไป — ใช้ชื่อที่บันทึกสำรองไว้ตอนลบแทน
-  if (log.action === 'delete_user' && log.metadata?.name) return log.metadata.name;
+  // สมาชิกที่ถูกลบไปแล้ว (ลบ หรือ ปฏิเสธผู้สมัคร = ลบบัญชี) join หาชื่อจาก users ไม่เจออีกต่อไป
+  // — ใช้ชื่อที่บันทึกสำรองไว้ตอนลบแทน
+  if ((log.action === 'delete_user' || log.action === 'reject_user') && log.metadata?.name) return log.metadata.name;
   return log.target_id ? `#${log.target_id}` : null;
 }
 

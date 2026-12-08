@@ -62,7 +62,11 @@ export default function MemberApprovalsPage() {
   }, []);
 
   async function handleApprove(applicantId: number, applicantName: string, action: 'approve' | 'reject' = 'approve') {
-    if (action === 'reject' && !window.confirm(`ยืนยันการปฏิเสธผู้สมัคร ${applicantName}?`)) return;
+    if (
+      action === 'reject' &&
+      !window.confirm(`ยืนยันการปฏิเสธผู้สมัคร ${applicantName}?\nบัญชีและข้อมูลการสมัครจะถูกลบออกจากระบบทันที`)
+    )
+      return;
     setActionLoadingId(applicantId);
     try {
       const res = await fetch('/api/member/approvals', {

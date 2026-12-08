@@ -206,13 +206,27 @@ export class AdminDbService {
    * ส่วนข้อมูลของ "คนอื่น" ที่แค่มีสมาชิกคนนี้เป็นแอดมินผู้อนุมัติ จะแค่ล้างอ้างอิง (set null)
    * ไม่ลบข้อมูลของคนอื่นทิ้งไปด้วย
    */
-  async deleteUser(userId: number, actorId?: number): Promise<{ success: boolean; error?: string }> {
+  async deleteUser(
+    userId: number,
+    actorId?: number,
+    opts: { reject?: { remark?: string } } = {}
+  ): Promise<{ success: boolean; error?: string }> {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
 
       // เก็บชื่อไว้ก่อนลบ เพื่อบันทึกลง audit log — หลังลบแล้ว user row จะหายไป join หาชื่อย้อนหลังไม่ได้
-      const { rows: targetRows } = await client.query(`SELECT name, student_id FROM ms_users WHERE id = $1`, [userId]);
+      // ปฏิเสธผู้สมัคร: ลบได้เฉพาะคนที่ยังไม่ได้รับอนุมัติ (pending / rejected แบบเดิม) และไม่ใช่แอดมิน
+      const { rows: targetRows } = await client.query(
+        `SELECT name, student_id FROM ms_users WHERE id = $1
+         ${opts.reject ? `AND role <> 'admin' AND status IN ('pending', 'rejected')` : ''}
+         FOR UPDATE`,
+        [userId]
+      );
+      if (opts.reject && !targetRows[0]) {
+        await client.query('ROLLBACK');
+        return { success: false, error: 'ไม่พบผู้สมัคร หรือผู้สมัครได้รับอนุมัติไปแล้ว' };
+      }
       const targetName = targetRows[0]?.name || null;
 
       // ล้างอ้างอิงที่สมาชิกคนนี้เป็นเพียง "ผู้ดำเนินการ" ให้คนอื่น — ไม่ลบข้อมูลของคนอื่น
@@ -264,8 +278,17 @@ export class AdminDbService {
         try {
           await client.query(
             `INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id, metadata)
-             VALUES ($1, 'delete_user', 'user', $2, $3)`,
-            [actorId, userId, JSON.stringify({ name: targetName, studentId: targetRows[0]?.student_id || null })]
+             VALUES ($1, $2, 'user', $3, $4)`,
+            [
+              actorId,
+              opts.reject ? 'reject_user' : 'delete_user',
+              userId,
+              JSON.stringify({
+                name: targetName,
+                studentId: targetRows[0]?.student_id || null,
+                ...(opts.reject ? { remark: opts.reject.remark || '' } : {}),
+              }),
+            ]
           );
           await client.query('RELEASE SAVEPOINT audit_log');
         } catch (auditErr) {
@@ -287,7 +310,16 @@ export class AdminDbService {
   }
 
   /**
-   * อนุมัติ หรือ ปฏิเสธผู้ใช้งาน
+   * ปฏิเสธผู้สมัคร = ลบบัญชีออกจากระบบไปเลย (ไม่ค้างเป็น "ปฏิเสธแล้ว" ในรายชื่อสมาชิก)
+   * ใช้ขั้นตอนเดียวกับ deleteUser แต่ลบได้เฉพาะผู้สมัครที่ยังไม่อนุมัติ และบันทึกประวัติเป็น reject_user
+   * ถ้าต้องการเข้าระบบภายหลัง ผู้สมัครสมัครใหม่ได้ (รหัสนักศึกษา/อีเมลว่างแล้ว)
+   */
+  async rejectApplicant(userId: number, adminId: number, remark?: string) {
+    return this.deleteUser(userId, adminId, { reject: { remark } });
+  }
+
+  /**
+   * อนุมัติ หรือ ปฏิเสธผู้ใช้งาน — ปฏิเสธ = ลบบัญชี (rejectApplicant)
    */
   async decideUserVerification(
     userId: number,
@@ -295,6 +327,7 @@ export class AdminDbService {
     decision: 'approved' | 'rejected',
     remark?: string
   ) {
+    if (decision === 'rejected') return this.rejectApplicant(userId, adminId, remark);
     try {
       const { rows } = await pool.query(
         `UPDATE ms_users SET status = $1 WHERE id = $2 RETURNING id, name, status`,

@@ -15,13 +15,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'ข้อมูลไม่ครบถ้วนหรือไม่ถูกต้อง' }, { status: 400 });
     }
 
-    const result = await adminDbService.decideUserVerification(
-      Number(userId),
-      user.id,
-      decision,
-      remark
-    );
+    // ปฏิเสธ = ลบบัญชีผู้สมัคร (adminDbService.rejectApplicant) — ลบไม่ได้ เช่น อนุมัติไปแล้ว ตอบ 409
+    if (decision === 'rejected') {
+      const rejected = await adminDbService.rejectApplicant(Number(userId), user.id, remark);
+      if (!rejected.success) return NextResponse.json({ error: rejected.error }, { status: 409 });
+      return NextResponse.json({ success: true, result: { id: Number(userId), deleted: true } });
+    }
 
+    const result = await adminDbService.decideUserVerification(Number(userId), user.id, decision, remark);
     return NextResponse.json({ success: true, result });
   } catch (err: any) {
     console.error('[API /api/admin/verify] Error:', err);

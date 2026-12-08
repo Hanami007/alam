@@ -99,23 +99,15 @@ export class MemberDbService {
     return updated[0];
   }
 
-  /** แอดมินปฏิเสธผู้สมัคร (เพื่อนร่วมรุ่นปฏิเสธไม่ได้ ทำได้แค่ยืนยัน) — ลบ session ที่ค้างอยู่ทิ้งด้วย */
+  /**
+   * แอดมินปฏิเสธผู้สมัคร (เพื่อนร่วมรุ่นปฏิเสธไม่ได้ ทำได้แค่ยืนยัน) = ลบบัญชีออกจากระบบ
+   * ใช้ adminDbService.rejectApplicant ตัวเดียวกับแดชบอร์ดแอดมิน (session ฯลฯ ลบตาม cascade)
+   */
   async rejectApplicant(applicantId: number, adminUserId: number, remark?: string) {
-    const { rows: updated } = await pool.query(
-      `UPDATE ms_users SET status = 'rejected'
-       WHERE id = $1 AND role <> 'admin' AND status <> 'rejected'
-       RETURNING id, name, status`,
-      [applicantId]
-    );
-    if (!updated.length) throw new Error('ไม่พบผู้สมัคร หรือผู้สมัครถูกปฏิเสธไปแล้ว');
-
-    await pool.query(`DELETE FROM sys_sessions WHERE user_id = $1`, [applicantId]);
-    await pool.query(
-      `INSERT INTO tr_user_verifications (user_id, verified_by, source, status, remark)
-       VALUES ($1, $2, 'admin_manual', 'rejected', $3)`,
-      [applicantId, adminUserId, remark || null]
-    );
-    return updated[0];
+    const { adminDbService } = await import('@/modules/admin/services/admin.service');
+    const result = await adminDbService.rejectApplicant(applicantId, adminUserId, remark);
+    if (!result.success) throw new Error(result.error || 'ไม่สามารถปฏิเสธผู้สมัครได้');
+    return { id: applicantId, deleted: true };
   }
 }
 

@@ -220,11 +220,11 @@ function AdminConsole() {
   }
 
   async function handleUserVerification(user: any, decision: 'approved' | 'rejected') {
-    // ปฏิเสธต้องยืนยันก่อน — แก้คืนยาก ผู้สมัครต้องสมัครใหม่ (อนุมัติกดครั้งเดียวได้เลย)
+    // ปฏิเสธ = ลบบัญชีผู้สมัครออกจากระบบ ต้องยืนยันก่อน (อนุมัติกดครั้งเดียวได้เลย)
     if (decision === 'rejected') {
       const ok = await confirm({
         title: `ปฏิเสธ "${user.name}"?`,
-        message: 'ผู้สมัครจะเข้าใช้งานไม่ได้ และต้องสมัครใหม่หากต้องการเข้าระบบ',
+        message: 'บัญชีและข้อมูลการสมัครจะถูกลบออกจากระบบทันที — ถ้าต้องการเข้าระบบภายหลังต้องสมัครใหม่',
         confirmLabel: 'ปฏิเสธ',
         danger: true,
       });
@@ -234,6 +234,12 @@ function AdminConsole() {
     try {
       await api.admin.verifyUser(user.id, decision);
       setPendingUsers((prev) => prev.filter((u) => u.id !== user.id));
+      // รายชื่อสมาชิก: ปฏิเสธ = บัญชีถูกลบ เอาออกทันที · อนุมัติ = เปลี่ยนสถานะ
+      setMembers((prev) =>
+        decision === 'rejected'
+          ? prev.filter((m) => m.id !== user.id)
+          : prev.map((m) => (m.id === user.id ? { ...m, status: 'approved' } : m))
+      );
       setStats((prev: any) => ({
         ...prev,
         pendingApprovals: Math.max(0, (prev.pendingApprovals || 1) - 1),
