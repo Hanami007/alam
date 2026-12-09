@@ -13,7 +13,22 @@
  * ไม่อ่าน/เก็บ/log citizenID และ humanID ที่ SSO ส่งมา (ข้อมูลอ่อนไหวตาม PDPA ระบบไม่ได้ใช้)
  */
 
+import { NextResponse } from 'next/server';
+
 const SSO_BASE_URL = process.env.SSO_BASE_URL || 'https://sso.mju.ac.th';
+
+/**
+ * redirect ไปหน้าในเว็บเดียวกันด้วย path แบบ relative (Location: /feed)
+ *
+ * ห้ามใช้ new URL(path, req.url): บนเซิร์ฟเวอร์จริง Next.js (standalone) รันหลัง Cloudflare Tunnel
+ * req.url ใน route handler จึงเป็น https://0.0.0.0:3000/... ไม่ใช่ https://alumni.csmju.com/...
+ * (พบ 4 ธ.ค. 2569: SSO พาอาจารย์ไป 0.0.0.0:3000 ซึ่งเบราว์เซอร์เปิดไม่ได้) เบราว์เซอร์แปลง relative path
+ * เทียบกับโดเมนที่ผู้ใช้เปิดอยู่เอง จึงถูกเสมอ — cookie ที่ตั้งผ่าน cookies() ยังติดไปกับ response นี้ตามปกติ
+ */
+export function redirectWithinSite(path: string): NextResponse {
+  if (!path.startsWith('/') || path.startsWith('//')) throw new Error('redirectWithinSite: path ต้องขึ้นต้นด้วย / เดียว');
+  return new NextResponse(null, { status: 307, headers: { Location: path } });
+}
 const TOKEN_TIMEOUT_MS = 10_000;
 
 export function ssoClientId(): string | null {
@@ -23,6 +38,14 @@ export function ssoClientId(): string | null {
 
 export function ssoSigninUrl(clientId: string): string {
   return `${SSO_BASE_URL}/signin.aspx?cid=${encodeURIComponent(clientId)}`;
+}
+
+/**
+ * ออกจาก SSO ของมหาวิทยาลัยด้วย (ไม่งั้นคนที่ใช้เครื่องต่อกดปุ่ม SSO แล้วเข้าบัญชีอาจารย์ได้ทันทีโดยไม่ต้องใส่รหัส)
+ * SSO ส่งกลับมาที่ URL ที่ลงทะเบียนไว้กับ clientID (ตรวจแล้ว 4 ธ.ค. 2569: https://alumni.csmju.com/login)
+ */
+export function ssoSignoutUrl(clientId: string): string {
+  return `${SSO_BASE_URL}/signout.aspx?cid=${encodeURIComponent(clientId)}`;
 }
 
 export interface SsoIdentity {

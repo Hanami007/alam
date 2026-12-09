@@ -3,6 +3,7 @@ import { publicErrorMessage } from '@/lib/api-error';
 import { getCurrentUser } from '@/lib/auth';
 import { pool } from '@/lib/db';
 import { leaderService } from '@/modules/member/services/leader.service';
+import { placementsFor } from '@/modules/shop/services/shop.service';
 
 /**
  * GET /api/admin/yearbook — รายชื่อหนังสือรุ่น (ใช้ใน yearbook-grid)
@@ -71,6 +72,22 @@ export async function GET() {
       }
     }
 
+    // สติกเกอร์ที่เพื่อนแปะบนคำคม (จากเมนูละลายแต้ม): stickers = รวมตามแบบ, placements = ทีละชิ้นพร้อมชื่อคนแปะ
+    let placementRows: Parameters<typeof placementsFor>[0] = [];
+    if (rows.length > 0) {
+      const { rows: stickerRows } = await pool.query(
+        `SELECT qs.id AS placement_id, qs.to_user_id, qs.from_user_id, f.name AS from_name,
+                s.id, s.name, s.image_url, s.emoji, s.rarity
+         FROM tr_quote_stickers qs
+         JOIN ms_stickers s ON s.id = qs.sticker_id
+         LEFT JOIN ms_users f ON f.id = qs.from_user_id
+         WHERE qs.to_user_id = ANY($1::int[])
+         ORDER BY qs.created_at DESC, qs.id DESC`,
+        [rows.map((r) => r.id)]
+      );
+      placementRows = stickerRows;
+    }
+
     const leaderIds = new Set((await leaderService.listLeaders()).map((l) => l.userId));
 
     return NextResponse.json(
@@ -80,6 +97,7 @@ export async function GET() {
         starCount: stars.get(r.id)?.star_count ?? 0,
         starredToday: Boolean(stars.get(r.id)?.starred_today),
         titles: titles.get(r.id) ?? [],
+        ...placementsFor(placementRows, r.id),
       }))
     );
   } catch (err: any) {

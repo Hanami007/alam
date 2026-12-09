@@ -21,6 +21,9 @@ export const SHOP_PRICES = {
   titleVotesToActivate: 3,
   stickerDraw: 5,
   stickerDuplicateRefund: 1,
+  /** เจ้าของคำคมลบสติกเกอร์ที่เพื่อนแปะ: จ่ายเท่าราคาหมุนตู้ และคืนให้คนแปะ 1 แต้ม */
+  stickerRemove: 5,
+  stickerRemoveRefund: 1,
 } as const;
 
 export type StickerRarity = 'common' | 'rare' | 'legendary';
@@ -43,6 +46,40 @@ export interface ShopSticker {
   imageUrl: string | null;
   emoji: string | null;
   rarity: StickerRarity;
+}
+
+type PlacementRow = {
+  placement_id: number;
+  to_user_id: number;
+  from_user_id: number;
+  from_name: string | null;
+  id: number;
+  name: string;
+  image_url: string | null;
+  emoji: string | null;
+  rarity: StickerRarity;
+};
+
+/**
+ * สติกเกอร์บนคำคมของคนหนึ่ง 2 แบบ
+ *   placements: ทีละชิ้น (ใหม่สุดก่อน) พร้อมชื่อคนแปะ — ป๊อปอัปแปะรอบการ์ด / ลบออก
+ *   stickers:   รวมตามแบบพร้อมจำนวน — แถวสติกเกอร์เล็กๆ บนการ์ด
+ */
+export function placementsFor(rows: PlacementRow[], userId: number) {
+  const mine = rows.filter((r) => r.to_user_id === userId);
+  const placements = mine.map((r) => ({
+    ...mapSticker(r),
+    placementId: r.placement_id,
+    fromUserId: r.from_user_id,
+    fromName: r.from_name,
+  }));
+  const grouped = new Map<number, ReturnType<typeof mapSticker> & { count: number }>();
+  for (const r of [...mine].reverse()) {
+    const g = grouped.get(r.id);
+    if (g) g.count++;
+    else grouped.set(r.id, { ...mapSticker(r), count: 1 });
+  }
+  return { placements, stickers: [...grouped.values()] };
 }
 
 async function lockBalance(client: PoolClient, userId: number): Promise<{ balance: number; name: string }> {
@@ -83,9 +120,9 @@ async function inTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise
 }
 
 /** แจ้งเตือนไม่ใช่ส่วนหลักของการซื้อ — ส่งไม่ผ่านก็ไม่ทำให้การซื้อล้ม */
-async function notify(userId: number, type: string, title: string, message: string, referenceId: number) {
+async function notify(userId: number, type: string, title: string, message: string, referenceId: number, link = SHOP_LINK) {
   try {
-    await notificationDbService.createNotification(userId, type, title, message, SHOP_LINK, String(referenceId));
+    await notificationDbService.createNotification(userId, type, title, message, link, String(referenceId));
   } catch (err) {
     console.error('[ShopService] notification error:', err);
   }
@@ -109,7 +146,8 @@ function mapSticker(r: { id: number; name: string; image_url: string | null; emo
 export class ShopService {
   /** ข้อมูลทั้งหน้าละลายแต้มในครั้งเดียว */
   async getOverview(viewerId: number) {
-    const [wallet, quotes, stars, myStarsToday, titles, votes, quoteStickers, ranking, catalog, myStickers, myPlacements] = await Promise.all([
+    const [wallet, quotes, stars, myStarsToday, titles, votes, quoteStickers, ranking, catalog, myStickers, myPlacements, history] =
+      await Promise.all([
       pool.query(`SELECT total_points, lifetime_points FROM ms_users WHERE id = $1`, [viewerId]),
       pool.query(
         `SELECT u.id, u.name, u.avatar_url, u.bio AS quote, gen.label AS generation
@@ -135,10 +173,14 @@ export class ShopService {
          ORDER BY t.created_at`
       ),
       pool.query(`SELECT title_id FROM tr_title_votes WHERE voter_id = $1`, [viewerId]),
+      // สติกเกอร์ที่แปะบนคำคม ทีละชิ้น (รู้ว่าใครแปะ — ใช้ลบออกและโชว์ชื่อคนแปะ) ใหม่สุดก่อน
       pool.query(
-        `SELECT qs.to_user_id, s.id, s.name, s.image_url, s.emoji, s.rarity, COUNT(*)::int AS count
-         FROM tr_quote_stickers qs JOIN ms_stickers s ON s.id = qs.sticker_id
-         GROUP BY qs.to_user_id, s.id`
+        `SELECT qs.id AS placement_id, qs.to_user_id, qs.from_user_id, f.name AS from_name,
+                s.id, s.name, s.image_url, s.emoji, s.rarity
+         FROM tr_quote_stickers qs
+         JOIN ms_stickers s ON s.id = qs.sticker_id
+         LEFT JOIN ms_users f ON f.id = qs.from_user_id
+         ORDER BY qs.created_at DESC, qs.id DESC`
       ),
       // ดาวเด่นประจำ CS — ทั้งสาขา นับตลอดกาล
       pool.query(
@@ -159,9 +201,25 @@ export class ShopService {
          WHERE qs.from_user_id = $1`,
         [viewerId]
       ),
+      // ประวัติแต้มล่าสุดของผู้ใช้ (ให้เห็นว่าแต้มมาจากไหน/ใช้ไปกับอะไร)
+      pool.query(
+        `SELECT id, points, reason, created_at FROM tr_point_transactions
+         WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 30`,
+        [viewerId]
+      ),
     ]);
 
     const votedTitleIds = new Set(votes.rows.map((r) => r.title_id));
+    // คนที่เห็นด้วยกับแต่ละฉายา (แถบเสียงแบบรูปเพื่อน) เรียงตามลำดับที่กด
+    const { rows: voterRows } = await pool.query(
+      `SELECT v.title_id, u.id, u.name, u.avatar_url
+       FROM tr_title_votes v JOIN ms_users u ON u.id = v.voter_id
+       ORDER BY v.created_at, v.voter_id`
+    );
+    const votersOf = new Map<number, { userId: number; name: string; avatarUrl: string | null }[]>();
+    for (const v of voterRows) {
+      votersOf.set(v.title_id, [...(votersOf.get(v.title_id) ?? []), { userId: v.id, name: v.name, avatarUrl: v.avatar_url }]);
+    }
     const starredToday = new Set(myStarsToday.rows.map((r) => r.receiver_id));
 
     const quoteCards = quotes.rows.map((q) => {
@@ -176,6 +234,7 @@ export class ShopService {
           createdByName: t.created_by_name,
           createdByMe: t.created_by === viewerId,
           votedByMe: votedTitleIds.has(t.id),
+          voters: votersOf.get(t.id) ?? [],
           // มูลค่า = แต้มทั้งหมดที่คนใช้ไปกับฉายานี้ (ตั้ง 3 + เห็นด้วยคนละ 1) = ค่าลบออก
           value: SHOP_PRICES.titleCreate + t.vote_count * SHOP_PRICES.titleAgree,
         }));
@@ -189,9 +248,7 @@ export class ShopService {
         totalStars: stars.rows.find((s) => s.receiver_id === q.id)?.count ?? 0,
         starredToday: starredToday.has(q.id),
         titles: userTitles,
-        stickers: quoteStickers.rows
-          .filter((s) => s.to_user_id === q.id)
-          .map((s) => ({ ...mapSticker(s), count: s.count })),
+        ...placementsFor(quoteStickers.rows, q.id),
       };
     });
 
@@ -205,6 +262,12 @@ export class ShopService {
 
     return {
       wallet: { balance: wallet.rows[0]?.total_points ?? 0, lifetime: wallet.rows[0]?.lifetime_points ?? 0 },
+      history: history.rows.map((h) => ({
+        id: h.id,
+        points: h.points,
+        reason: h.reason,
+        createdAt: h.created_at,
+      })),
       prices: SHOP_PRICES,
       odds: await getStickerOdds(),
       quotes: quoteCards,
@@ -457,6 +520,35 @@ export class ShopService {
     return mapSticker(sticker[0]);
   }
 
+  /**
+   * เจ้าของคำคมลบสติกเกอร์ที่เพื่อนแปะ 1 ชิ้น — จ่าย 5 แต้ม คืนให้คนแปะ 1 แต้ม (กติกาเดียวกับลบฉายา: ต้องเสียแต้ม)
+   * ไม่แจ้งเตือนคนแปะ (ไม่ให้เสียความรู้สึก) · เห็นได้จากประวัติแต้มของเขาว่าได้คืน 1 แต้ม
+   */
+  async removeQuoteSticker(ownerId: number, placementId: number) {
+    return inTransaction(async (client) => {
+      const owner = await lockBalance(client, ownerId);
+      const { rows } = await client.query(
+        `SELECT qs.to_user_id, qs.from_user_id, s.name
+         FROM tr_quote_stickers qs JOIN ms_stickers s ON s.id = qs.sticker_id
+         WHERE qs.id = $1 FOR UPDATE OF qs`,
+        [placementId]
+      );
+      if (rows.length === 0) throw new ShopError('ไม่พบสติกเกอร์นี้ อาจถูกลบไปแล้ว');
+      if (rows[0].to_user_id !== ownerId) throw new ShopError('ลบได้เฉพาะสติกเกอร์บนคำคมของตัวเองเท่านั้น');
+      assertAfford(owner.balance, SHOP_PRICES.stickerRemove);
+
+      await client.query(`DELETE FROM tr_quote_stickers WHERE id = $1`, [placementId]);
+      await addLedger(client, ownerId, -SHOP_PRICES.stickerRemove, 'shop_sticker_remove', placementId);
+      // คืนให้คนแปะ (ms_point_reasons ตั้ง counts_toward_lifetime = false → ไม่นับเป็นแต้มสะสม ดู migration 045)
+      // บัญชีคนแปะถูกลบไปแล้วก็ข้าม
+      const { rows: from } = await client.query(`SELECT 1 FROM ms_users WHERE id = $1`, [rows[0].from_user_id]);
+      if (from.length > 0) {
+        await addLedger(client, rows[0].from_user_id, SHOP_PRICES.stickerRemoveRefund, 'shop_sticker_remove_refund', placementId);
+      }
+      return { cost: SHOP_PRICES.stickerRemove, stickerName: rows[0].name as string };
+    });
+  }
+
   async stickOnQuote(fromUserId: number, toUserId: number, stickerId: number) {
     if (fromUserId === toUserId) throw new ShopError('แปะสติกเกอร์บนคำคมของเพื่อนเท่านั้น');
     const result = await inTransaction(async (client) => {
@@ -480,12 +572,14 @@ export class ShopService {
       }
       return { id: rows[0].id as number, fromName: from.name, sticker };
     });
+    // กดแจ้งเตือน → เปิดป๊อปอัปคำคมของตัวเองในหนังสือรุ่น (เห็นสติกเกอร์ที่ถูกแปะทันที)
     await notify(
       toUserId,
       'shop_sticker',
-      'มีคนแปะสติกเกอร์บนคำคมของคุณ',
-      `${result.fromName} แปะสติกเกอร์ ${result.sticker.emoji ?? ''} ${result.sticker.name} บนคำคมของคุณ`.replace(/\s+/g, ' '),
-      result.id
+      'มีคนแปะสติกเกอร์บนคำคมของคุณ 🎉',
+      `${result.fromName} แปะสติกเกอร์ ${result.sticker.emoji ?? ''} ${result.sticker.name} บนคำคมของคุณ · กดเพื่อดูในหนังสือรุ่น`.replace(/\s+/g, ' '),
+      result.id,
+      `/search?user=${toUserId}`
     );
     return { sticker: result.sticker };
   }

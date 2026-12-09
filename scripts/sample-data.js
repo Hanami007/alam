@@ -118,14 +118,16 @@ async function seed(db) {
          student_id, email, password_hash, name, nickname, bio,
          generation_id, hometown_location_id, work_location_id, career_type_id,
          company, position, role, status, student_status, admission_year, expected_graduation_year,
-         show_hometown_on_map, show_workplace_on_map, is_available_for_mentorship, yearbook_published
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'alumni', $13, $14, $15, $16, $17, $18, $19, $20)
+         show_hometown_on_map, show_workplace_on_map, is_available_for_mentorship, yearbook_published, avatar_url
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'alumni', $13, $14, $15, $16, $17, $18, $19, $20, $21)
        RETURNING id`,
       [
         p.sid, `sample${i + 1}${EMAIL_DOMAIN}`, passwordHash, p.name, p.nick, p.bio,
         lookup(p.gen), lookup(p.home), p.work ? lookup(p.work) : null, p.career ? lookup(p.career) : null,
         p.company, p.position, p.pending ? 'pending' : 'approved', p.status, p.grad - 4, p.grad,
         !p.pending, Boolean(p.work), p.mentor, Boolean(p.bio) && !p.pending,
+        // รูปการ์ตูนใน public/sample-avatars/ (ไม่พึ่งรูปจากเว็บภายนอก)
+        `/sample-avatars/sample-${i + 1}.svg`,
       ]
     );
     u.push(row.id);

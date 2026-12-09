@@ -71,7 +71,9 @@ export async function normalizeAvatarInput(input: unknown): Promise<string | nul
 
   const isUploaded =
     value.startsWith(AVATAR_URL_PREFIX) && isAvatarFileName(value.slice(AVATAR_URL_PREFIX.length));
-  if (!isUploaded && !/^https:\/\//i.test(value)) {
+  // รูปการ์ตูนของบัญชีตัวอย่าง (public/sample-avatars/, ใส่โดย scripts/sample-data.js) — รับเฉพาะชื่อไฟล์รูปแบบนี้
+  const isSampleAvatar = /^\/sample-avatars\/sample-\d{1,2}\.svg$/.test(value);
+  if (!isUploaded && !isSampleAvatar && !/^https:\/\//i.test(value)) {
     throw new Error('รูปแบบรูปภาพประจำตัวไม่ถูกต้อง');
   }
   if (value.length > FIELD_LIMITS.avatarPath) {
