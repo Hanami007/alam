@@ -31,6 +31,8 @@ interface ActivityItem {
   description: string;
   points: number;
   created_at: string;
+  /** รหัสเหตุผลในสมุดแต้ม (ms_point_reasons) */
+  reason?: string;
 }
 
 interface ProfileCardProps {
@@ -75,11 +77,11 @@ function readFieldVisibility(user: any): Record<FieldVisibilityKey, boolean> {
   };
 }
 
-function activityIcon(description: string) {
-  if (description.includes('คอมเมนต์')) return MessageCircle;
-  if (description.includes('โหวตโพล')) return Vote;
-  if (description.includes('Hall of Fame')) return Star;
-  if (description.includes('ปลดล็อกรูป')) return Lock;
+function activityIcon(reason = '') {
+  if (reason.startsWith('comment_')) return MessageCircle;
+  if (reason === 'poll_vote') return Vote;
+  if (reason === 'hof_vote') return Star;
+  if (reason === 'unlock_generation') return Lock;
   return Sparkles;
 }
 
@@ -913,7 +915,7 @@ export function ProfileCard({
                 </p>
               )}
               {activityLog.slice(0, 15).map((item, i) => {
-                const Icon = activityIcon(item.description);
+                const Icon = activityIcon(item.reason);
                 return (
                   <div key={i} className="flex items-center gap-3.5 rounded-2xl bg-slate-50/80 hover:bg-slate-50 p-4 border border-slate-100 transition-colors">
                     <div className="stat-icon-badge h-10 w-10 bg-indigo-50 text-indigo-600">

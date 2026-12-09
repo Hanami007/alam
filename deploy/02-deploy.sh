@@ -71,18 +71,18 @@ unset DB_PW_LINE
 
 # ── 1. Git Pull (ถ้าใช้ --pull) ──
 if [ "$DO_PULL" = true ]; then
-    echo -e "${YELLOW}[1/4] Git Pull — ดึงโค้ดล่าสุด...${NC}"
+    echo -e "${YELLOW}[1/5] Git Pull — ดึงโค้ดล่าสุด...${NC}"
     cd "$PROJECT_DIR"
     git pull origin master
     echo -e "${GREEN}✓ Git pull เสร็จสิ้น${NC}"
     echo ""
 else
-    echo -e "${YELLOW}[1/4] ข้ามขั้นตอน Git Pull (ใช้ --pull เพื่อ pull)${NC}"
+    echo -e "${YELLOW}[1/5] ข้ามขั้นตอน Git Pull (ใช้ --pull เพื่อ pull)${NC}"
     echo ""
 fi
 
 # ── 2. สร้างโฟลเดอร์ data ──
-echo -e "${YELLOW}[2/4] ตรวจสอบโฟลเดอร์ data...${NC}"
+echo -e "${YELLOW}[2/5] ตรวจสอบโฟลเดอร์ data...${NC}"
 mkdir -p "$PROJECT_DIR/data/db"
 mkdir -p "$PROJECT_DIR/data/backups"
 # รูปโปรไฟล์ที่อัปโหลด — app รันเป็น uid 1001 (user nextjs ใน Dockerfile) ต้องเขียนได้
@@ -99,33 +99,45 @@ fi
 echo -e "${GREEN}✓ โฟลเดอร์ data พร้อม${NC}"
 echo ""
 
-# ── 3. Deploy ด้วย Docker Compose ──
-echo -e "${YELLOW}[3/4] กำลัง Deploy...${NC}"
+# ── 3. Build + Migration + Deploy ──
+# ลำดับสำคัญ (แก้ 8 ธ.ค. 2569 หลังเว็บล่มทั้งเว็บ: login/register ตอบ 500 "relation ... does not exist")
+#   1) build image app และ migrate
+#   2) รัน migration — ล้ม = หยุดทันที ไม่เปิดแอปเวอร์ชันใหม่ (container เดิมยังรันต่อ เว็บไม่ล่ม)
+#   3) ค่อย up -d แอปเวอร์ชันใหม่ ซึ่งตอนนี้ฐานข้อมูลพร้อมแล้ว
+# ปัญหาเดิม: service migrate อยู่ใน profile "tools" → `up -d --build` ไม่ build image ของ migrate ให้
+# run --rm migrate เลยใช้ image เก่า (migration เก่า) → "No migrations to run!" ทั้งที่มีตัวใหม่ค้าง
+# แถมสคริปต์เปิดแอปใหม่ก่อน migrate และทำต่อแม้ migrate ล้ม → แอปใหม่ชนฐานข้อมูลเก่า
 cd "$PROJECT_DIR"
+COMPOSE=(docker compose -f docker-compose.prod.yml --env-file .env)
 
-BUILD_FLAG=""
+echo -e "${YELLOW}[3/5] กำลัง Build image...${NC}"
 if [ "$DO_BUILD" = true ]; then
-    BUILD_FLAG="--build"
-    echo -e "${YELLOW}  → Force rebuild image...${NC}"
+    "${COMPOSE[@]}" build app
 fi
+# migrate ต้อง build ทุกครั้งที่มีการ pull (ไฟล์ migration อยู่ใน image) — cache ทำให้เร็วถ้าไม่มีอะไรเปลี่ยน
+"${COMPOSE[@]}" build migrate
+echo -e "${GREEN}✓ Build เสร็จสิ้น${NC}"
+echo ""
 
-docker compose -f docker-compose.prod.yml --env-file .env up -d $BUILD_FLAG
+echo -e "${YELLOW}[4/5] กำลังรัน Migration...${NC}"
+# depends_on: condition: service_healthy ทำให้คำสั่งนี้รอ db พร้อมเอง (เปิด db ให้ด้วยถ้ายังไม่รัน)
+# node-pg-migrate ไม่มีอะไรให้รัน = exit 0 ดังนั้น exit ไม่ใช่ 0 คือล้มจริงเสมอ
+if ! "${COMPOSE[@]}" run --rm migrate; then
+    echo -e "${RED}✗ Migration ล้ม — หยุด deploy โดยไม่เปิดแอปเวอร์ชันใหม่ (เว็บเดิมยังทำงานอยู่)${NC}"
+    echo -e "${YELLOW}  ดู error ด้านบน แก้แล้วรันสคริปต์นี้ใหม่${NC}"
+    echo -e "${YELLOW}  ถ้าเป็น 'Not run migration ... is preceding' ให้รัน: ${COMPOSE[*]} run --rm migrate --no-check-order${NC}"
+    exit 1
+fi
+echo -e "${GREEN}✓ Migration เสร็จสิ้น${NC}"
+echo ""
+
+echo -e "${YELLOW}[5/5] กำลังเปิดแอปเวอร์ชันใหม่...${NC}"
+"${COMPOSE[@]}" up -d
 echo -e "${GREEN}✓ Deploy เสร็จสิ้น${NC}"
 echo ""
 
-# ── 3.5 รัน Migration (สร้าง/อัปเดตตาราง — รวม seed data ในตัวอยู่แล้ว) ──
-echo -e "${YELLOW}[3.5/4] กำลังรัน Migration...${NC}"
-# depends_on: condition: service_healthy ใน docker-compose.prod.yml ทำให้คำสั่งนี้
-# รอ db พร้อมเองโดยอัตโนมัติ ไม่ต้อง sleep/poll รอเองแบบ manual
-if docker compose -f docker-compose.prod.yml --env-file .env run --rm migrate; then
-    echo -e "${GREEN}✓ Migration เสร็จสิ้น${NC}"
-else
-    echo -e "${YELLOW}⚠️  Migration มี warning/error (อาจเคยรันแล้วบางส่วน) — ดู log ด้านบน${NC}"
-fi
-echo ""
-
 # ── 4. ตรวจสอบสถานะ ──
-echo -e "${YELLOW}[4/4] ตรวจสอบสถานะ Containers...${NC}"
+echo -e "${YELLOW}ตรวจสอบสถานะ Containers...${NC}"
 echo ""
 sleep 3
 docker compose -f docker-compose.prod.yml ps

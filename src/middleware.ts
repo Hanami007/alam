@@ -91,6 +91,16 @@ export async function middleware(req: NextRequest) {
   const isLoggedIn = await hasValidSession(sessionId);
 
   // ถ้าอยู่ที่หน้า /login หรือ /register และมี session ที่ใช้งานได้จริงอยู่แล้ว ให้ redirect ไปที่ /feed
+  // MJU SSO ส่งกลับมาที่ "URL ที่ลงทะเบียนไว้กับ clientID" พร้อม ?ac=<code> — หน้าไหนก็ได้ที่ลงทะเบียนไว้
+  // (พบ 4 ธ.ค. 2569: ลงทะเบียนเป็น /feed ส่วน signout กลับมาที่ /login) ส่ง code ต่อไปที่ callback
+  // ต้องทำก่อนเช็กล็อกอินด้านล่าง ไม่งั้นคนที่ยังไม่ล็อกอินถูกพาไป /login แล้ว code หายระหว่างทาง
+  // ไม่มีหน้าอื่นในเว็บใช้ query "ac" (ตรวจแล้ว)
+  if (!pathname.startsWith('/api/') && req.nextUrl.searchParams.get('ac')) {
+    const callback = new URL('/api/auth/sso/callback', req.url);
+    callback.searchParams.set('ac', req.nextUrl.searchParams.get('ac')!);
+    return NextResponse.redirect(callback);
+  }
+
   if (pathname === '/login' || pathname === '/register') {
     if (isLoggedIn) {
       return NextResponse.redirect(new URL('/feed', req.url));

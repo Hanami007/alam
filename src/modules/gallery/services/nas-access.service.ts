@@ -47,8 +47,9 @@ export async function checkNasImageAccess(target: {
 
   if (genNumber) {
     const { rows } = await pool.query(
-      `SELECT 1 FROM tr_point_transactions WHERE user_id = $1 AND reason = 'unlock_generation' AND reference_id = $2 LIMIT 1`,
-      [user.id, `รุ่น ${genNumber}`]
+      `SELECT 1 FROM tr_point_transactions t JOIN ms_generations g ON g.id::text = t.reference_id
+       WHERE t.user_id = $1 AND t.reason = 'unlock_generation' AND g.gen_number = $2 LIMIT 1`,
+      [user.id, genNumber]
     );
     if (rows.length > 0) return null;
   }
@@ -57,12 +58,13 @@ export async function checkNasImageAccess(target: {
   if (target.path) {
     try {
       const { rows } = await pool.query(
-        `SELECT 1 FROM tr_photo_tags WHERE photo_path = $1 AND tagged_user_id = $2 LIMIT 1`,
+        `SELECT 1 FROM tr_photo_tags t JOIN ms_gallery_photos p ON p.id = t.photo_id
+         WHERE p.nas_path = $1 AND t.tagged_user_id = $2 LIMIT 1`,
         [target.path, user.id]
       );
       if (rows.length > 0) return null;
     } catch {
-      // ยังไม่ได้รัน migration tr_photo_tags
+      // ยังไม่ได้รัน migration ms_gallery_photos
     }
   }
 

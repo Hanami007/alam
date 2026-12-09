@@ -33,7 +33,8 @@ const SSO_ERRORS: Record<string, string> = {
   failed: 'เข้าสู่ระบบด้วย MJU SSO ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง',
   not_configured: 'ระบบยังไม่ได้ตั้งค่าการเข้าสู่ระบบด้วย MJU SSO กรุณาใช้รหัสนักศึกษา/อีเมลแทน',
   rejected: 'บัญชีนี้ไม่ผ่านการอนุมัติการเข้าใช้งานระบบ กรุณาติดต่อผู้ดูแลระบบ',
-  unsupported_id: 'รหัสนักศึกษาจาก MJU SSO ไม่อยู่ในรูปแบบที่ระบบรองรับ กรุณาติดต่อผู้ดูแลระบบ',
+  students_use_password:
+    'การเข้าสู่ระบบด้วย MJU SSO ใช้ได้เฉพาะอาจารย์ นักศึกษาและศิษย์เก่ากรุณาเข้าสู่ระบบด้วยรหัสนักศึกษา/อีเมลและรหัสผ่าน หรือสมัครสมาชิก (บัญชี SSO ของนักศึกษาจะถูกลบเมื่อจบการศึกษา)',
 };
 const SSO_NOTICES: Record<string, string> = {
   teacher_pending:
@@ -108,22 +109,22 @@ function LoginForm() {
         </div>
       )}
 
-      {/* MJU SSO — นักศึกษา/บุคลากร ม.แม่โจ้ ล็อกอินด้วยบัญชีมหาวิทยาลัย (ดู src/lib/sso.ts) */}
+      {/* MJU SSO — สำหรับอาจารย์เท่านั้น (ดู src/lib/sso.ts) นักศึกษา/ศิษย์เก่าใช้บัญชีของเว็บเอง */}
       {/* ใช้ <a> ไม่ใช่ <Link> เพราะเป็น route handler ที่ redirect ออกไปเว็บมหาวิทยาลัย ไม่ใช่หน้าในแอป */}
       <a
         href="/api/auth/sso/login"
         className="w-full flex items-center justify-center gap-2 rounded-2xl border-2 border-emerald-600 bg-white p-3 text-sm font-bold text-emerald-700 hover:bg-emerald-50 active:scale-[0.98] transition-all"
       >
         <ShieldCheck className="h-4 w-4" />
-        <span>เข้าสู่ระบบด้วย MJU SSO</span>
+        <span>อาจารย์ เข้าสู่ระบบด้วย MJU SSO</span>
       </a>
       <p className="-mt-3 text-center text-[11px] text-slate-500">
-        สำหรับนักศึกษาและอาจารย์ ม.แม่โจ้ ใช้บัญชีเดียวกับระบบของมหาวิทยาลัย
+        สำหรับอาจารย์ ม.แม่โจ้ ใช้บัญชีเดียวกับระบบของมหาวิทยาลัย
       </p>
 
       <div className="flex items-center gap-3 text-[11px] text-slate-400" aria-hidden="true">
         <span className="h-px flex-1 bg-slate-200" />
-        หรือเข้าสู่ระบบด้วยรหัสผ่าน
+        นักศึกษา / ศิษย์เก่า
         <span className="h-px flex-1 bg-slate-200" />
       </div>
 

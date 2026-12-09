@@ -25,6 +25,8 @@ const POINT_REASON_LABEL: Record<string, { icon: string; label: string }> = {
   shop_sticker_refund: { icon: '♻️', label: 'ได้สติกเกอร์ซ้ำ คืนแต้ม' },
   shop_sticker_remove: { icon: '🧽', label: 'ลบสติกเกอร์ที่เพื่อนแปะ' },
   shop_sticker_remove_refund: { icon: '↩️', label: 'สติกเกอร์ที่คุณแปะถูกลบ คืนแต้ม' },
+  comment_poll: { icon: '💬', label: 'คอมเมนต์โพล' },
+  legacy_balance: { icon: '📦', label: 'ยอดแต้มสะสมจากระบบเดิม' },
   admin_grant: { icon: '🎁', label: 'แต้มพิเศษจากผู้ดูแลระบบ' },
 };
 

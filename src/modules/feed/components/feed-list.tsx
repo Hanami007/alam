@@ -133,6 +133,8 @@ interface PollData {
 }
 
 interface Post {
+  /** โพสต์ (tr_posts) หรือโพล (tr_polls) — คนละตาราง id ชนกันได้ */
+  kind?: 'post' | 'poll';
   id: number;
   title: string;
   body: string;
@@ -155,6 +157,11 @@ interface Post {
   editedAt?: string;
 }
 
+
+/** ตัวระบุรายการในฟีดที่ไม่ซ้ำ (post-12 / poll-12) — ใช้เป็น key ของ state, element id และลิงก์ #post-N / #poll-N */
+const uidOf = (p: Pick<Post, 'kind' | 'id'>) => `${p.kind ?? 'post'}-${p.id}`;
+/** body ของ API ฟีด: { postId } หรือ { pollId } ตามชนิด */
+const targetBody = (p: Pick<Post, 'kind' | 'id'>) => (p.kind === 'poll' ? { pollId: p.id } : { postId: p.id });
 
 interface WallFortune {
   id: number;
@@ -259,34 +266,37 @@ export function FeedList({
       return timeB - timeA;
     });
   }, [feedPosts]);
-  const [openComments, setOpenComments] = useState<Record<number, boolean>>({});
-  const [commentInputs, setCommentInputs] = useState<Record<number, string>>({});
-  const [submittingComment, setSubmittingComment] = useState<Record<number, boolean>>({});
-  const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [openComments, setOpenComments] = useState<Record<string, boolean>>({});
+  const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
+  const [submittingComment, setSubmittingComment] = useState<Record<string, boolean>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // เปิดจากการแจ้งเตือน (/feed#post-12) — โพสต์โหลดทีหลังหน้า เบราว์เซอร์จึงเลื่อนไปเองไม่ได้
+  // เปิดจากการแจ้งเตือน (/feed#post-12 หรือ /feed#poll-3) — โพสต์โหลดทีหลังหน้า เบราว์เซอร์จึงเลื่อนไปเองไม่ได้
   // รอให้โพสต์นั้นมาถึงแล้วเปิดกล่องความคิดเห็นและเลื่อนไปหา (ทำครั้งเดียวต่อ hash)
   const handledHashRef = useRef<string | null>(null);
   useEffect(() => {
-    const match = window.location.hash.match(/^#post-(\d+)$/);
+    const match = window.location.hash.match(/^#((?:post|poll)-\d+)$/);
     if (!match || handledHashRef.current === window.location.hash) return;
-    const postId = Number(match[1]);
-    if (!posts.some((p) => p.id === postId)) return;
-    handledHashRef.current = window.location.hash;
+    const uid = match[1];
+    if (!posts.some((p) => uidOf(p) === uid)) return;
+    const hash = window.location.hash;
+    // ทำเครื่องหมายว่าจัดการแล้วตอน timer ทำงานจริงเท่านั้น — เดิมตั้งก่อน ถ้า effect ถูก cleanup
+    // (React Strict Mode รัน effect ซ้ำ หรือ posts เปลี่ยนติดกัน) timer ถูกยกเลิกแต่รอบถัดไปข้ามไปหมด กล่องจึงไม่เปิด
     const timer = setTimeout(() => {
-      setOpenComments((prev) => ({ ...prev, [postId]: true }));
-      document.getElementById(`post-${postId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      handledHashRef.current = hash;
+      setOpenComments((prev) => ({ ...prev, [uid]: true }));
+      document.getElementById(uid)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 0);
     return () => clearTimeout(timer);
   }, [posts]);
 
   // Reaction Picker Popover State
-  const [activeReactionPicker, setActiveReactionPicker] = useState<number | null>(null);
+  const [activeReactionPicker, setActiveReactionPicker] = useState<string | null>(null);
   // หน่วงการปิดไว้ให้เลื่อนเมาส์จากปุ่มขึ้นไปที่แถบอีโมจิทัน (ระหว่างนั้นเมาส์อยู่นอกทั้งสองชิ้น)
   const pickerCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const openReactionPicker = (postId: number) => {
+  const openReactionPicker = (uid: string) => {
     if (pickerCloseTimer.current) clearTimeout(pickerCloseTimer.current);
-    setActiveReactionPicker(postId);
+    setActiveReactionPicker(uid);
   };
   const scheduleReactionPickerClose = () => {
     if (pickerCloseTimer.current) clearTimeout(pickerCloseTimer.current);
@@ -312,9 +322,9 @@ export function FeedList({
   const [commentLikes, setCommentLikes] = useState<Record<number, CommentLikeState>>({});
   const [activeCommentReactionPicker, setActiveCommentReactionPicker] = useState<number | null>(null);
   const [replyTargets, setReplyTargets] = useState<
-    Record<number, { commentId: number; threadId: number; authorName: string } | null>
+    Record<string, { commentId: number; threadId: number; authorName: string } | null>
   >({});
-  const commentInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
+  const commentInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   // id ชั่วคราวของความคิดเห็นที่กำลังส่ง — ติดลบไว้ ไม่ชนกับ id จริงใน DB
   const nextTempCommentId = useRef(-1);
   const [editingComment, setEditingComment] = useState<{ id: number; text: string } | null>(null);
@@ -322,9 +332,9 @@ export function FeedList({
   const [confirmDeleteCommentId, setConfirmDeleteCommentId] = useState<number | null>(null);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
   // สติกเกอร์ในคอมเมนต์ — โหลดคลังของฉันครั้งแรกที่เปิดกล่องเลือก
-  const [stickerPickerPostId, setStickerPickerPostId] = useState<number | null>(null);
-  const [myStickers, setMyStickers] = useState<(FeedSticker & { quantity: number })[] | null>(null);
-  const [pendingStickers, setPendingStickers] = useState<Record<number, FeedSticker | null>>({});
+  const [stickerPickerPostId, setStickerPickerPostId] = useState<string | null>(null);
+  const [myStickers, setMyStickers] = useState<FeedSticker[] | null>(null);
+  const [pendingStickers, setPendingStickers] = useState<Record<string, FeedSticker | null>>({});
 
   // ─── Post Request Form State (Supports Normal & Poll) ─────────────
   const [showRequestForm, setShowRequestForm] = useState<boolean>(false);
@@ -378,13 +388,15 @@ export function FeedList({
 
 
   // ─── Post Delete & Options Menu State (Admin Only) ────────────────
-  const [activePostMenuId, setActivePostMenuId] = useState<number | null>(null);
+  const [activePostMenuId, setActivePostMenuId] = useState<string | null>(null);
   const [postToDelete, setPostToDelete] = useState<Post | null>(null);
   const [isDeletingPost, setIsDeletingPost] = useState<boolean>(false);
   const [deleteToast, setDeleteToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   // ตัวกรองหมวดหมู่ (null = ทั้งหมด) — กรองฝั่ง server เพราะ /api/feed ดึงแค่ 50 โพสต์ล่าสุด
   const [categories, setCategories] = useState<{ category: string; count: number }[]>([]);
+  // หมวดหมู่ที่เลือกได้ตอนสร้างโพสต์ ดึงจาก ms_post_categories
+  const [categoryOptions, setCategoryOptions] = useState<string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [isFilteringFeed, setIsFilteringFeed] = useState<boolean>(false);
   const feedUrl = selectedCategory ? `/api/feed?category=${encodeURIComponent(selectedCategory)}` : '/api/feed';
@@ -402,6 +414,12 @@ export function FeedList({
       .then((r) => r.json())
       .then((data) => {
         if (Array.isArray(data)) setCategories(data);
+      })
+      .catch(() => {});
+    fetch('/api/feed/categories?options=member')
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data)) setCategoryOptions(data);
       })
       .catch(() => {});
   }, []);
@@ -457,11 +475,11 @@ export function FeedList({
       const res = await fetch('/api/feed/delete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ postId: postToDelete.id }),
+        body: JSON.stringify(targetBody(postToDelete)),
       });
       const data = await res.json().catch(() => null);
       if (data?.success) {
-        setFeedPosts((prev) => prev.filter((p) => p.id !== postToDelete.id));
+        setFeedPosts((prev) => prev.filter((p) => uidOf(p) !== uidOf(postToDelete)));
         setPostToDelete(null);
         setDeleteToast({ message: 'ลบโพสต์ข่าวเรียบร้อยแล้ว ✨', type: 'success' });
         setTimeout(() => setDeleteToast(null), 3500);
@@ -478,7 +496,7 @@ export function FeedList({
   }
 
   // Handle Voting in Poll
-  async function handleVotePoll(postId: number, pollId: number, optionId: number, e?: React.MouseEvent) {
+  async function handleVotePoll(uid: string, pollId: number, optionId: number, e?: React.MouseEvent) {
     if (e) {
       const rect = e.currentTarget.getBoundingClientRect();
       triggerFloatingHeart(rect.left + rect.width / 2, rect.top + rect.height / 2);
@@ -486,7 +504,7 @@ export function FeedList({
       triggerFloatingHeart();
     }
 
-    const targetPost = feedPosts.find((p) => p.id === postId);
+    const targetPost = feedPosts.find((p) => uidOf(p) === uid);
     if (!targetPost || !targetPost.poll) return;
 
     const currentPoll = targetPost.poll;
@@ -504,7 +522,7 @@ export function FeedList({
     // Optimistic UI update
     setFeedPosts((prev) =>
       prev.map((post) => {
-        if (post.id !== postId || !post.poll) return post;
+        if (uidOf(post) !== uid || !post.poll) return post;
         const updatedOptions = post.poll.options.map((opt) =>
           opt.id === optionId
             ? { ...opt, votes: (opt.votes ?? (opt as any).voteCount ?? 0) + 1, voteCount: ((opt as any).voteCount ?? opt.votes ?? 0) + 1 }
@@ -557,7 +575,7 @@ export function FeedList({
       // hall-of-fame-grid.tsx
       setFeedPosts((prev) =>
         prev.map((post) => {
-          if (post.id !== postId || !post.poll) return post;
+          if (uidOf(post) !== uid || !post.poll) return post;
           const revertedOptions = post.poll.options.map((opt) =>
             opt.id === optionId
               ? {
@@ -731,14 +749,14 @@ export function FeedList({
 
   // Handle Emoji Selection for Post — อีโมจิแสดงเฉพาะบนหน้าจอ ฝั่ง server เก็บแค่ "ถูกใจ"
   // ถูกใจอยู่แล้ว = เปลี่ยนอีโมจิอย่างเดียว ไม่ยิง API (เดิมยิง toggle ไปยกเลิกไลก์ ทั้งที่หน้าจอยังขึ้นว่าถูกใจ)
-  async function handleSelectEmojiReaction(postId: number, emojiObj: { emoji: string; label: string }, e?: React.MouseEvent) {
+  async function handleSelectEmojiReaction(uid: string, emojiObj: { emoji: string; label: string }, e?: React.MouseEvent) {
     setActiveReactionPicker(null);
-    const post = feedPosts.find((p) => p.id === postId);
+    const post = feedPosts.find((p) => uidOf(p) === uid);
     if (post?.isLiked) {
-      setFeedPosts((prev) => prev.map((p) => (p.id === postId ? { ...p, selectedEmoji: emojiObj.emoji } : p)));
+      setFeedPosts((prev) => prev.map((p) => (uidOf(p) === uid ? { ...p, selectedEmoji: emojiObj.emoji } : p)));
       return;
     }
-    await handleToggleLike(postId, e, emojiObj.emoji);
+    await handleToggleLike(uid, e, emojiObj.emoji);
   }
 
   // ถูกใจความคิดเห็น — อัปเดตหน้าจอทันที แล้วบันทึกที่ /api/feed/comment/like (ไม่สำเร็จ = ย้อนกลับ)
@@ -779,14 +797,14 @@ export function FeedList({
   async function handleTogglePin(post: Post) {
     const next = !post.pinned;
     const setPinned = (pinned: boolean) =>
-      setFeedPosts((prev) => prev.map((p) => (p.id === post.id ? { ...p, pinned } : p)));
+      setFeedPosts((prev) => prev.map((p) => (uidOf(p) === uidOf(post) ? { ...p, pinned } : p)));
 
     setPinned(next);
     try {
       const res = await fetch('/api/feed/pin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ postId: post.id, pinned: next }),
+        body: JSON.stringify({ ...targetBody(post), pinned: next }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success) throw new Error(data?.error || 'ปักหมุดไม่สำเร็จ');
@@ -801,8 +819,8 @@ export function FeedList({
   // Handle Default Like Toggle — อัปเดตหน้าจอทันที แล้วใช้ผลจาก server (ไม่สำเร็จ = ย้อนกลับ)
   // เดิมอ่านสถานะจาก likedUserIds ซึ่ง API ไม่เคยส่งมา หลังรีโหลดหัวใจจึงไม่เคยขึ้นว่าถูกใจแล้ว
   // และกดอีกครั้งจะไปยกเลิกไลก์ที่ server ทั้งที่หน้าจอนับเพิ่ม
-  async function handleToggleLike(postId: number, e?: React.MouseEvent, emoji = '💖') {
-    const before = feedPosts.find((p) => p.id === postId);
+  async function handleToggleLike(uid: string, e?: React.MouseEvent, emoji = '💖') {
+    const before = feedPosts.find((p) => uidOf(p) === uid);
     if (!before) return;
     const wasLiked = Boolean(before.isLiked);
     if (!wasLiked) {
@@ -815,14 +833,14 @@ export function FeedList({
     }
 
     const apply = (liked: boolean, likes: number, selectedEmoji?: string) =>
-      setFeedPosts((prev) => prev.map((p) => (p.id === postId ? { ...p, isLiked: liked, likes, selectedEmoji } : p)));
+      setFeedPosts((prev) => prev.map((p) => (uidOf(p) === uid ? { ...p, isLiked: liked, likes, selectedEmoji } : p)));
     apply(!wasLiked, wasLiked ? Math.max(0, before.likes - 1) : before.likes + 1, wasLiked ? undefined : emoji);
 
     try {
       const res = await fetch('/api/feed/like', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ postId }),
+        body: JSON.stringify(targetBody(before)),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success) throw new Error(data?.error || 'บันทึกการถูกใจไม่สำเร็จ');
@@ -875,16 +893,16 @@ export function FeedList({
   }
 
   // Toggle Comment Box
-  function toggleCommentBox(postId: number) {
-    setOpenComments((prev) => ({ ...prev, [postId]: !prev[postId] }));
+  function toggleCommentBox(uid: string) {
+    setOpenComments((prev) => ({ ...prev, [uid]: !prev[uid] }));
   }
 
-  function revertTempComment(postId: number, tempId: number, text: string) {
-    const failed = feedPosts.find((p) => p.id === postId)?.commentsList?.find((c) => c.id === tempId);
-    if (failed?.sticker) setPendingStickers((prev) => ({ ...prev, [postId]: failed.sticker ?? null }));
+  function revertTempComment(uid: string, tempId: number, text: string) {
+    const failed = feedPosts.find((p) => uidOf(p) === uid)?.commentsList?.find((c) => c.id === tempId);
+    if (failed?.sticker) setPendingStickers((prev) => ({ ...prev, [uid]: failed.sticker ?? null }));
     setFeedPosts((prev) =>
       prev.map((post) =>
-        post.id !== postId
+        uidOf(post) !== uid
           ? post
           : {
               ...post,
@@ -893,12 +911,12 @@ export function FeedList({
             }
       )
     );
-    setCommentInputs((prev) => ({ ...prev, [postId]: text }));
+    setCommentInputs((prev) => ({ ...prev, [uid]: text }));
   }
 
   // Handle Add Comment
-  async function toggleStickerPicker(postId: number) {
-    setStickerPickerPostId((cur) => (cur === postId ? null : postId));
+  async function toggleStickerPicker(uid: string) {
+    setStickerPickerPostId((cur) => (cur === uid ? null : uid));
     if (myStickers !== null) return;
     try {
       const res = await fetch('/api/shop/sticker');
@@ -909,14 +927,16 @@ export function FeedList({
     }
   }
 
-  async function handleAddComment(postId: number) {
-    const text = commentInputs[postId]?.trim() ?? '';
-    const sticker = pendingStickers[postId] ?? null;
+  async function handleAddComment(uid: string) {
+    const target = feedPosts.find((p) => uidOf(p) === uid);
+    if (!target) return;
+    const text = commentInputs[uid]?.trim() ?? '';
+    const sticker = pendingStickers[uid] ?? null;
     if (!text && !sticker) return;
 
-    setSubmittingComment((prev) => ({ ...prev, [postId]: true }));
+    setSubmittingComment((prev) => ({ ...prev, [uid]: true }));
 
-    const replyTarget = replyTargets[postId] ?? null;
+    const replyTarget = replyTargets[uid] ?? null;
     const parentCommentId = replyTarget?.commentId ?? null;
 
     const tempComment: Comment = {
@@ -935,7 +955,7 @@ export function FeedList({
 
     setFeedPosts((prev) =>
       prev.map((post) => {
-        if (post.id !== postId) return post;
+        if (uidOf(post) !== uid) return post;
         return {
           ...post,
           comments: post.comments + 1,
@@ -943,21 +963,21 @@ export function FeedList({
         };
       })
     );
-    setCommentInputs((prev) => ({ ...prev, [postId]: '' }));
-    setPendingStickers((prev) => ({ ...prev, [postId]: null }));
+    setCommentInputs((prev) => ({ ...prev, [uid]: '' }));
+    setPendingStickers((prev) => ({ ...prev, [uid]: null }));
 
     try {
       const res = await fetch('/api/feed/comment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ postId, content: text, parentCommentId, stickerId: sticker?.id }),
+        body: JSON.stringify({ ...targetBody(target), content: text, parentCommentId, stickerId: sticker?.id }),
       });
       const data = await res.json().catch(() => null);
       if (data?.success && data?.comment) {
         const saved = data.comment;
         setFeedPosts((prev) =>
           prev.map((post) => {
-            if (post.id !== postId) return post;
+            if (uidOf(post) !== uid) return post;
             const updatedList = (post.commentsList || []).map((c) =>
               c.id === tempComment.id
                 ? {
@@ -976,11 +996,6 @@ export function FeedList({
             return { ...post, commentsList: updatedList };
           })
         );
-        if (sticker) {
-          setMyStickers((prev) =>
-            prev ? prev.map((x) => (x.id === sticker.id ? { ...x, quantity: x.quantity - 1 } : x)).filter((x) => x.quantity > 0) : prev
-          );
-        }
         // แต้มได้เฉพาะความคิดเห็นแรกของโพสต์ — เดิมขึ้น "+1 แต้ม" ทุกครั้งทั้งที่ไม่ได้จริง
         if (data.pointsAwarded > 0) {
           notifyPointsUpdated(data.pointsAwarded);
@@ -989,7 +1004,7 @@ export function FeedList({
       } else {
         // ส่งไม่ผ่าน — ถอนความคิดเห็นชั่วคราวออก แล้วคืนข้อความให้แก้ไขต่อ
         // (เดิมความคิดเห็นที่ถูกปฏิเสธยังค้างโชว์อยู่ในฟีดจนกว่าจะรีเฟรช)
-        revertTempComment(postId, tempComment.id, text);
+        revertTempComment(uid, tempComment.id, text);
         const warning = toContentWarning(data);
         if (warning) {
           setContentWarning(warning);
@@ -1000,17 +1015,17 @@ export function FeedList({
       }
     } catch (err) {
       console.error('Failed to add comment:', err);
-      revertTempComment(postId, tempComment.id, text);
+      revertTempComment(uid, tempComment.id, text);
     } finally {
-      setSubmittingComment((prev) => ({ ...prev, [postId]: false }));
+      setSubmittingComment((prev) => ({ ...prev, [uid]: false }));
     }
   }
 
   // ─── แก้ไข / ลบความคิดเห็น ─────────────────────────────────────────
-  function patchComments(postId: number, update: (list: Comment[]) => Comment[], countDelta = 0) {
+  function patchComments(uid: string, update: (list: Comment[]) => Comment[], countDelta = 0) {
     setFeedPosts((prev) =>
       prev.map((post) =>
-        post.id !== postId
+        uidOf(post) !== uid
           ? post
           : {
               ...post,
@@ -1021,7 +1036,7 @@ export function FeedList({
     );
   }
 
-  async function handleSaveCommentEdit(postId: number) {
+  async function handleSaveCommentEdit(uid: string) {
     if (!editingComment) return;
     const text = editingComment.text.trim();
     if (!text) return;
@@ -1034,7 +1049,7 @@ export function FeedList({
       });
       const data = await res.json().catch(() => null);
       if (data?.success) {
-        patchComments(postId, (list) =>
+        patchComments(uid, (list) =>
           list.map((c) => (c.id === editingComment.id ? { ...c, content: data.comment.content, editedAt: data.comment.editedAt } : c))
         );
         setEditingComment(null);
@@ -1050,7 +1065,7 @@ export function FeedList({
     }
   }
 
-  async function handleDeleteComment(postId: number, commentId: number) {
+  async function handleDeleteComment(uid: string, commentId: number) {
     setConfirmDeleteCommentId(null);
     try {
       const res = await fetch('/api/feed/comment', {
@@ -1061,7 +1076,7 @@ export function FeedList({
       const data = await res.json().catch(() => null);
       if (data?.success) {
         const removed: number[] = data.removedIds ?? [commentId];
-        patchComments(postId, (list) => list.filter((c) => !removed.includes(c.id)), -removed.length);
+        patchComments(uid, (list) => list.filter((c) => !removed.includes(c.id)), -removed.length);
         showFeedToast('ลบความคิดเห็นแล้ว', 'success');
       } else {
         showFeedToast(data?.error || 'ลบความคิดเห็นไม่สำเร็จ', 'error');
@@ -1140,7 +1155,7 @@ export function FeedList({
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
-                        handleSaveCommentEdit(post.id);
+                        handleSaveCommentEdit(uidOf(post));
                       } else if (e.key === 'Escape') {
                         setEditingComment(null);
                       }
@@ -1149,7 +1164,7 @@ export function FeedList({
                   />
                   <div className="mt-1.5 flex items-center gap-2 text-[11px]">
                     <button
-                      onClick={() => handleSaveCommentEdit(post.id)}
+                      onClick={() => handleSaveCommentEdit(uidOf(post))}
                       disabled={savingCommentEdit || !editingComment.text.trim()}
                       className="rounded-full bg-indigo-600 px-3 py-1 font-bold text-white hover:bg-indigo-700 disabled:opacity-40"
                     >
@@ -1214,9 +1229,9 @@ export function FeedList({
                 onClick={() => {
                   setReplyTargets((prev) => ({
                     ...prev,
-                    [post.id]: { commentId: comment.id, threadId: comment.parentId ?? comment.id, authorName: comment.author },
+                    [uidOf(post)]: { commentId: comment.id, threadId: comment.parentId ?? comment.id, authorName: comment.author },
                   }));
-                  commentInputRefs.current[post.id]?.focus();
+                  commentInputRefs.current[uidOf(post)]?.focus();
                 }}
                 className="text-xs font-semibold text-slate-400 hover:text-indigo-500 transition-colors"
               >
@@ -1242,7 +1257,7 @@ export function FeedList({
                       {comment.parentId ? 'ลบคำตอบนี้?' : 'ลบความคิดเห็นนี้และคำตอบทั้งหมด?'}
                     </span>
                     <button
-                      onClick={() => handleDeleteComment(post.id, comment.id)}
+                      onClick={() => handleDeleteComment(uidOf(post), comment.id)}
                       className="rounded-full bg-rose-600 px-2.5 py-0.5 font-bold text-white hover:bg-rose-700"
                     >
                       ลบ
@@ -1307,11 +1322,11 @@ export function FeedList({
     });
   }
 
-  async function handlePostEdited(postId: number, result: PostEditResult) {
+  async function handlePostEdited(uid: string, result: PostEditResult) {
     setEditingPost(null);
     setFeedPosts((prev) =>
       prev.map((p) =>
-        p.id === postId
+        uidOf(p) === uid
           ? { ...p, title: result.title, body: result.body, category: result.category, images: result.images, editedAt: result.editedAt }
           : p
       )
@@ -1331,10 +1346,10 @@ export function FeedList({
   }
 
   // Share button link copy
-  function handleShare(postId: number) {
+  function handleShare(uid: string) {
     if (navigator.clipboard) {
-      navigator.clipboard.writeText(`${window.location.origin}/feed#post-${postId}`);
-      setCopiedId(postId);
+      navigator.clipboard.writeText(`${window.location.origin}/feed#${uid}`);
+      setCopiedId(uid);
       setTimeout(() => setCopiedId(null), 2500);
     }
   }
@@ -1426,7 +1441,7 @@ export function FeedList({
                 <label className="block text-xs font-bold text-slate-600 mb-1.5">หมวดหมู่</label>
                 <div className="flex flex-wrap gap-2">
                   {requestForm.postType === 'poll'
-                    ? ['โพลสำรวจความเห็น', 'กิจกรรม', 'ถาม-ตอบ', 'ทั่วไป'].map((cat) => (
+                    ? ['โพลสำรวจความเห็น', ...categoryOptions.filter((c) => c !== 'โพลสำรวจความเห็น')].map((cat) => (
                         <button
                           key={cat}
                           type="button"
@@ -1440,7 +1455,7 @@ export function FeedList({
                           {cat}
                         </button>
                       ))
-                    : ['ทั่วไป', 'กิจกรรม', 'ประชาสัมพันธ์', 'ประกาศ', 'ถาม-ตอบ'].map((cat) => (
+                    : categoryOptions.filter((c) => c !== 'โพลสำรวจความเห็น').map((cat) => (
                         <button
                           key={cat}
                           type="button"
@@ -1725,12 +1740,12 @@ export function FeedList({
           sortedFeedPosts.map((post) => {
             const isLiked = Boolean(post.isLiked);
             const currentEmoji = post.selectedEmoji || (isLiked ? '💖' : '💖');
-            const isMenuOpen = activePostMenuId === post.id;
+            const isMenuOpen = activePostMenuId === uidOf(post);
 
             return (
               <div
-                id={`post-${post.id}`}
-                key={post.id}
+                id={uidOf(post)}
+                key={uidOf(post)}
                 className="rounded-[28px] sm:rounded-[32px] border border-slate-200/90 bg-white shadow-card transition-all duration-200 overflow-hidden relative"
               >
                 {/* Post Header */}
@@ -1798,7 +1813,7 @@ export function FeedList({
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          setActivePostMenuId(isMenuOpen ? null : post.id);
+                          setActivePostMenuId(isMenuOpen ? null : uidOf(post));
                         }}
                         className={`rounded-full p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors ${
                           isMenuOpen ? 'bg-slate-100 text-slate-700' : ''
@@ -1816,7 +1831,7 @@ export function FeedList({
                         >
                           <button
                             onClick={() => {
-                              handleShare(post.id);
+                              handleShare(uidOf(post));
                               setActivePostMenuId(null);
                             }}
                             className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-slate-700 hover:bg-slate-50 transition-colors text-left"
@@ -1844,7 +1859,7 @@ export function FeedList({
                               onClick={() => {
                                 setActivePostMenuId(null);
                                 setReportTarget({
-                                  targetType: 'post',
+                                  targetType: post.kind === 'poll' ? 'poll' : 'post',
                                   targetId: post.id,
                                   preview: `${post.title}${post.body ? ` — ${post.body}` : ''}`,
                                 });
@@ -1947,7 +1962,7 @@ export function FeedList({
                                 key={opt.id}
                                 type="button"
                                 disabled={hasVoted}
-                                onClick={(e) => handleVotePoll(post.id, poll.id, opt.id, e)}
+                                onClick={(e) => handleVotePoll(uidOf(post), poll.id, opt.id, e)}
                                 className={`w-full relative overflow-hidden rounded-xl border text-left transition-all duration-300 p-4 shadow-2xs group ${
                                   hasVoted
                                     ? isMyChoice
@@ -2036,7 +2051,7 @@ export function FeedList({
                     </div>
 
                     <button
-                      onClick={() => toggleCommentBox(post.id)}
+                      onClick={() => toggleCommentBox(uidOf(post))}
                       className="hover:text-pink-600 hover:underline cursor-pointer transition-colors font-medium"
                     >
                       {typeof post.comments === 'number'
@@ -2052,16 +2067,16 @@ export function FeedList({
                   <div className="mt-4 flex items-center justify-between gap-1.5 sm:gap-3 border-t border-slate-100 pt-3 text-xs sm:text-sm font-medium relative">
 
                     {/* Cute Emoji Reaction Popup Picker */}
-                    {activeReactionPicker === post.id && (
+                    {activeReactionPicker === uidOf(post) && (
                       <div
-                        onMouseEnter={() => openReactionPicker(post.id)}
+                        onMouseEnter={() => openReactionPicker(uidOf(post))}
                         onMouseLeave={scheduleReactionPickerClose}
                         className="absolute left-0 -top-14 z-20 flex items-center gap-1.5 sm:gap-2 rounded-full bg-white px-3 sm:px-4 py-1.5 sm:py-2 shadow-lg border border-pink-100 animate-fade-in"
                       >
                         {EMOJI_REACTIONS.map((item) => (
                           <button
                             key={item.emoji}
-                            onClick={(e) => handleSelectEmojiReaction(post.id, item, e)}
+                            onClick={(e) => handleSelectEmojiReaction(uidOf(post), item, e)}
                             aria-label={item.label}
                             className="group/emoji relative text-xl sm:text-2xl transition-transform hover:scale-135 hover:-translate-y-1 active:scale-100 p-1"
                           >
@@ -2077,8 +2092,8 @@ export function FeedList({
 
                     <div className="flex-1 relative">
                       <button
-                        onClick={(e) => handleToggleLike(post.id, e)}
-                        onMouseEnter={() => openReactionPicker(post.id)}
+                        onClick={(e) => handleToggleLike(uidOf(post), e)}
+                        onMouseEnter={() => openReactionPicker(uidOf(post))}
                         onMouseLeave={scheduleReactionPickerClose}
                         className={`w-full flex items-center justify-center gap-1.5 sm:gap-2 rounded-full py-2 sm:py-2.5 transition-all ${isLiked
                             ? 'bg-rose-50 text-rose-500 font-bold shadow-2xs'
@@ -2091,7 +2106,7 @@ export function FeedList({
                     </div>
 
                     <button
-                      onClick={() => toggleCommentBox(post.id)}
+                      onClick={() => toggleCommentBox(uidOf(post))}
                       className="flex flex-1 items-center justify-center gap-1.5 sm:gap-2 rounded-full py-2 sm:py-2.5 bg-slate-50 text-slate-600 hover:bg-purple-50/60 hover:text-purple-600 transition-all"
                     >
                       <MessageCircle className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
@@ -2099,16 +2114,16 @@ export function FeedList({
                     </button>
 
                     <button
-                      onClick={() => handleShare(post.id)}
+                      onClick={() => handleShare(uidOf(post))}
                       className="flex flex-1 items-center justify-center gap-1.5 sm:gap-2 rounded-full py-2 sm:py-2.5 bg-slate-50 text-slate-600 hover:bg-sky-50/60 hover:text-sky-600 transition-all"
                     >
                       <Share2 className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
-                      <span>{copiedId === post.id ? 'ก๊อปแล้ว' : 'แชร์'}</span>
+                      <span>{copiedId === uidOf(post) ? 'ก๊อปแล้ว' : 'แชร์'}</span>
                     </button>
                   </div>
 
                   {/* ===== CUTE COMMENTS BUBBLE SECTION ===== */}
-                  {openComments[post.id] && (
+                  {openComments[uidOf(post)] && (
                     <div className="mt-5 border-t border-slate-100 pt-4 space-y-4 bg-slate-50/40 rounded-2xl p-4 sm:p-5">
                       {/* Comments List */}
                       <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
@@ -2116,13 +2131,13 @@ export function FeedList({
                       </div>
 
                       {/* Reply Target Banner */}
-                      {replyTargets[post.id] && (
+                      {replyTargets[uidOf(post)] && (
                         <div className="flex items-center justify-between rounded-xl bg-indigo-50 border border-indigo-100 px-3 py-1.5">
                           <span className="text-xs text-indigo-600 font-medium">
-                            ↩ กำลังตอบกลับ <span className="font-bold">{replyTargets[post.id]?.authorName}</span>
+                            ↩ กำลังตอบกลับ <span className="font-bold">{replyTargets[uidOf(post)]?.authorName}</span>
                           </span>
                           <button
-                            onClick={() => setReplyTargets((prev) => ({ ...prev, [post.id]: null }))}
+                            onClick={() => setReplyTargets((prev) => ({ ...prev, [uidOf(post)]: null }))}
                             className="text-xs text-slate-400 hover:text-slate-600 ml-2"
                           >
                             ✕ ยกเลิก
@@ -2136,12 +2151,12 @@ export function FeedList({
                           CS
                         </div>
                         <div className="relative flex-1">
-                          {pendingStickers[post.id] && (
+                          {pendingStickers[uidOf(post)] && (
                             <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-2xl bg-indigo-50 py-1 pl-1.5 pr-2 text-[11px] font-semibold text-indigo-700">
-                              <StickerFace sticker={pendingStickers[post.id]!} size={28} />
-                              {pendingStickers[post.id]!.name}
+                              <StickerFace sticker={pendingStickers[uidOf(post)]!} size={28} />
+                              {pendingStickers[uidOf(post)]!.name}
                               <button
-                                onClick={() => setPendingStickers((prev) => ({ ...prev, [post.id]: null }))}
+                                onClick={() => setPendingStickers((prev) => ({ ...prev, [uidOf(post)]: null }))}
                                 className="ml-0.5 text-slate-400 hover:text-slate-600"
                                 aria-label="เอาสติกเกอร์ออก"
                               >
@@ -2149,7 +2164,7 @@ export function FeedList({
                               </button>
                             </div>
                           )}
-                          {stickerPickerPostId === post.id && (
+                          {stickerPickerPostId === uidOf(post) && (
                             <div className="absolute bottom-full left-0 z-30 mb-2 w-72 rounded-2xl border border-slate-200 bg-white p-3 shadow-hero animate-fade-in">
                               <div className="mb-2 flex items-center justify-between">
                                 <p className="text-xs font-extrabold text-slate-700">สติกเกอร์ของฉัน</p>
@@ -2168,61 +2183,58 @@ export function FeedList({
                                   {myStickers.map((st) => (
                                     <button
                                       key={st.id}
-                                      title={`${st.name} (เหลือ ${st.quantity})`}
+                                      title={st.name}
                                       onClick={() => {
-                                        setPendingStickers((prev) => ({ ...prev, [post.id]: st }));
+                                        setPendingStickers((prev) => ({ ...prev, [uidOf(post)]: st }));
                                         setStickerPickerPostId(null);
-                                        commentInputRefs.current[post.id]?.focus();
+                                        commentInputRefs.current[uidOf(post)]?.focus();
                                       }}
                                       className="relative flex items-center justify-center rounded-xl p-1 hover:bg-indigo-50"
                                     >
                                       <StickerFace sticker={st} size={48} />
-                                      <span className="absolute bottom-0 right-0 rounded-full bg-slate-700 px-1 text-[9px] font-bold text-white">
-                                        ×{st.quantity}
-                                      </span>
                                     </button>
                                   ))}
                                 </div>
                               )}
-                              <p className="mt-2 text-[10px] text-slate-400">ใช้สติกเกอร์ 1 ชิ้นต่อคอมเมนต์ ไม่เสียแต้ม</p>
+                              <p className="mt-2 text-[10px] text-slate-400">ใช้ได้ไม่จำกัด ไม่เสียแต้ม</p>
                             </div>
                           )}
                           <input
                             ref={(el) => {
-                              commentInputRefs.current[post.id] = el;
+                              commentInputRefs.current[uidOf(post)] = el;
                             }}
                             type="text"
-                            value={commentInputs[post.id] || ''}
+                            value={commentInputs[uidOf(post)] || ''}
                             maxLength={FIELD_LIMITS.comment}
                             onChange={(e) =>
-                              setCommentInputs((prev) => ({ ...prev, [post.id]: e.target.value }))
+                              setCommentInputs((prev) => ({ ...prev, [uidOf(post)]: e.target.value }))
                             }
                             onKeyDown={(e) => {
                               if (e.key === 'Enter') {
                                 e.preventDefault();
-                                handleAddComment(post.id);
-                                setReplyTargets((prev) => ({ ...prev, [post.id]: null }));
+                                handleAddComment(uidOf(post));
+                                setReplyTargets((prev) => ({ ...prev, [uidOf(post)]: null }));
                               }
                             }}
-                            placeholder={replyTargets[post.id] ? `ตอบกลับ ${replyTargets[post.id]?.authorName}...` : 'เขียนความคิดเห็น...'}
+                            placeholder={replyTargets[uidOf(post)] ? `ตอบกลับ ${replyTargets[uidOf(post)]?.authorName}...` : 'เขียนความคิดเห็น...'}
                             className="w-full rounded-full border border-slate-200 bg-white py-2 pl-4 pr-[4.5rem] text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-100"
                           />
                           <button
                             aria-label="เลือกสติกเกอร์"
                             title="สติกเกอร์ (จากเมนูละลายแต้ม)"
-                            onClick={() => toggleStickerPicker(post.id)}
+                            onClick={() => toggleStickerPicker(uidOf(post))}
                             className={`absolute bottom-1 right-9 rounded-full p-1 transition-all ${
-                              stickerPickerPostId === post.id ? 'bg-indigo-50 text-indigo-600' : 'text-slate-400 hover:bg-slate-50 hover:text-indigo-500'
+                              stickerPickerPostId === uidOf(post) ? 'bg-indigo-50 text-indigo-600' : 'text-slate-400 hover:bg-slate-50 hover:text-indigo-500'
                             }`}
                           >
                             <Smile className="h-4 w-4" />
                           </button>
                           <button aria-label="ส่งความคิดเห็น"
                             onClick={() => {
-                              handleAddComment(post.id);
-                              setReplyTargets((prev) => ({ ...prev, [post.id]: null }));
+                              handleAddComment(uidOf(post));
+                              setReplyTargets((prev) => ({ ...prev, [uidOf(post)]: null }));
                             }}
-                            disabled={submittingComment[post.id] || (!commentInputs[post.id]?.trim() && !pendingStickers[post.id])}
+                            disabled={submittingComment[uidOf(post)] || (!commentInputs[uidOf(post)]?.trim() && !pendingStickers[uidOf(post)])}
                             className="absolute bottom-1 right-1.5 rounded-full p-1 text-indigo-500 hover:bg-indigo-50 disabled:opacity-30 transition-all"
                           >
                             <Send className="h-4 w-4" />
@@ -2260,7 +2272,7 @@ export function FeedList({
           adminLimits={editingPost.authorRole === 'admin'}
           onClose={() => setEditingPost(null)}
           onContentWarning={setContentWarning}
-          onSaved={(result) => handlePostEdited(editingPost.id, result)}
+          onSaved={(result) => handlePostEdited(uidOf(editingPost), result)}
         />
       )}
 

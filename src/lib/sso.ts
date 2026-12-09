@@ -1,23 +1,35 @@
-import { cookies } from 'next/headers';
-import { pool } from '@/lib/db';
-
 /**
- * MJU SSO (sso.mju.ac.th) — แปลงมาจาก sso.php ที่อาจารย์ให้มา
+ * MJU SSO (sso.mju.ac.th) สำหรับอาจารย์/บุคลากรเท่านั้น — แปลงมาจาก sso.php ที่อาจารย์ให้มา
+ *
+ * นักศึกษา/ศิษย์เก่าไม่ใช้ SSO: มหาวิทยาลัยลบบัญชี SSO ของนักศึกษาหลังจบการศึกษา ศิษย์เก่าจึงต้องมีบัญชี
+ * ของเว็บเอง (สมัครสมาชิก + รหัสผ่าน) ไม่งั้นจบแล้วจะเข้าเว็บไม่ได้อีก
  *
  * ลำดับ:
  *   1. /api/auth/sso/login → redirect ไป signin.aspx?cid=<SSO_CLIENT_ID>
- *   2. ผู้ใช้ล็อกอินกับมหาวิทยาลัย → SSO redirect กลับมาที่ "URL ที่ลงทะเบียนไว้กับ clientID" พร้อม ?ac=<code>
+ *   2. อาจารย์ล็อกอินกับมหาวิทยาลัย → SSO redirect กลับมาที่ "URL ที่ลงทะเบียนไว้กับ clientID" พร้อม ?ac=<code>
  *      URL นั้นต้องเป็น https://<โดเมนเว็บ>/api/auth/sso/callback (ตั้งที่ระบบลงทะเบียน SSO ไม่ได้ส่งไปจากเรา)
- *   3. /api/auth/sso/callback แลก code ที่ token.aspx ได้ { studentID | personID, name, pictureUrl, ... }
+ *   3. /api/auth/sso/callback แลก code ที่ token.aspx ได้ { personID | studentID, name, ... }
  *
  * ไม่อ่าน/เก็บ/log citizenID และ humanID ที่ SSO ส่งมา (ข้อมูลอ่อนไหวตาม PDPA ระบบไม่ได้ใช้)
  */
 
-const SSO_BASE_URL = process.env.SSO_BASE_URL || 'https://sso.mju.ac.th';
-const TOKEN_TIMEOUT_MS = 10_000;
+import { NextResponse } from 'next/server';
 
-export const SSO_PENDING_COOKIE = 'sso_pending';
-const SSO_PENDING_MAX_AGE_SECONDS = 15 * 60;
+const SSO_BASE_URL = process.env.SSO_BASE_URL || 'https://sso.mju.ac.th';
+
+/**
+ * redirect ไปหน้าในเว็บเดียวกันด้วย path แบบ relative (Location: /feed)
+ *
+ * ห้ามใช้ new URL(path, req.url): บนเซิร์ฟเวอร์จริง Next.js (standalone) รันหลัง Cloudflare Tunnel
+ * req.url ใน route handler จึงเป็น https://0.0.0.0:3000/... ไม่ใช่ https://alumni.csmju.com/...
+ * (พบ 4 ธ.ค. 2569: SSO พาอาจารย์ไป 0.0.0.0:3000 ซึ่งเบราว์เซอร์เปิดไม่ได้) เบราว์เซอร์แปลง relative path
+ * เทียบกับโดเมนที่ผู้ใช้เปิดอยู่เอง จึงถูกเสมอ — cookie ที่ตั้งผ่าน cookies() ยังติดไปกับ response นี้ตามปกติ
+ */
+export function redirectWithinSite(path: string): NextResponse {
+  if (!path.startsWith('/') || path.startsWith('//')) throw new Error('redirectWithinSite: path ต้องขึ้นต้นด้วย / เดียว');
+  return new NextResponse(null, { status: 307, headers: { Location: path } });
+}
+const TOKEN_TIMEOUT_MS = 10_000;
 
 export function ssoClientId(): string | null {
   const id = process.env.SSO_CLIENT_ID?.trim();
@@ -28,11 +40,19 @@ export function ssoSigninUrl(clientId: string): string {
   return `${SSO_BASE_URL}/signin.aspx?cid=${encodeURIComponent(clientId)}`;
 }
 
+/**
+ * ออกจาก SSO ของมหาวิทยาลัยด้วย (ไม่งั้นคนที่ใช้เครื่องต่อกดปุ่ม SSO แล้วเข้าบัญชีอาจารย์ได้ทันทีโดยไม่ต้องใส่รหัส)
+ * SSO ส่งกลับมาที่ URL ที่ลงทะเบียนไว้กับ clientID (ตรวจแล้ว 4 ธ.ค. 2569: https://alumni.csmju.com/login)
+ */
+export function ssoSignoutUrl(clientId: string): string {
+  return `${SSO_BASE_URL}/signout.aspx?cid=${encodeURIComponent(clientId)}`;
+}
+
 export interface SsoIdentity {
-  /** รหัสนักศึกษา (ตัวเลข) — มีเมื่อเป็นนักศึกษา */
-  studentId: string | null;
   /** รหัสบุคลากร (ตัวเลข) — มีเมื่อเป็นอาจารย์/บุคลากร */
   personId: string | null;
+  /** รหัสนักศึกษา — ใช้แค่รู้ว่าเป็นนักศึกษา (ไม่รองรับการล็อกอินแบบนักศึกษา) */
+  studentId: string | null;
   name: string;
 }
 
@@ -60,58 +80,14 @@ export async function exchangeSsoCode(clientId: string, code: string): Promise<S
     if (!data) return null;
 
     const identity: SsoIdentity = {
-      studentId: numericOrNull(data.studentID),
       personId: numericOrNull(data.personID),
+      studentId: numericOrNull(data.studentID),
       name: typeof data.name === 'string' ? data.name.trim().slice(0, 100) : '',
     };
-    if (!identity.studentId && !identity.personId) return null;
+    if (!identity.personId && !identity.studentId) return null;
     return identity;
   } catch (err) {
     console.error('[sso] token exchange error:', err instanceof Error ? err.message : err);
     return null;
   }
-}
-
-// ─── นักศึกษาที่ยังไม่มีบัญชี: เก็บตัวตนที่ SSO ยืนยันแล้วไว้ให้หน้าสมัคร ──────────────────
-
-export async function createSsoPending(studentId: string, name: string): Promise<void> {
-  const token = crypto.randomUUID();
-  await pool.query(`DELETE FROM sys_sso_pending WHERE expires_at < now()`);
-  await pool.query(
-    `INSERT INTO sys_sso_pending (token, student_id, name, expires_at)
-     VALUES ($1, $2, $3, now() + make_interval(secs => $4))`,
-    [token, studentId, name || null, SSO_PENDING_MAX_AGE_SECONDS]
-  );
-  const store = await cookies();
-  store.set(SSO_PENDING_COOKIE, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/',
-    maxAge: SSO_PENDING_MAX_AGE_SECONDS,
-  });
-}
-
-export interface SsoPending {
-  token: string;
-  studentId: string;
-  name: string | null;
-}
-
-export async function readSsoPending(): Promise<SsoPending | null> {
-  const store = await cookies();
-  const token = store.get(SSO_PENDING_COOKIE)?.value;
-  if (!token) return null;
-  const { rows } = await pool.query(
-    `SELECT token, student_id, name FROM sys_sso_pending WHERE token = $1 AND expires_at > now()`,
-    [token]
-  );
-  if (rows.length === 0) return null;
-  return { token: rows[0].token, studentId: rows[0].student_id, name: rows[0].name };
-}
-
-export async function clearSsoPending(token?: string): Promise<void> {
-  if (token) await pool.query(`DELETE FROM sys_sso_pending WHERE token = $1`, [token]);
-  const store = await cookies();
-  store.delete(SSO_PENDING_COOKIE);
 }

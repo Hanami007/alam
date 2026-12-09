@@ -337,7 +337,13 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   async function handleLogout() {
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
+      const res = await fetch('/api/auth/logout', { method: 'POST' });
+      const data = await res.json().catch(() => null);
+      // อาจารย์ (MJU SSO): ออกจาก SSO ของมหาวิทยาลัยด้วย แล้ว SSO จะส่งกลับมาที่ /login เอง
+      if (typeof data?.redirectTo === 'string' && data.redirectTo.startsWith('https://sso.mju.ac.th/')) {
+        window.location.href = data.redirectTo;
+        return;
+      }
       router.push('/login');
       router.refresh();
     } catch {

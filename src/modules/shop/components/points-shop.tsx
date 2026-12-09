@@ -247,8 +247,10 @@ export function PointsShop() {
     stickers: [
       `สุ่ม 1 ครั้ง = ${prices.stickerDraw} แต้ม`,
       `R ${data.odds.common}% · SR ${data.odds.rare}% · SSR ${data.odds.legendary}%`,
-      `ได้ซ้ำคืน ${prices.stickerDuplicateRefund} แต้ม (ได้ชิ้นเพิ่มด้วย)`,
-      'แปะบนคำคมเพื่อน/คอมเมนต์ฟีด ใช้ 1 ชิ้น ไม่เสียแต้ม',
+      'ได้สติกเกอร์แล้วเป็นของคุณถาวร ใช้ได้ไม่จำกัด',
+      `ได้ซ้ำคืน ${prices.stickerDuplicateRefund} แต้ม`,
+      'คอมเมนต์ในฟีดด้วยสติกเกอร์ได้ไม่จำกัด ไม่เสียแต้ม',
+      'แปะบนคำคม: สติกเกอร์แต่ละแบบแปะได้ที่คำคมของเพื่อนคนเดียว',
       `เจ้าของคำคมลบสติกเกอร์ที่เพื่อนแปะได้ จ่าย ${prices.stickerRemove} แต้ม (คืนให้คนแปะ ${prices.stickerRemoveRefund} แต้ม)`,
     ],
   };
@@ -1557,11 +1559,13 @@ function StickersSection({ data, busy, run }: SectionProps) {
   const endConfetti = useCallback(() => setConfettiKey(null), []);
   const [stickerId, setStickerId] = useState<number | null>(null);
   const [friendId, setFriendId] = useState<number | null>(null);
-  const owned = data.album.filter((s) => s.quantity > 0);
-  const collected = data.album.filter((s) => s.collected).length;
+  const owned = data.album.filter((s) => s.owned);
+  const collected = owned.length;
+  // สติกเกอร์แต่ละแบบแปะบนคำคมได้คนเดียว — ที่แปะไปแล้วเลือกไม่ได้
+  const stickable = owned.filter((s) => !s.placedOn);
   const activeCount = data.album.filter((s) => s.active).length;
   const friend = data.quotes.find((q) => q.userId === friendId) ?? null;
-  const chosen = owned.find((s) => s.id === stickerId) ?? null;
+  const chosen = stickable.find((s) => s.id === stickerId) ?? null;
   const animating = phase === 'spinning' || phase === 'dropping' || phase === 'opening';
   const canDraw = busy === null && !animating && wallet.balance >= prices.stickerDraw && activeCount > 0;
 
@@ -1596,10 +1600,11 @@ function StickersSection({ data, busy, run }: SectionProps) {
   async function stick() {
     if (!chosen || !friend) return;
     const res = await run('stick', '/api/shop/sticker', { action: 'stick', stickerId: chosen.id, toUserId: friend.userId }, () => ({
-      message: `แปะ ${chosen.name} บนคำคมของ ${friend.name} แล้ว! ดูได้ใต้คำคมในหนังสือรุ่น และการ์ดในโหมด ⭐ ส่งดาว`,
+      message: `แปะ ${chosen.name} บนคำคมของ ${friend.name} แล้ว เขาจะได้แจ้งเตือน ดูได้ใต้คำคมในหนังสือรุ่น และการ์ดในโหมด ⭐ ส่งดาว`,
       link: { href: `/search?user=${friend.userId}`, label: `ดูคำคมของ ${friend.name} ในหนังสือรุ่น` },
     }));
-    if (res && chosen.quantity <= 1) setStickerId(null);
+    // แต่ละแบบแปะบนคำคมได้คนเดียว — แปะแล้วเลือกแบบนี้ซ้ำไม่ได้ จึงล้างที่เลือกไว้เสมอ
+    if (res) setStickerId(null);
   }
 
   return (
@@ -1682,21 +1687,21 @@ function StickersSection({ data, busy, run }: SectionProps) {
               <div
                 key={s.id}
                 className={`relative flex flex-col items-center gap-1 rounded-2xl border-2 p-2.5 text-center transition-transform hover:-translate-y-1 hover:rotate-1 ${
-                  s.collected ? RARITY_STYLE[s.rarity].frame : 'border-dashed border-slate-200 bg-slate-50'
+                  s.owned ? RARITY_STYLE[s.rarity].frame : 'border-dashed border-slate-200 bg-slate-50'
                 } ${freshIds.has(s.id) ? 'animate-shop-pop' : ''}`}
-                title={s.collected ? s.name : 'ยังไม่ได้สะสม'}
+                title={s.owned ? (s.placedOn ? `${s.name} · แปะให้ ${s.placedOn.name} แล้ว` : s.name) : 'ยังไม่ได้สะสม'}
               >
-                <span className={s.collected ? '' : 'opacity-20 grayscale'}>
+                <span className={s.owned ? '' : 'opacity-20 grayscale'}>
                   <StickerFace sticker={s} size={44} />
                 </span>
-                <span className="w-full truncate text-xs font-bold text-slate-600">{s.collected ? s.name : '???'}</span>
+                <span className="w-full truncate text-xs font-bold text-slate-600">{s.owned ? s.name : '???'}</span>
                 <span className={`rounded-full px-1.5 text-xs font-bold ${RARITY_STYLE[s.rarity].badge}`}>{RARITY_STYLE[s.rarity].label}</span>
                 {freshIds.has(s.id) ? (
                   <span className="absolute -right-1 -top-1 rounded-full bg-rose-500 px-1.5 text-xs font-extrabold text-white">ใหม่!</span>
                 ) : (
-                  s.quantity > 0 && (
+                  s.placedOn && (
                     <span className="absolute -right-1 -top-1 rounded-full bg-pink-500 px-1.5 text-xs font-extrabold text-white">
-                      ×{s.quantity}
+                      📌 แปะแล้ว
                     </span>
                   )
                 )}
@@ -1711,7 +1716,7 @@ function StickersSection({ data, busy, run }: SectionProps) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className={`${cuteFont.className} text-lg font-bold text-slate-900`}>✨ แปะสติกเกอร์บนคำคมเพื่อน</h2>
-              <p className="text-xs text-slate-500">ไม่เสียแต้ม ใช้สติกเกอร์ 1 ชิ้น · คอมเมนต์ในหน้าฟีดด้วยสติกเกอร์ได้ด้วย</p>
+              <p className="text-xs text-slate-500">ไม่เสียแต้ม · สติกเกอร์แต่ละแบบแปะได้ที่คำคมของเพื่อนคนเดียว · คอมเมนต์ในหน้าฟีดได้ไม่จำกัด</p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <StepBadge n={1} label="เลือกสติกเกอร์" done={Boolean(chosen)} />
@@ -1721,7 +1726,7 @@ function StickersSection({ data, busy, run }: SectionProps) {
           {owned.length === 0 ? (
             <div className="rounded-2xl bg-slate-50 py-6 text-center">
               <p className="text-2xl">🎁</p>
-              <p className="text-xs text-slate-400">ยังไม่มีสติกเกอร์ในมือ ลองหมุนตู้ก่อน</p>
+              <p className="text-xs text-slate-400">ยังไม่มีสติกเกอร์ ลองหมุนตู้ก่อน</p>
             </div>
           ) : (
             <>
@@ -1730,14 +1735,21 @@ function StickersSection({ data, busy, run }: SectionProps) {
                   <button
                     key={s.id}
                     onClick={() => setStickerId(s.id)}
-                    className={`flex items-center gap-1.5 rounded-2xl border-2 px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                      stickerId === s.id
-                        ? 'border-pink-400 bg-pink-50 text-pink-700 '
-                        : 'border-slate-200 bg-white text-slate-600 hover:-translate-y-0.5 hover:border-pink-200'
+                    disabled={Boolean(s.placedOn)}
+                    title={s.placedOn ? `แปะให้ ${s.placedOn.name} แล้ว แต่ละแบบแปะได้คนเดียว` : `เลือก ${s.name}`}
+                    className={`flex items-center gap-1.5 rounded-2xl border-2 px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:cursor-not-allowed ${
+                      s.placedOn
+                        ? 'border-slate-100 bg-slate-50 text-slate-400'
+                        : stickerId === s.id
+                          ? 'border-pink-400 bg-pink-50 text-pink-700'
+                          : 'border-slate-200 bg-white text-slate-600 hover:-translate-y-0.5 hover:border-pink-200'
                     }`}
                   >
-                    <StickerFace sticker={s} size={24} /> {s.name}
-                    <span className="rounded-full bg-slate-100 px-1.5 text-xs text-slate-500">×{s.quantity}</span>
+                    <span className={s.placedOn ? 'opacity-50' : ''}>
+                      <StickerFace sticker={s} size={24} />
+                    </span>
+                    {s.name}
+                    {s.placedOn && <span className="rounded-full bg-white px-1.5 text-xs font-semibold text-slate-400">📌 {s.placedOn.name}</span>}
                   </button>
                 ))}
               </div>
@@ -1745,10 +1757,11 @@ function StickersSection({ data, busy, run }: SectionProps) {
               <button
                 onClick={stick}
                 disabled={!chosen || !friend || busy !== null}
+                title={stickable.length === 0 ? 'สติกเกอร์ทุกแบบของคุณแปะไปแล้ว สุ่มแบบใหม่เพื่อแปะเพิ่ม' : undefined}
                 className={`${GAME_BTN} ${BTN.pink} w-full py-2.5 text-sm`}
               >
                 {chosen && <StickerFace sticker={chosen} size={22} />}
-                {chosen && friend ? `แปะให้ ${friend.name}` : 'เลือกสติกเกอร์และเพื่อนก่อน'}
+                {chosen && friend ? `แปะให้ ${friend.name}` : stickable.length === 0 ? 'ทุกแบบแปะไปแล้ว สุ่มแบบใหม่เพื่อแปะเพิ่ม' : 'เลือกสติกเกอร์และเพื่อนก่อน'}
               </button>
             </>
           )}

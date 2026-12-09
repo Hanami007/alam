@@ -3,11 +3,12 @@ import { publicErrorMessage } from '@/lib/api-error';
 import {
   reportDbService,
   type ReportReason,
+  REPORT_TARGET_TYPES,
   type ReportTargetType,
 } from '@/modules/moderation/services/report.service';
 import { NextResponse } from 'next/server';
 
-/** POST /api/reports — ผู้ใช้รายงานโพสต์หรือความคิดเห็น { targetType, targetId, reason, detail? } */
+/** POST /api/reports — ผู้ใช้รายงานโพสต์ โพล หรือความคิดเห็น { targetType, targetId, reason, detail? } */
 export async function POST(req: Request) {
   try {
     const user = await getCurrentUser();
@@ -17,7 +18,7 @@ export async function POST(req: Request) {
     const body = await req.json().catch(() => ({}));
     const targetType = body.targetType as ReportTargetType;
     const targetId = Number(body.targetId);
-    if (!['post', 'comment'].includes(targetType) || !Number.isInteger(targetId) || targetId <= 0) {
+    if (!REPORT_TARGET_TYPES.includes(targetType) || !Number.isInteger(targetId) || targetId <= 0) {
       return NextResponse.json({ error: 'ข้อมูลไม่ครบถ้วน' }, { status: 400 });
     }
 

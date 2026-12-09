@@ -35,9 +35,10 @@ async function clean(db) {
   `);
 
   // ลำดับการลบเหมือน AdminService.deleteUser — ลบตารางลูกก่อนตารางแม่ (FK ส่วนใหญ่ไม่ cascade)
-  await db.query(`DELETE FROM tr_polls WHERE post_id IN (SELECT id FROM sample_posts)`);
+  // โพลเป็นตารางของตัวเอง (ไม่ผูกโพสต์) — ตัวเลือก โหวต คอมเมนต์ รูป ลบตาม (CASCADE)
+  await db.query(`DELETE FROM tr_polls WHERE question LIKE '${TAG}%' OR author_id IN (SELECT id FROM sample_users)`);
   await db.query(`DELETE FROM tr_posts WHERE id IN (SELECT id FROM sample_posts)`);
-  await db.query(`DELETE FROM ms_hof_campaigns WHERE title LIKE '${TAG}%'`); // cascade: candidates, votes, results
+  await db.query(`DELETE FROM ms_hof_campaigns WHERE title LIKE '${TAG}%'`); // cascade: candidates, votes
   await db.query(`DELETE FROM tr_audit_logs WHERE metadata->>'sample' = 'true'`);
   if (await tableExists(db, 'ms_wall_fortunes')) {
     await db.query(`DELETE FROM ms_wall_fortunes WHERE message LIKE '${TAG}%'`);
@@ -50,9 +51,9 @@ async function clean(db) {
     `DELETE FROM tr_post_interactions WHERE user_id IN (SELECT id FROM sample_users)`,
     `DELETE FROM tr_poll_votes WHERE user_id IN (SELECT id FROM sample_users)`,
     `DELETE FROM tr_hof_votes WHERE voter_id IN (SELECT id FROM sample_users)`,
-    `DELETE FROM tr_hof_results WHERE user_id IN (SELECT id FROM sample_users)`,
     `DELETE FROM tr_hof_candidates WHERE user_id IN (SELECT id FROM sample_users)`,
     `DELETE FROM tr_photo_tags WHERE tagged_user_id IN (SELECT id FROM sample_users) OR tagged_by IN (SELECT id FROM sample_users)`,
+    `DELETE FROM ms_gallery_photos WHERE nas_path LIKE '${TAG}%'`,
     `DELETE FROM tr_user_verifications WHERE user_id IN (SELECT id FROM sample_users)`,
     // sessions, tr_point_transactions, notifications ลบตามไปเอง (ON DELETE CASCADE)
     `DELETE FROM ms_users WHERE id IN (SELECT id FROM sample_users)`,
@@ -147,45 +148,43 @@ async function seed(db) {
     );
   }
 
-  // ─── posts (5): ประกาศแอดมิน, โพสต์ที่สมาชิกขอ, โพล, คำขอที่รออนุมัติ ──────────
-  const post = async (adminId, requestedBy, category, title, content, type, status, pinned) =>
+  // ─── posts (4): ประกาศแอดมิน, โพสต์ที่สมาชิกขอ (โพลอยู่ตาราง tr_polls ด้านล่าง) ──────────
+  const post = async (adminId, requestedBy, category, title, content, status, pinned) =>
     (await insert(db,
-      `INSERT INTO tr_posts (published_by, requested_by, category, title, content, post_type, status, pinned, published_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      `INSERT INTO tr_posts (published_by, requested_by, category, title, content, status, pinned, published_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING id`,
-      [adminId, requestedBy, category, `${TAG} ${title}`, content, type, status, pinned,
+      [adminId, requestedBy, category, `${TAG} ${title}`, content, status, pinned,
        status === 'published' ? new Date() : null]
     )).id;
   const p1 = await post(admin.id, null, 'ประกาศ', 'เปิดรับพี่เลี้ยง Mentorship รอบใหม่',
-    'ศิษย์เก่าที่สนใจเป็นพี่เลี้ยงให้น้องปี 4 เปิดสถานะ "รับให้คำปรึกษา" ในโปรไฟล์ได้เลย', 'normal', 'published', true);
+    'ศิษย์เก่าที่สนใจเป็นพี่เลี้ยงให้น้องปี 4 เปิดสถานะ "รับให้คำปรึกษา" ในโปรไฟล์ได้เลย', 'published', true);
   const p2 = await post(null, u1, 'กิจกรรม', 'ชวนเตะฟุตบอลศิษย์เก่า-ศิษย์ปัจจุบัน',
-    'เสาร์นี้ 4 โมงเย็น สนามกลางมหาวิทยาลัย ใครว่างมาเจอกัน', 'normal', 'published', false);
+    'เสาร์นี้ 4 โมงเย็น สนามกลางมหาวิทยาลัย ใครว่างมาเจอกัน', 'published', false);
   const p3 = await post(null, u4, 'ถาม-ตอบ', 'ฝึกงานสาย Backend ที่ไหนดีครับ',
-    'อยากได้คำแนะนำจากพี่ๆ ว่าบริษัทไหนรับฝึกงานและได้ลงมือทำจริง', 'normal', 'published', false);
-  const p4 = await post(admin.id, null, 'โพลสำรวจความเห็น', 'งานเลี้ยงรุ่นปีนี้จัดที่ไหนดี',
-    'โหวตได้คนละ 1 ครั้ง ได้แต้มสะสมทันที', 'poll', 'published', false);
+    'อยากได้คำแนะนำจากพี่ๆ ว่าบริษัทไหนรับฝึกงานและได้ลงมือทำจริง', 'published', false);
   await post(null, u2, 'ประชาสัมพันธ์', 'รับสมัครนักวิชาการคอมพิวเตอร์ 2 อัตรา',
-    'รบกวนช่วยแชร์ต่อให้รุ่นน้องด้วยครับ', 'normal', 'published', false);
+    'รบกวนช่วยแชร์ต่อให้รุ่นน้องด้วยครับ', 'published', false);
 
   // ─── tr_post_interactions (5): คอมเมนต์ 3, รีแอคชัน 2 ─────────────────────────
-  for (const [postId, userId, type, content, pts] of [
-    [p1, u2, 'comment', 'สนใจครับ เดี๋ยวไปเปิดสถานะในโปรไฟล์', 1],
-    [p2, u4, 'comment', 'ไปด้วยค่ะ!', 1],
-    [p3, u1, 'comment', 'ลองดูบริษัทที่มีทีม Backend ชัดเจน แล้วถามเรื่อง mentor ตอนสัมภาษณ์', 1],
-    [p1, u3, 'reaction', null, 0],
-    [p2, u2, 'reaction', null, 0],
+  for (const [postId, userId, type, content] of [
+    [p1, u2, 'comment', 'สนใจครับ เดี๋ยวไปเปิดสถานะในโปรไฟล์'],
+    [p2, u4, 'comment', 'ไปด้วยค่ะ!'],
+    [p3, u1, 'comment', 'ลองดูบริษัทที่มีทีม Backend ชัดเจน แล้วถามเรื่อง mentor ตอนสัมภาษณ์'],
+    [p1, u3, 'reaction', null],
+    [p2, u2, 'reaction', null],
   ]) {
     await db.query(
-      `INSERT INTO tr_post_interactions (post_id, user_id, type, content, points_earned)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [postId, userId, type, content, pts]
+      `INSERT INTO tr_post_interactions (post_id, user_id, type, content) VALUES ($1, $2, $3, $4)`,
+      [postId, userId, type, content]
     );
   }
 
-  // ─── polls (1) → tr_poll_options (5) → tr_poll_votes (5) ─────────────────────────
+  // ─── tr_polls (1) → tr_poll_options (5) → tr_poll_votes (5) — โพลอยู่ระดับเดียวกับโพสต์ ─────
   const poll = await insert(db,
-    `INSERT INTO tr_polls (post_id, question, points_per_vote, status) VALUES ($1, $2, 5, 'active') RETURNING id`,
-    [p4, 'สถานที่จัดงานเลี้ยงรุ่น']
+    `INSERT INTO tr_polls (author_id, category, question, description, points_per_vote, status)
+     VALUES ($1, 'โพลสำรวจความเห็น', $2, $3, 5, 'active') RETURNING id`,
+    [admin.id, `${TAG} งานเลี้ยงรุ่นปีนี้จัดที่ไหนดี`, 'โหวตได้คนละ 1 ครั้ง ได้แต้มสะสมทันที']
   );
   const options = [];
   for (const text of ['ร้านอาหารในเมืองเชียงใหม่', 'ห้องจัดเลี้ยงในมหาวิทยาลัย', 'ล่องแพแม่น้ำปิง', 'แคมป์ปิ้งดอยสุเทพ', 'ออนไลน์']) {
@@ -194,7 +193,7 @@ async function seed(db) {
   }
   for (const [userId, optIdx] of [[u1, 0], [u2, 0], [u3, 2], [u4, 1], [u5, 3]]) {
     await db.query(
-      `INSERT INTO tr_poll_votes (poll_id, option_id, user_id, points_awarded) VALUES ($1, $2, $3, 5)`,
+      `INSERT INTO tr_poll_votes (poll_id, option_id, user_id) VALUES ($1, $2, $3)`,
       [poll.id, options[optIdx], userId]
     );
   }
@@ -213,7 +212,7 @@ async function seed(db) {
       `INSERT INTO ms_hof_campaigns (title, status, cycle_number, quarter, period_start, period_end, finalized_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING id`,
-      // ประกาศผลแล้วเฉพาะรอบ 4 (มี tr_hof_results ด้านล่าง)
+      // ประกาศผลแล้วเฉพาะรอบ 4 (final_rank ใน tr_hof_candidates ด้านล่าง)
       [`${TAG} ศิษย์เก่าดีเด่น รอบที่ ${n} (${quarter})`, status, n, quarter, start, end, n === 4 ? end : null]
     )).id);
   }
@@ -232,53 +231,65 @@ async function seed(db) {
   const c5u2 = await candidate(c5, u2, 'พัฒนาระบบลงทะเบียนให้คณะ');
   const c5u3 = await candidate(c5, u3, 'บรรยายเรื่อง Data Engineering ให้รุ่นน้อง');
 
-  // ─── tr_hof_votes (5): ในรอบปัจจุบัน คนละ 1 โหวต (ห้ามโหวตตัวเอง — มี trigger กันไว้) ──
-  // vote_category: รุ่นเดียวกัน = same_generation, ต่างรุ่น = other_generation
-  for (const [voter, cand, category] of [
-    [u2, c5u1, 'same_generation'], // ปิติ (รุ่น 25) → สมใจ (รุ่น 25)
-    [u4, c5u1, 'other_generation'],
-    [u5, c5u3, 'other_generation'],
-    [u1, c5u3, 'other_generation'],
-    [u3, c5u2, 'other_generation'],
+  // ─── tr_hof_votes (10): รอบ 4 (ประกาศแล้ว) + รอบปัจจุบัน คนละ 1 โหวตต่อหมวด (ห้ามโหวตตัวเอง — มี trigger กันไว้) ──
+  // vote_category: รุ่นเดียวกัน = same_generation, ต่างรุ่น = other_generation · คะแนนผลประกาศนับสดจากตารางนี้
+  for (const [campaignId, voter, cand, category] of [
+    [c4, u2, c4u1, 'same_generation'],
+    [c4, u4, c4u1, 'other_generation'],
+    [c4, u5, c4u1, 'other_generation'],
+    [c4, u1, c4u3, 'other_generation'],
+    [c4, u2, c4u3, 'other_generation'],
+    [c5, u2, c5u1, 'same_generation'], // ปิติ (รุ่น 25) → สมใจ (รุ่น 25)
+    [c5, u4, c5u1, 'other_generation'],
+    [c5, u5, c5u3, 'other_generation'],
+    [c5, u1, c5u3, 'other_generation'],
+    [c5, u3, c5u2, 'other_generation'],
   ]) {
     await db.query(
       `INSERT INTO tr_hof_votes (campaign_id, voter_id, candidate_id, vote_category, points) VALUES ($1, $2, $3, $4, 1)`,
-      [c5, voter, cand, category]
+      [campaignId, voter, cand, category]
     );
   }
 
-  // ─── tr_hof_results (2): ผลประกาศของรอบ 4 (snapshot ข้อมูล ณ วันประกาศ) ─────────
-  for (const [cand, userId, rank, votes, p] of [[c4u1, u1, 1, 7, people[0]], [c4u3, u3, 2, 4, people[2]]]) {
+  // ─── ผลประกาศของรอบ 4: อันดับ + snapshot ข้อมูล ณ วันประกาศ เก็บที่ tr_hof_candidates ─────────
+  for (const [cand, rank, p] of [[c4u1, 1, people[0]], [c4u3, 2, people[2]]]) {
     await db.query(
-      `INSERT INTO tr_hof_results (campaign_id, candidate_id, user_id, rank, total_votes, total_points,
-                                snapshot_name, snapshot_company, snapshot_position, snapshot_generation, snapshot_achievement)
-       SELECT $1, $2, $3, $4, $5, $5, $6, $7, $8, lo.label, hc.description
-       FROM tr_hof_candidates hc, ms_generations lo
-       WHERE hc.id = $2 AND lo.code = $9`,
-      [c4, cand, userId, rank, votes, p.name, p.company, p.position, p.gen]
+      `UPDATE tr_hof_candidates SET final_rank = $2, snapshot_name = $3, snapshot_company = $4,
+         snapshot_position = $5, snapshot_generation = (SELECT label FROM ms_generations WHERE code = $6)
+       WHERE id = $1`,
+      [cand, rank, p.name, p.company, p.position, p.gen]
     );
   }
 
-  // ─── tr_photo_tags (4): ใครอยู่ในรูป NAS ไหน (รูปจริงอยู่บน NAS, DB เก็บแค่ path) ─────
+  // ─── ms_gallery_photos + tr_photo_tags (4): ใครอยู่ในรูป NAS ไหน (รูปจริงอยู่บน NAS, DB เก็บแค่ path) ─────
   for (const [photo, gen, tagged, taggedBy, status] of [
     ['รุ่น 25/รับปริญญา/IMG_0001.jpg', 'gen-25', u1, u2, 'accepted'],
     ['รุ่น 25/รับปริญญา/IMG_0001.jpg', 'gen-25', u2, u2, 'accepted'],
     ['รุ่น 25/ค่ายคอมพิวเตอร์/IMG_0102.jpg', 'gen-25', u1, u1, 'accepted'],
     ['รุ่น 20/กีฬาสี/IMG_0412.jpg', 'gen-20', u3, admin.id, 'pending'],
   ]) {
+    const nasPath = `${TAG} ${photo}`;
+    const { rows: [ph] } = await db.query(
+      `INSERT INTO ms_gallery_photos (nas_path, generation_id, folder, file_name, registered_by)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (nas_path) DO UPDATE SET nas_path = EXCLUDED.nas_path
+       RETURNING id`,
+      [nasPath, lookup(gen), photo.split('/').slice(1, -1).join('/'), photo.split('/').pop(), taggedBy]
+    );
     await db.query(
-      `INSERT INTO tr_photo_tags (photo_path, generation_id, tagged_user_id, tagged_by, status) VALUES ($1, $2, $3, $4, $5)`,
-      [`${TAG} ${photo}`, lookup(gen), tagged, taggedBy, status]
+      `INSERT INTO tr_photo_tags (photo_id, tagged_user_id, tagged_by, status) VALUES ($1, $2, $3, $4)`,
+      [ph.id, tagged, taggedBy, status]
     );
   }
 
-  // ─── tr_point_transactions (5) + users.total_points ให้ตรงกัน ──────────────────
+  // ─── tr_point_transactions (5) — reference_id เป็น id ตัวเลขแบบเดียวกับที่แอปบันทึก ──────────
+  // (poll_vote → id โพล, comment_post → id โพสต์, hof_vote → id ผู้เข้าชิง) users.total_points คำนวณเองด้วย trigger
   for (const [userId, pts, reason, ref] of [
-    [u1, 5, 'poll_vote', `poll:${poll.id}`],
-    [u1, 1, 'comment_post', `post:${p3}`],
-    [u2, 1, 'comment_post', `post:${p1}`],
-    [u3, 1, 'hof_vote', `campaign:${c5}`],
-    [u4, 1, 'comment_post', `post:${p2}`],
+    [u1, 5, 'poll_vote', String(poll.id)],
+    [u1, 1, 'comment_post', String(p3)],
+    [u2, 1, 'comment_post', String(p1)],
+    [u3, 1, 'hof_vote', String(c5u2)],
+    [u4, 1, 'comment_post', String(p2)],
   ]) {
     await db.query(
       `INSERT INTO tr_point_transactions (user_id, points, reason, reference_id) VALUES ($1, $2, $3, $4)`,

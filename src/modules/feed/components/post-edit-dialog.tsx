@@ -8,6 +8,8 @@ import { toContentWarning, type ContentWarning } from '@/components/ui/content-w
 import { PostImagePicker } from './post-image-picker';
 
 export interface EditablePost {
+  /** โพสต์หรือโพล (คนละตาราง) — ส่ง postId / pollId ให้ถูกชนิด */
+  kind?: 'post' | 'poll';
   id: number;
   title: string;
   body: string;
@@ -30,8 +32,8 @@ const POLL_CATEGORIES = ['โพลสำรวจความเห็น', '�
 const MAX_POLL_OPTIONS = 6;
 
 /**
- * แก้ไขโพสต์ของตัวเอง — ข้อความ หมวด รูป แก้ได้เสมอ
- * คำถาม/ตัวเลือกโพลแก้ได้เฉพาะตอนยังไม่มีใครโหวต (server ตรวจซ้ำ)
+ * แก้ไขโพสต์/โพลของตัวเอง — ข้อความ หมวด รูป แก้ได้เสมอ
+ * โพล: หัวข้อคือคำถาม (ช่องเดียว) คำถาม/ตัวเลือกแก้ได้เฉพาะตอนยังไม่มีใครโหวต (server ตรวจซ้ำ)
  */
 export function PostEditDialog({
   post,
@@ -47,13 +49,12 @@ export function PostEditDialog({
   onSaved: (result: PostEditResult) => void;
   onContentWarning: (warning: ContentWarning) => void;
 }) {
-  const isPoll = Boolean(post.poll);
+  const isPoll = post.kind === 'poll' || Boolean(post.poll);
   const pollLocked = (post.poll?.options ?? []).some((o) => o.votes > 0);
   const [title, setTitle] = useState(post.title);
   const [body, setBody] = useState(isPoll && post.body === post.poll?.question ? '' : post.body);
   const [category, setCategory] = useState(post.category || (isPoll ? 'โพลสำรวจความเห็น' : 'ทั่วไป'));
   const [images, setImages] = useState<string[]>(post.images ?? []);
-  const [question, setQuestion] = useState(post.poll?.question ?? '');
   const [options, setOptions] = useState<string[]>(post.poll?.options.map((o) => o.text) ?? []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +64,7 @@ export function PostEditDialog({
   const baseCategories = isPoll ? POLL_CATEGORIES : NORMAL_CATEGORIES;
   // หมวดเดิมที่ไม่อยู่ในรายการ (เช่น "ประกาศทางการ" ของแอดมิน) ต้องยังเลือกค้างไว้ได้
   const categories = post.category && !baseCategories.includes(post.category) ? [post.category, ...baseCategories] : baseCategories;
-  const canSave = title.trim() && (isPoll ? question.trim() && options.filter((o) => o.trim()).length >= 2 : body.trim());
+  const canSave = title.trim() && (isPoll ? options.filter((o) => o.trim()).length >= 2 : body.trim());
 
   async function handleSave() {
     if (!canSave || saving) return;
@@ -74,14 +75,14 @@ export function PostEditDialog({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          postId: post.id,
+          ...(isPoll ? { pollId: post.id } : { postId: post.id }),
           title,
           content: body,
           category,
           // รูปเดิมเป็น URL ของระบบ รูปที่เพิ่มใหม่เป็น data URL (ย่อแล้วใน PostImagePicker)
           keepImages: images.filter((src) => !src.startsWith('data:')),
           newImages: images.filter((src) => src.startsWith('data:')),
-          poll: isPoll ? { question, options } : undefined,
+          poll: isPoll ? { question: title, options } : undefined,
         }),
       });
       const data = await res.json().catch(() => null);
@@ -121,7 +122,7 @@ export function PostEditDialog({
         >
           <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
             <h2 id="post-edit-title" className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-              <Pencil className="h-4 w-4 text-indigo-500" /> แก้ไขโพสต์
+              <Pencil className="h-4 w-4 text-indigo-500" /> {isPoll ? 'แก้ไขโพล' : 'แก้ไขโพสต์'}
             </h2>
             <button onClick={onClose} className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600" aria-label="ปิด">
               <X className="h-5 w-5" />
@@ -131,29 +132,27 @@ export function PostEditDialog({
           <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
             <label className="block">
               <span className="mb-1.5 flex justify-between text-xs font-bold text-slate-600">
-                หัวข้อ <span className="font-normal text-slate-400">{title.length}/{titleMax}</span>
+                {isPoll ? 'คำถามของโพล' : 'หัวข้อ'} <span className="font-normal text-slate-400">{title.length}/{titleMax}</span>
               </span>
-              <input value={title} maxLength={titleMax} onChange={(e) => setTitle(e.target.value)} className={inputClass} />
+              <input
+                value={title}
+                maxLength={titleMax}
+                disabled={isPoll && pollLocked}
+                onChange={(e) => setTitle(e.target.value)}
+                className={inputClass}
+              />
             </label>
 
             {isPoll && (
               <div className="space-y-2 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-3.5">
                 <p className="flex items-center gap-1.5 text-xs font-bold text-indigo-700">
-                  โพล
+                  ตัวเลือกโพล
                   {pollLocked && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-500">
                       <Lock className="h-3 w-3" /> มีคนโหวตแล้ว แก้คำถามและตัวเลือกไม่ได้
                     </span>
                   )}
                 </p>
-                <input
-                  value={question}
-                  disabled={pollLocked}
-                  maxLength={FIELD_LIMITS.pollQuestion}
-                  onChange={(e) => setQuestion(e.target.value)}
-                  placeholder="คำถามของโพล"
-                  className={inputClass}
-                />
                 {options.map((opt, i) => (
                   <div key={i} className="flex items-center gap-2">
                     <input

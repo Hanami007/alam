@@ -80,5 +80,6 @@ export interface ShopOverview {
   odds: Record<StickerRarity, number>;
   quotes: ShopQuote[];
   ranking: { rank: number; userId: number; name: string; avatarUrl: string | null; generation: string | null; stars: number }[];
-  album: (ShopSticker & { active: boolean; quantity: number; collected: boolean })[];
+  /** owned = มีแล้ว (ใช้ได้ไม่จำกัด) · placedOn = แปะบนคำคมของใครไปแล้ว (แต่ละแบบแปะได้คนเดียว) */
+  album: (ShopSticker & { active: boolean; owned: boolean; placedOn: { userId: number; name: string } | null })[];
 }

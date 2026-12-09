@@ -268,7 +268,8 @@ export function GachaRevealDialog({
             </span>
             <p className={`${titleClassName} text-xl font-bold text-slate-800`}>{sticker.name}</p>
             <p className="text-sm font-semibold text-slate-500">
-              {isDuplicate ? `ได้ซ้ำ คืน ${refund} แต้ม (ได้ชิ้นเพิ่มไว้แปะด้วย)` : '🎉 ชิ้นใหม่เข้าอัลบั้มแล้ว!'}
+              {/* สติกเกอร์ได้แล้วใช้ได้ไม่จำกัด (migration 035) — ได้ซ้ำจึงไม่มีชิ้นเพิ่ม มีแต่แต้มคืน */}
+              {isDuplicate ? `มีแบบนี้อยู่แล้ว คืน ${refund} แต้ม` : '🎉 แบบใหม่เข้าอัลบั้มแล้ว ใช้ได้ไม่จำกัด'}
             </p>
           </div>
 
