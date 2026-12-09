@@ -2,7 +2,7 @@
 
 ## @sit-sandbox/thai-bad-words 1.1.9
 
-Used in: `migrations/1750000045000_seed-thai-banned-keywords.js` (a curated subset of its Thai word list seeds `ms_banned_keywords`).
+Used in: `migrations/1750000046000_seed-thai-banned-keywords.js` (a curated subset of its Thai word list seeds `ms_banned_keywords`).
 
 ```
 MIT License

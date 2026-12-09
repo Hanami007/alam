@@ -1,4 +1,4 @@
-// ทดสอบแท็กแนะนำจากการจับคู่ใบหน้า (migration 046) — npx tsx scripts/_tmp-test-face.ts · ลบไฟล์นี้หลังเสร็จ
+// ทดสอบแท็กแนะนำจากการจับคู่ใบหน้า (migration 047) — npx tsx scripts/_tmp-test-face.ts · ลบไฟล์นี้หลังเสร็จ
 import { pool } from '@/lib/db';
 
 let failed = 0;
