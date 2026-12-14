@@ -25,6 +25,10 @@ export interface GenerationSummary {
   totalPhotos: number;
   subfolders: string[];
   quiz: string;
+  /** หัวหน้ารุ่น/แอดมินตั้งคำถามปลดล็อกแล้วหรือยัง — ไม่มี = ปลดล็อกไม่ได้ (เติมโดย /api/nas/catalog) */
+  hasQuestion?: boolean;
+  /** id รุ่นใน ms_generations — ใช้ตั้งคำถามปลดล็อก (เติมโดย /api/nas/catalog, null = ไม่มีรุ่นนี้ใน DB) */
+  generationId?: number | null;
 }
 
 export class NasCatalogService {

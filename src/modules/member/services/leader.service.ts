@@ -210,7 +210,9 @@ export class LeaderService {
       console.error('[LeaderService] checkUnlockAnswer error:', err);
       return false;
     }
-    if (!accepted) return true;
+    // รุ่นที่ยังไม่ได้ตั้งคำถาม = ปลดล็อกไม่ได้ (ตัดสินใจโดยทีม 14 ธ.ค. 2569)
+    // เดิมตอบ true ทำให้พิมพ์อะไรก็ผ่าน — พอเปิดคลังภาพให้ดูทุกรุ่น ทุกคนจะเปิดดูรูปทุกรุ่นได้ทันทีโดยไม่ต้องรู้คำตอบ
+    if (!accepted || accepted.length === 0) return false;
     const given = normalizeAnswer(answer);
     return given.length > 0 && accepted.some((a) => normalizeAnswer(a) === given);
   }

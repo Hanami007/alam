@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import { pool } from '@/lib/db';
 import { parseStudentId } from '@/lib/student-id';
+import { galleryDbService } from '@/modules/gallery/services/gallery.service';
 
 /**
  * สิทธิ์ดูรูปจาก NAS (/api/nas/image และ /api/nas/image/[...slug])
@@ -46,14 +47,8 @@ export async function checkNasImageAccess(target: {
     if (target.studentId === ownId || fileName.startsWith(ownId)) return null;
   }
 
-  if (genNumber) {
-    const { rows } = await pool.query(
-      `SELECT 1 FROM tr_point_transactions t JOIN ms_generations g ON g.id::text = t.reference_id
-       WHERE t.user_id = $1 AND t.reason = 'unlock_generation' AND g.gen_number = $2 LIMIT 1`,
-      [user.id, genNumber]
-    );
-    if (rows.length > 0) return null;
-  }
+  // รุ่นที่ตอบคำถามปลดล็อกแล้ว (รุ่นไหนก็ได้ — สิทธิ์อยู่ที่ tr_generation_unlocks ตั้งแต่ migration 048)
+  if (genNumber && (await galleryDbService.hasUnlockedGeneration(user.id, genNumber))) return null;
 
   // รูปที่ตัวเองถูกแท็ก (รวมที่รอยืนยัน — ต้องเห็นรูปก่อนจึงกดยอมรับ/ปฏิเสธได้)
   if (target.path) {

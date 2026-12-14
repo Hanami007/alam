@@ -14,12 +14,20 @@ export function UnlockQuestionEditor({
   isAdmin,
   leaderGeneration,
   generations = [],
+  fixedGeneration,
+  onSaved,
 }: {
   isAdmin: boolean;
   leaderGeneration: { id: number; label: string } | null;
   generations?: { id: number; label: string }[];
+  /** แอดมินแก้คำถามของรุ่นนี้รุ่นเดียว (ไม่แสดงช่องเลือกรุ่น) — ใช้ในหน้าคลังภาพเก่า */
+  fixedGeneration?: { id: number; label: string };
+  /** เรียกหลังบันทึกสำเร็จ — หน้าคลังภาพใช้อัปเดตสถานะ "มีคำถามแล้ว" โดยไม่ต้องโหลดใหม่ */
+  onSaved?: (question: string) => void;
 }) {
-  const [generationId, setGenerationId] = useState<number | null>(leaderGeneration?.id ?? null);
+  const [pickedGenerationId, setGenerationId] = useState<number | null>(leaderGeneration?.id ?? null);
+  // รุ่นที่ล็อกไว้จากภายนอกมาก่อนรุ่นที่เลือกเอง — เปลี่ยนรุ่นในคลังภาพแล้วตัวแก้ตามไปด้วย
+  const generationId = fixedGeneration?.id ?? pickedGenerationId;
   const [question, setQuestion] = useState('');
   const [answers, setAnswers] = useState<string[]>(['']);
   const [hasSaved, setHasSaved] = useState(false);
@@ -71,6 +79,7 @@ export function UnlockQuestionEditor({
       }
       setHasSaved(true);
       setMessage({ type: 'success', text: 'บันทึกคำถามแล้ว สมาชิกจะเห็นคำถามนี้ตอนปลดล็อกคลังภาพของรุ่น' });
+      onSaved?.(question.trim());
     } catch (err: any) {
       setMessage({ type: 'error', text: err.message });
     } finally {
@@ -88,14 +97,16 @@ export function UnlockQuestionEditor({
           <KeyRound className="h-5 w-5" />
         </div>
         <div>
-          <h2 className="text-base font-bold text-slate-900">คำถามปลดล็อกคลังภาพเก่า</h2>
+          <h2 className="text-base font-bold text-slate-900">
+            คำถามปลดล็อกคลังภาพเก่า{fixedGeneration ? ` · ${fixedGeneration.label}` : ''}
+          </h2>
           <p className="text-xs text-slate-500">
             สมาชิกต้องตอบถูกก่อนดูภาพของรุ่น{leaderGeneration && !isAdmin ? ` (${leaderGeneration.label})` : ''} — ตั้งคำถามที่คนในรุ่นเท่านั้นตอบได้
           </p>
         </div>
       </div>
 
-      {isAdmin && (
+      {isAdmin && !fixedGeneration && (
         <label className="block">
           <span className="mb-1.5 block text-xs font-semibold text-slate-600">รุ่น</span>
           <select
@@ -122,7 +133,7 @@ export function UnlockQuestionEditor({
           {!hasSaved && (
             <p className="flex items-start gap-1 rounded-xl bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 border border-amber-100">
               <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-              รุ่นนี้ยังไม่มีคำถาม — ตอนนี้ใครก็ปลดล็อกคลังภาพของรุ่นได้โดยไม่ต้องตอบ
+              รุ่นนี้ยังไม่มีคำถาม — สมาชิกยังเปิดดูคลังภาพของรุ่นนี้ไม่ได้ จนกว่าจะตั้งคำถามและคำตอบ
             </p>
           )}
 

@@ -1,6 +1,7 @@
 import { pool } from '@/lib/db';
 import { isSafeNasRelativePath } from '@/services/nas/synology-api.service';
 import { notificationDbService } from '@/modules/notifications/services/notification.service';
+import { galleryDbService } from '@/modules/gallery/services/gallery.service';
 
 /**
  * แท็กคนในรูปคลังภาพเก่าจาก NAS
@@ -53,12 +54,8 @@ export class NasTagService {
     // ชื่อโฟลเดอร์ NAS เป็น "รุ่น N" — เทียบด้วยเลขรุ่น (เหมือน nas-access) ไม่ผูกกับชื่อรุ่นใน DB
     const genNumber = Number(/(\d+)/.exec(generationLabel)?.[1]);
     if (!genNumber) return false;
-    const { rows } = await pool.query(
-      `SELECT 1 FROM tr_point_transactions t JOIN ms_generations g ON g.id::text = t.reference_id
-       WHERE t.user_id = $1 AND t.reason = 'unlock_generation' AND g.gen_number = $2 LIMIT 1`,
-      [userId, genNumber]
-    );
-    return rows.length > 0;
+    // แท็กได้เมื่อปลดล็อกรุ่นนั้นแล้ว (รุ่นไหนก็ได้ — tr_generation_unlocks ตั้งแต่ migration 048)
+    return galleryDbService.hasUnlockedGeneration(userId, genNumber);
   }
 
   async listForPhoto(path: string, viewer: { id: number; role: string }): Promise<PhotoTag[]> {
