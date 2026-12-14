@@ -21,10 +21,12 @@ import {
   Calendar,
   UserCheck,
   CircleHelp,
+  CircleAlert,
 } from 'lucide-react';
 import { ParsedNasPhoto, GenerationSummary } from '@/services/nas/catalog.service';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { PhotoTagPanel } from '@/modules/gallery/components/photo-tag-panel';
+import { UnlockQuestionEditor } from '@/modules/member/components/unlock-question-editor';
 
 interface GalleryGridProps {
   currentUserId: number;
@@ -59,7 +61,7 @@ export function GalleryGrid({
   const [catalogLoading, setCatalogLoading] = useState<boolean>(true);
 
   // Filters
-  // สมาชิกทั่วไป (ไม่ใช่ admin) ถูกจำกัดให้ดูได้เฉพาะรุ่นของตัวเอง — ไม่ใช่ 'รุ่น 20' เป็นค่าเริ่มต้นเหมือน admin
+  // สมาชิกเปิดหน้ามาเจอรุ่นของตัวเองก่อน (ถ้ามีในคลัง) แล้วเลือกดูรุ่นอื่นได้ทุกรุ่น — ทุกรุ่นต้องตอบคำถามปลดล็อก
   const [filterMode, setFilterMode] = useState<FilterType>('generation');
   const [selectedGen, setSelectedGen] = useState<string>(
     !isAdmin && currentUserGeneration ? currentUserGeneration : 'รุ่น 20'
@@ -82,6 +84,10 @@ export function GalleryGrid({
   const [genQuizAnswer, setGenQuizAnswer] = useState<string>('');
   const [genUnlocking, setGenUnlocking] = useState<boolean>(false);
   const [genUnlockSuccess, setGenUnlockSuccess] = useState<boolean>(false);
+  // แต้มที่ได้จากการปลดล็อกครั้งล่าสุด — ได้เฉพาะรุ่นของตัวเอง รุ่นอื่นเป็น 0
+  const [genUnlockPoints, setGenUnlockPoints] = useState<number>(0);
+  // แอดมินเปิดตัวแก้คำถามปลดล็อกของรุ่นที่เลือก (รุ่นที่ไม่มีใครเข้ามาใช้งาน แอดมินตั้งแทนหัวหน้ารุ่นได้)
+  const [showQuestionEditor, setShowQuestionEditor] = useState<boolean>(false);
 
   // Lightbox
   const [lightbox, setLightbox] = useState<{
@@ -115,6 +121,15 @@ export function GalleryGrid({
         if (!isMounted) return;
 
         if (catalogRes.status === 'fulfilled' && catalogRes.value.success) {
+          // รุ่นที่ขอไม่มีในคลัง NAS (เช่นรุ่นของผู้ใช้ใหม่กว่ารุ่น 32) — เปิดรุ่นแรกที่มีในคลังแทน แล้วโหลดใหม่
+          const gens: GenerationSummary[] = catalogRes.value.generations || [];
+          if (gens.length > 0 && !gens.some((g) => g.generationLabel === selectedGen)) {
+            setGenerationsSummary(gens);
+            setSelectedGen(gens[0].generationLabel);
+            setSelectedYear(gens[0].year);
+            setSelectedSubfolder(gens[0].subfolders[0] || '');
+            return;
+          }
           setCatalogPhotos(catalogRes.value.photos || []);
           setCurrentPage(1);
           if (catalogRes.value.generations) {
@@ -186,15 +201,25 @@ export function GalleryGrid({
   }, [filteredPhotos, safePage]);
 
   const activeGenObj = generationsSummary.find((g) => g.generationLabel === selectedGen);
-  const activeQuiz = activeGenObj?.quiz || 'อาจารย์ประจำสาขาหรือที่ปรึกษาของรุ่นนี้คือใคร?';
-  const isCurrentGenUnlocked = unlockedGenerations.includes(selectedGen);
+  // คำถามที่หัวหน้ารุ่น/แอดมินตั้งไว้ — รุ่นที่ยังไม่ตั้ง (hasQuestion = false) ปลดล็อกไม่ได้
+  const activeQuiz = activeGenObj?.quiz || '';
+  const activeHasQuestion = !!activeGenObj?.hasQuestion;
+  const isCurrentGenUnlocked = isAdmin || unlockedGenerations.includes(selectedGen);
+  // ได้แต้มเฉพาะตอนปลดล็อกรุ่นของตัวเอง (ตัดสินใจโดยทีม 14 ธ.ค. 2569)
+  const isOwnGen = !!currentUserGeneration && currentUserGeneration === selectedGen;
 
-  // สมาชิกทั่วไปเห็นเฉพาะทำเนียบรุ่นของตัวเองใน sidebar — admin เห็นทุกรุ่นเหมือนเดิม
-  const visibleGenerations = isAdmin
-    ? generationsSummary
-    : generationsSummary.filter((g) => g.generationLabel === currentUserGeneration);
-  // true เมื่อรุ่นของสมาชิกไม่อยู่ในช่วงที่คลัง NAS มีข้อมูล (รุ่น 20-32) เลย
-  const ownGenerationNotArchived = !isAdmin && !!currentUserGeneration && visibleGenerations.length === 0;
+  // ทุกคนเห็นทุกรุ่นที่มีในคลัง (เดิมสมาชิกเห็นเฉพาะรุ่นของตัวเอง)
+  const visibleGenerations = generationsSummary;
+  const archiveRangeLabel =
+    generationsSummary.length > 0
+      ? `ทำเนียบรุ่น ${generationsSummary[0].generationNumber}–${generationsSummary[generationsSummary.length - 1].generationNumber}`
+      : 'ทำเนียบรุ่น';
+  // รุ่นของสมาชิกไม่อยู่ในช่วงที่คลัง NAS มีข้อมูล — ยังดูรุ่นอื่นได้ แค่แจ้งไว้ใน sidebar
+  const ownGenNotInArchive =
+    !isAdmin && !!currentUserGeneration && generationsSummary.length > 0 &&
+    !generationsSummary.some((g) => g.generationLabel === currentUserGeneration);
+  // คลังยังไม่มีรุ่นใดเลย (เช่นต่อ NAS ไม่ได้และไม่มีข้อมูลตัวอย่าง)
+  const ownGenerationNotArchived = !catalogLoading && generationsSummary.length === 0;
 
   // Handle generation unlock quiz submit
   async function handleUnlockGeneration() {
@@ -210,6 +235,7 @@ export function GalleryGrid({
 
       if (data.success) {
         if (data.pointsEarned > 0) notifyPointsUpdated(data.pointsEarned);
+        setGenUnlockPoints(data.pointsEarned || 0);
         setGenUnlockSuccess(true);
         setUnlockedGenerations((prev) => [...prev, selectedGen]);
         setTimeout(() => {
@@ -278,7 +304,7 @@ export function GalleryGrid({
           <div className="space-y-2 max-w-xl">
             <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1 text-xs font-semibold backdrop-blur-md border border-white/15 text-indigo-200">
               <HardDrive className="h-3.5 w-3.5 text-indigo-300" />
-              <span>Synology NAS: ธรรมเนียมรุ่น 20 - ปัจจุบัน (ปี 57 - 69)</span>
+              <span>Synology NAS: ทำเนียบรุ่น 20 - ปัจจุบัน (ปี 57 - 69)</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
               ทำเนียบรุ่นและคลังภาพศิษย์เก่า
@@ -300,17 +326,33 @@ export function GalleryGrid({
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 text-xs font-bold text-slate-700">
               <div className="flex items-center gap-2">
                 <FolderTree className="h-4 w-4 text-indigo-600" />
-                <span>{isAdmin ? 'ธรรมเนียมรุ่น 20 - ปัจจุบัน' : 'ทำเนียบรุ่นของคุณ'}</span>
+                <span>{archiveRangeLabel}</span>
               </div>
               <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs text-indigo-600 font-extrabold">
                 {catalogPhotos.length} รูป
               </span>
             </div>
 
-            {ownGenerationNotArchived ? (
-              <p className="text-xs text-slate-400 px-1 py-2">
-                ยังไม่มีคลังภาพทำเนียบรุ่น NAS สำหรับ {currentUserGeneration} (ระบบมีข้อมูลย้อนหลังเฉพาะรุ่น 20-32)
+            {isAdmin && generationsSummary.length > 0 && (
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-slate-500">
+                <span className="inline-flex items-center gap-1">
+                  <CircleAlert className="h-3.5 w-3.5 text-amber-500" aria-hidden /> ยังไม่มีคำถาม (
+                  {generationsSummary.filter((g) => !g.hasQuestion).length} รุ่น)
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <KeyRound className="h-3.5 w-3.5 text-emerald-500" aria-hidden /> ตั้งแล้ว
+                </span>
               </p>
+            )}
+
+            {ownGenNotInArchive && (
+              <p className="rounded-xl bg-slate-50 px-2.5 py-2 text-xs text-slate-500">
+                คลังยังไม่มีภาพของ{currentUserGeneration} เลือกดูรุ่นอื่นด้านล่างได้ (ทุกรุ่นต้องตอบคำถามก่อน)
+              </p>
+            )}
+
+            {ownGenerationNotArchived ? (
+              <p className="text-xs text-slate-400 px-1 py-2">ยังไม่มีคลังภาพทำเนียบรุ่นในระบบ</p>
             ) : (
             <div className="space-y-1 max-h-[640px] overflow-y-auto pr-1 scrollbar-thin text-xs">
               {visibleGenerations.map((genInfo) => {
@@ -356,7 +398,19 @@ export function GalleryGrid({
                         <span className="truncate">{genInfo.generationLabel} ({genInfo.yearLabel})</span>
                       </div>
 
-                      {isUnlocked ? (
+                      {isAdmin ? (
+                        // แอดมินดูได้ทุกรุ่นอยู่แล้ว — แสดงสถานะคำถามแทน จะได้เห็นว่ารุ่นไหนยังต้องตั้ง
+                        // ไอคอนแทนป้ายข้อความ — ป้ายกว้างจนชื่อรุ่นถูกตัดเหลือ "รุ่น 20 (ปี 2…" (มีคำอธิบายไอคอนที่หัว sidebar)
+                        genInfo.hasQuestion ? (
+                          <KeyRound className="h-3.5 w-3.5 text-emerald-500 shrink-0" aria-label="ตั้งคำถามแล้ว">
+                            <title>ตั้งคำถามแล้ว</title>
+                          </KeyRound>
+                        ) : (
+                          <CircleAlert className="h-4 w-4 text-amber-500 shrink-0" aria-label="ยังไม่มีคำถาม">
+                            <title>ยังไม่มีคำถาม</title>
+                          </CircleAlert>
+                        )
+                      ) : isUnlocked ? (
                         <Unlock className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
                       ) : (
                         <Lock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
@@ -402,12 +456,8 @@ export function GalleryGrid({
             {ownGenerationNotArchived ? (
               <div className="rounded-[28px] border border-slate-200/90 bg-white p-12 text-center">
                 <ImageIcon className="mx-auto h-10 w-10 text-slate-300" />
-                <p className="mt-3 text-sm font-medium text-slate-500">
-                  ยังไม่มีคลังภาพทำเนียบรุ่น NAS สำหรับ {currentUserGeneration}
-                </p>
-                <p className="text-xs text-slate-400 mt-1">
-                  ระบบมีข้อมูลภาพย้อนหลังเฉพาะรุ่น 20-32 (ปีการศึกษา 2557-2569) เท่านั้น
-                </p>
+                <p className="mt-3 text-sm font-medium text-slate-500">ยังไม่มีคลังภาพทำเนียบรุ่นในระบบ</p>
+                <p className="text-xs text-slate-400 mt-1">เชื่อมต่อคลังภาพ NAS ไม่ได้ หรือยังไม่มีรูปในคลัง ลองใหม่ภายหลัง</p>
               </div>
             ) : (
               <>
@@ -418,7 +468,7 @@ export function GalleryGrid({
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs font-semibold text-slate-400">โฟลเดอร์:</span>
                     <span className="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">
-                      <Folder className="h-3.5 w-3.5" aria-hidden /> {isAdmin ? 'ธรรมเนียมรุ่น 20 - ปัจจุบัน' : 'ทำเนียบรุ่นของคุณ'}
+                      <Folder className="h-3.5 w-3.5" aria-hidden /> {archiveRangeLabel}
                     </span>
                     <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
                     <span className="inline-flex items-center gap-1 rounded-xl bg-indigo-50 px-2.5 py-1 text-xs font-extrabold text-indigo-700 border border-indigo-100">
@@ -431,13 +481,13 @@ export function GalleryGrid({
                       {isCurrentGenUnlocked ? (
                         <><Unlock className="h-3.5 w-3.5 text-emerald-500" aria-hidden /> ปลดล็อกแล้ว</>
                       ) : (
-                        <><Lock className="h-3.5 w-3.5" aria-hidden /> ล็อกอยู่ (ต้องตอบคำถาม)</>
+                        <><Lock className="h-3.5 w-3.5" aria-hidden /> {activeHasQuestion ? 'ล็อกอยู่ (ต้องตอบคำถาม)' : 'ล็อกอยู่ (ยังไม่มีคำถาม)'}</>
                       )}
                     </span>
                   </p>
                 </div>
 
-                {/* Filter Mode Switcher: By Gen / By Year — เฉพาะ admin เท่านั้นที่สลับดูรุ่นอื่นได้ */}
+                {/* Filter Mode Switcher: By Gen / By Year — เฉพาะ admin (สมาชิกเลือกรุ่นจาก sidebar ซึ่งมีครบทุกรุ่นแล้ว) */}
                 {isAdmin && (
                   <div className="flex items-center gap-2">
                     <div className="flex rounded-xl bg-slate-100 p-1 border border-slate-200/80">
@@ -522,8 +572,90 @@ export function GalleryGrid({
               )}
             </div>
 
+            {/* ─── ADMIN: คำถามปลดล็อกของรุ่นที่เลือก ── รุ่นที่ไม่มีหัวหน้ารุ่น/ไม่มีใครเข้ามาใช้งาน แอดมินตั้งแทนได้ */}
+            {isAdmin && activeGenObj?.generationId && (
+              <>
+                <div
+                  className={`flex flex-col gap-3 rounded-[28px] border bg-white p-5 shadow-card sm:flex-row sm:items-center sm:justify-between ${
+                    activeHasQuestion ? 'border-slate-200/90' : 'border-amber-200'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-start gap-3">
+                    <div
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border ${
+                        activeHasQuestion
+                          ? 'border-emerald-100 bg-emerald-50 text-emerald-600'
+                          : 'border-amber-200 bg-amber-50 text-amber-600'
+                      }`}
+                    >
+                      <KeyRound className="h-5 w-5" aria-hidden />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900">คำถามปลดล็อกของ{selectedGen}</p>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        {activeHasQuestion ? (
+                          <>
+                            สมาชิกต้องตอบ: <span className="font-semibold text-slate-700">{activeQuiz}</span>
+                          </>
+                        ) : (
+                          'ยังไม่ได้ตั้ง สมาชิกจึงเปิดดูรุ่นนี้ไม่ได้ ถ้ารุ่นนี้ไม่มีหัวหน้ารุ่นหรือไม่มีใครเข้ามาใช้งาน ตั้งแทนได้ที่นี่'
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowQuestionEditor((v) => !v)}
+                    aria-expanded={showQuestionEditor}
+                    className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                      showQuestionEditor || activeHasQuestion
+                        ? 'border border-slate-200 text-slate-700 hover:bg-slate-50'
+                        : 'bg-amber-500 text-white hover:bg-amber-600'
+                    }`}
+                  >
+                    {showQuestionEditor ? 'ปิด' : activeHasQuestion ? 'แก้คำถาม' : 'ตั้งคำถาม'}
+                  </button>
+                </div>
+
+                {showQuestionEditor && (
+                  <UnlockQuestionEditor
+                    isAdmin
+                    leaderGeneration={null}
+                    fixedGeneration={{ id: activeGenObj.generationId, label: selectedGen }}
+                    onSaved={(question) =>
+                      setGenerationsSummary((prev) =>
+                        prev.map((g) =>
+                          g.generationLabel === selectedGen ? { ...g, hasQuestion: true, quiz: question } : g
+                        )
+                      )
+                    }
+                  />
+                )}
+              </>
+            )}
+
             {/* ─── LOCKED STATE: Generation Unlock Quiz Card ───────────────── */}
-            {!isCurrentGenUnlocked && (
+            {!isCurrentGenUnlocked && activeGenObj && !activeHasQuestion && (
+              // รุ่นที่ยังไม่มีคำถาม: ปลดล็อกไม่ได้จนกว่าหัวหน้ารุ่น/แอดมินจะตั้ง (ไม่มีช่องตอบ — ตอบไปก็ไม่มีคำตอบให้เทียบ)
+              <div className="rounded-[32px] border-2 border-slate-200 bg-slate-50 p-6 sm:p-7 shadow-xs">
+                <div className="flex items-start gap-3.5">
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-slate-400 border border-slate-200">
+                    <Lock className="h-6 w-6" aria-hidden />
+                  </div>
+                  <div>
+                    <h3 className="text-base sm:text-lg font-bold text-slate-900">
+                      ทำเนียบ{selectedGen} ({activeGenObj.yearLabel}) ยังเปิดดูไม่ได้
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                      รุ่นนี้ยังไม่ได้ตั้งคำถามปลดล็อก หัวหน้ารุ่นหรือผู้ดูแลระบบตั้งคำถามได้ที่หน้าอนุมัติสมาชิก
+                      {isOwnGen && ' ถ้าคุณเป็นหัวหน้ารุ่นนี้ ตั้งคำถามได้เลย'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {!isCurrentGenUnlocked && activeGenObj && activeHasQuestion && (
               <div className="rounded-[32px] border-2 border-amber-200 bg-gradient-to-br from-amber-50/80 via-white to-amber-50/40 p-6 sm:p-7 shadow-md space-y-4">
                 <div className="flex items-start gap-3.5">
                   <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-600 border border-amber-200 shadow-xs">
@@ -531,10 +663,12 @@ export function GalleryGrid({
                   </div>
                   <div>
                     <h3 className="text-base sm:text-lg font-bold text-slate-900">
-                      ตอบคำถามเพื่อปลดล็อกดูภาพทำเนียบ {selectedGen} ({activeGenObj?.yearLabel})
+                      ตอบคำถามเพื่อดูภาพทำเนียบ{selectedGen} ({activeGenObj.yearLabel})
                     </h3>
                     <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-                      เพื่อความเป็นส่วนตัวของรุ่น สมาชิกต้องตอบคำถามความทรงจำประจำรุ่นเพื่อเข้าชมภาพคมชัดและรับแต้มกิจกรรม
+                      ภาพทำเนียบเปิดให้คนที่ตอบคำถามประจำรุ่นถูกเท่านั้น
+                      {/* 10 = OWN_GENERATION_UNLOCK_POINTS ใน gallery.service.ts (ไฟล์ฝั่ง server import มาที่นี่ไม่ได้) */}
+                      {isOwnGen && ' ปลดล็อกรุ่นของคุณได้ +10 แต้ม'}
                     </p>
                   </div>
                 </div>
@@ -573,12 +707,12 @@ export function GalleryGrid({
                       ) : genUnlockSuccess ? (
                         <>
                           <CheckCircle2 className="h-4 w-4" />
-                          <span>ปลดล็อกสำเร็จ! (+10 แต้ม)</span>
+                          <span>ปลดล็อกแล้ว{genUnlockPoints > 0 ? ` (+${genUnlockPoints} แต้ม)` : ''}</span>
                         </>
                       ) : (
                         <>
                           <Unlock className="h-4 w-4" />
-                          <span>ปลดล็อกทำเนียบรุ่น (+10 แต้ม)</span>
+                          <span>ปลดล็อกทำเนียบรุ่น{isOwnGen ? ' (+10 แต้ม)' : ''}</span>
                         </>
                       )}
                     </button>
@@ -643,7 +777,7 @@ export function GalleryGrid({
                                 <Lock className="h-4 w-4" />
                               </div>
                               <span className="rounded-full bg-black/60 px-2.5 py-0.5 text-xs font-semibold text-white">
-                                ตอบคำถามเพื่อดู
+                                {activeHasQuestion ? 'ตอบคำถามเพื่อดู' : 'ยังเปิดดูไม่ได้'}
                               </span>
                             </div>
                           )}
