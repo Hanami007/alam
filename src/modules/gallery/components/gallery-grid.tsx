@@ -20,6 +20,7 @@ import {
   Filter,
   Calendar,
   UserCheck,
+  CircleHelp,
 } from 'lucide-react';
 import { ParsedNasPhoto, GenerationSummary } from '@/services/nas/catalog.service';
 import { ModalPortal } from '@/components/ui/modal-portal';
@@ -257,8 +258,8 @@ export function GalleryGrid({
                 </div>
                 <div className="flex items-center gap-2">
                   {lightbox.year && (
-                    <span className="rounded-xl bg-indigo-500/30 px-3.5 py-1.5 text-xs font-bold text-indigo-300 border border-indigo-500/40">
-                      📅 ปีการศึกษา 25{lightbox.year}
+                    <span className="inline-flex items-center gap-1 rounded-xl bg-indigo-500/30 px-3.5 py-1.5 text-xs font-bold text-indigo-300 border border-indigo-500/40">
+                      <Calendar className="h-3.5 w-3.5" aria-hidden /> ปีการศึกษา 25{lightbox.year}
                     </span>
                   )}
                 </div>
@@ -280,7 +281,7 @@ export function GalleryGrid({
               <span>Synology NAS: ธรรมเนียมรุ่น 20 - ปัจจุบัน (ปี 57 - 69)</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              ทำเนียบรุ่นและคลังภาพศิษย์เก่า 🎓
+              ทำเนียบรุ่นและคลังภาพศิษย์เก่า
             </h2>
             <p className="text-sm text-slate-300 leading-relaxed">
               สแกนภาพอัตโนมัติจาก NAS สกัด <span className="font-bold text-amber-300">2 ตัวหน้า (ปีการศึกษา)</span> และ <span className="font-bold text-amber-300">3 ตัวท้าย (รหัสบุคคล 301..N)</span> พร้อมระบบตอบคำถามปลดล็อก
@@ -416,16 +417,23 @@ export function GalleryGrid({
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs font-semibold text-slate-400">โฟลเดอร์:</span>
-                    <span className="rounded-xl bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">
-                      📁 {isAdmin ? 'ธรรมเนียมรุ่น 20 - ปัจจุบัน' : 'ทำเนียบรุ่นของคุณ'}
+                    <span className="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">
+                      <Folder className="h-3.5 w-3.5" aria-hidden /> {isAdmin ? 'ธรรมเนียมรุ่น 20 - ปัจจุบัน' : 'ทำเนียบรุ่นของคุณ'}
                     </span>
                     <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-                    <span className="rounded-xl bg-indigo-50 px-2.5 py-1 text-xs font-extrabold text-indigo-700 border border-indigo-100">
-                      📁 {selectedGen} ({activeGenObj?.yearLabel})
+                    <span className="inline-flex items-center gap-1 rounded-xl bg-indigo-50 px-2.5 py-1 text-xs font-extrabold text-indigo-700 border border-indigo-100">
+                      <Folder className="h-3.5 w-3.5" aria-hidden /> {selectedGen} ({activeGenObj?.yearLabel})
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 mt-1">
-                    พบภาพถ่าย: <span className="font-bold text-indigo-600">{filteredPhotos.length}</span> ภาพ · รหัส: <span className="font-mono font-bold text-slate-700">{activeGenObj?.year}04101301...</span> · สถานะ: {isCurrentGenUnlocked ? '🟢 ปลดล็อกแล้ว' : '🔒 ล็อกอยู่ (ต้องตอบคำถาม)'}
+                    พบภาพถ่าย: <span className="font-bold text-indigo-600">{filteredPhotos.length}</span> ภาพ · รหัส: <span className="font-mono font-bold text-slate-700">{activeGenObj?.year}04101301...</span> · สถานะ:{' '}
+                    <span className="inline-flex items-center gap-1 align-top">
+                      {isCurrentGenUnlocked ? (
+                        <><Unlock className="h-3.5 w-3.5 text-emerald-500" aria-hidden /> ปลดล็อกแล้ว</>
+                      ) : (
+                        <><Lock className="h-3.5 w-3.5" aria-hidden /> ล็อกอยู่ (ต้องตอบคำถาม)</>
+                      )}
+                    </span>
                   </p>
                 </div>
 
@@ -523,7 +531,7 @@ export function GalleryGrid({
                   </div>
                   <div>
                     <h3 className="text-base sm:text-lg font-bold text-slate-900">
-                      ตอบคำถามเพื่อปลดล็อกดูภาพทำเนียบ {selectedGen} ({activeGenObj?.yearLabel}) 🎓
+                      ตอบคำถามเพื่อปลดล็อกดูภาพทำเนียบ {selectedGen} ({activeGenObj?.yearLabel})
                     </h3>
                     <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
                       เพื่อความเป็นส่วนตัวของรุ่น สมาชิกต้องตอบคำถามความทรงจำประจำรุ่นเพื่อเข้าชมภาพคมชัดและรับแต้มกิจกรรม
@@ -533,7 +541,8 @@ export function GalleryGrid({
 
                 <div className="rounded-2xl bg-white border border-amber-200/80 p-4 space-y-3 shadow-2xs">
                   <p className="text-sm font-bold text-amber-900 flex items-center gap-1.5">
-                    <span>❓ คำถามประจำรุ่น:</span>
+                    <CircleHelp className="h-4 w-4 shrink-0" aria-hidden />
+                    <span>คำถามประจำรุ่น:</span>
                     <span className="text-slate-800">{activeQuiz}</span>
                   </p>
 
@@ -569,7 +578,7 @@ export function GalleryGrid({
                       ) : (
                         <>
                           <Unlock className="h-4 w-4" />
-                          <span>ปลดล็อกทำเนียบรุ่น ✨ (+10 แต้ม)</span>
+                          <span>ปลดล็อกทำเนียบรุ่น (+10 แต้ม)</span>
                         </>
                       )}
                     </button>

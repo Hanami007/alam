@@ -1,34 +1,62 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, Search, X } from 'lucide-react';
+import {
+  Archive,
+  Cake,
+  Check,
+  CircleHelp,
+  Coins,
+  Eraser,
+  Gift,
+  Handshake,
+  History,
+  LockOpen,
+  MessageCircle,
+  Play,
+  RefreshCcw,
+  Search,
+  Sparkles,
+  Star,
+  Tag,
+  ThumbsUp,
+  Trash2,
+  Trophy,
+  Undo2,
+  Vote,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 import { shortenTitle } from '@/lib/title-text';
 import type { PointHistoryItem, ShopQuote, ShopSticker } from '../types';
 
+type PointReason = { Icon: LucideIcon; label: string };
+
 /** ชื่อรายการแต้มที่คนอ่านเข้าใจ — key ตรงกับ tr_point_transactions.reason */
-const POINT_REASON_LABEL: Record<string, { icon: string; label: string }> = {
-  like_post: { icon: '👍', label: 'ถูกใจโพสต์' },
-  unlike_post: { icon: '↩️', label: 'ยกเลิกถูกใจโพสต์' },
-  comment_post: { icon: '💬', label: 'คอมเมนต์โพสต์' },
-  poll_vote: { icon: '🗳️', label: 'โหวตโพล' },
-  hof_vote: { icon: '🏆', label: 'โหวต Hall of Fame' },
-  unlock_generation: { icon: '🔓', label: 'ปลดล็อกอัลบั้มรุ่น' },
-  birthday_wish: { icon: '🎂', label: 'อวยพรวันเกิดเพื่อน' },
-  star_received: { icon: '🌟', label: 'คำคมของคุณได้ดาว' },
-  shop_star: { icon: '⭐', label: 'ให้ดาวคำคม' },
-  shop_title_create: { icon: '🏷️', label: 'ตั้งฉายาให้เพื่อน' },
-  shop_title_agree: { icon: '🤝', label: 'เห็นด้วยกับฉายา' },
-  shop_title_remove: { icon: '🗑️', label: 'ลบฉายา' },
-  shop_sticker_draw: { icon: '🎁', label: 'สุ่มสติกเกอร์' },
-  shop_sticker_refund: { icon: '♻️', label: 'ได้สติกเกอร์ซ้ำ คืนแต้ม' },
-  shop_sticker_remove: { icon: '🧽', label: 'ลบสติกเกอร์ที่เพื่อนแปะ' },
-  shop_sticker_remove_refund: { icon: '↩️', label: 'สติกเกอร์ที่คุณแปะถูกลบ คืนแต้ม' },
-  comment_poll: { icon: '💬', label: 'คอมเมนต์โพล' },
-  legacy_balance: { icon: '📦', label: 'ยอดแต้มสะสมจากระบบเดิม' },
-  admin_grant: { icon: '🎁', label: 'แต้มพิเศษจากผู้ดูแลระบบ' },
+const POINT_REASON_LABEL: Record<string, PointReason> = {
+  like_post: { Icon: ThumbsUp, label: 'ถูกใจโพสต์' },
+  unlike_post: { Icon: Undo2, label: 'ยกเลิกถูกใจโพสต์' },
+  comment_post: { Icon: MessageCircle, label: 'คอมเมนต์โพสต์' },
+  poll_vote: { Icon: Vote, label: 'โหวตโพล' },
+  hof_vote: { Icon: Trophy, label: 'โหวต Hall of Fame' },
+  unlock_generation: { Icon: LockOpen, label: 'ปลดล็อกอัลบั้มรุ่น' },
+  birthday_wish: { Icon: Cake, label: 'อวยพรวันเกิดเพื่อน' },
+  star_received: { Icon: Star, label: 'คำคมของคุณได้ดาว' },
+  shop_star: { Icon: Star, label: 'ให้ดาวคำคม' },
+  shop_title_create: { Icon: Tag, label: 'ตั้งฉายาให้เพื่อน' },
+  shop_title_agree: { Icon: Handshake, label: 'เห็นด้วยกับฉายา' },
+  shop_title_remove: { Icon: Trash2, label: 'ลบฉายา' },
+  shop_sticker_draw: { Icon: Gift, label: 'สุ่มสติกเกอร์' },
+  shop_sticker_refund: { Icon: RefreshCcw, label: 'ได้สติกเกอร์ซ้ำ คืนแต้ม' },
+  shop_sticker_remove: { Icon: Eraser, label: 'ลบสติกเกอร์ที่เพื่อนแปะ' },
+  shop_sticker_remove_refund: { Icon: Undo2, label: 'สติกเกอร์ที่คุณแปะถูกลบ คืนแต้ม' },
+  comment_poll: { Icon: MessageCircle, label: 'คอมเมนต์โพล' },
+  legacy_balance: { Icon: Archive, label: 'ยอดแต้มสะสมจากระบบเดิม' },
+  admin_grant: { Icon: Gift, label: 'แต้มพิเศษจากผู้ดูแลระบบ' },
 };
+const OTHER_POINT_REASON: PointReason = { Icon: Sparkles, label: 'รายการแต้มอื่นๆ' };
 
 function timeAgoTH(dateStr: string): string {
   const then = new Date(dateStr).getTime();
@@ -96,8 +124,13 @@ export function Confetti({ onDone }: { onDone?: () => void }) {
   );
 }
 
+/**
+ * Icon = คอมโพเนนต์ไอคอน (กำหนดขนาดเอง) · icon = ไอคอนเล็กพร้อมวางในบรรทัดข้อความ text-xs
+ * (คง icon ไว้ให้ที่เรียกใช้เดิมแบบ {meta.icon} {meta.label} แสดงผลได้ต่อ)
+ */
 export function pointReasonMeta(reason: string) {
-  return POINT_REASON_LABEL[reason] ?? { icon: '✨', label: 'รายการแต้มอื่นๆ' };
+  const meta = POINT_REASON_LABEL[reason] ?? OTHER_POINT_REASON;
+  return { ...meta, icon: <meta.Icon className="inline-block h-3.5 w-3.5 align-[-0.125em]" aria-hidden /> };
 }
 
 /** ปิดป๊อปอัปด้วยปุ่ม Esc */
@@ -160,7 +193,16 @@ export function PointsHistoryDialog({ items, onClose }: { items: PointHistoryIte
   const spent = items.filter((h) => h.points < 0).reduce((sum, h) => sum - h.points, 0);
 
   return (
-    <GameDialog titleId="points-history-title" title={<>📜 ประวัติแต้ม</>} onClose={onClose}>
+    <GameDialog
+      titleId="points-history-title"
+      title={
+        <>
+          <History className="h-5 w-5 text-amber-500" aria-hidden />
+          ประวัติแต้ม
+        </>
+      }
+      onClose={onClose}
+    >
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-2xl border-2 border-emerald-200 bg-emerald-50 px-3 py-2 text-center">
           <p className="text-xs font-bold text-emerald-700">ได้มา</p>
@@ -175,7 +217,7 @@ export function PointsHistoryDialog({ items, onClose }: { items: PointHistoryIte
 
       {items.length === 0 ? (
         <p className="mt-4 rounded-2xl border-2 border-dashed border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-500">
-          ยังไม่มีรายการแต้ม ลองไปกดถูกใจหรือคอมเมนต์โพสต์ในฟีดดูนะ 🎯
+          ยังไม่มีรายการแต้ม ลองไปกดถูกใจหรือคอมเมนต์โพสต์ในฟีดดูนะ
         </p>
       ) : (
         <ul className="mt-3 space-y-2">
@@ -184,8 +226,8 @@ export function PointsHistoryDialog({ items, onClose }: { items: PointHistoryIte
             const plus = h.points > 0;
             return (
               <li key={h.id} className="flex items-center gap-3 rounded-2xl border-2 border-white bg-white px-3 py-2">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-lg" aria-hidden>
-                  {meta.icon}
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600" aria-hidden>
+                  <meta.Icon className="h-5 w-5" aria-hidden />
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-bold text-slate-800">{meta.label}</p>
@@ -525,7 +567,10 @@ export function FriendPicker({
 
       {suggested.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs font-bold text-slate-400">✨ แนะนำ</span>
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-400">
+            <Sparkles className="h-3.5 w-3.5" aria-hidden />
+            แนะนำ
+          </span>
           {suggested.map((x) => {
             const on = selectedId === x.userId;
             return (
@@ -555,7 +600,7 @@ export function RulesDialog({
   sections,
   onClose,
 }: {
-  sections: { id: string; icon: string; title: string; items: string[]; active?: boolean }[];
+  sections: { id: string; icon: LucideIcon; title: string; items: string[]; active?: boolean }[];
   onClose: () => void;
 }) {
   // วิธีหาแต้มขึ้นก่อนเสมอ ตามด้วยโหมดที่กำลังเล่น
@@ -565,14 +610,19 @@ export function RulesDialog({
   return (
     <GameDialog
       titleId="shop-rules-title"
-      title={<>❓ วิธีเล่น</>}
+      title={
+        <>
+          <CircleHelp className="h-5 w-5 text-amber-500" aria-hidden />
+          วิธีเล่น
+        </>
+      }
       onClose={onClose}
       footer={
         <button
           onClick={onClose}
           className="w-full rounded-2xl bg-amber-400 py-2.5 text-sm font-extrabold text-amber-950 transition-all hover:bg-amber-300 active:scale-95 cursor-pointer"
         >
-          เข้าใจแล้ว ไปเล่นกัน! 🎮
+          เข้าใจแล้ว ไปเล่นกัน!
         </button>
       }
     >
@@ -583,8 +633,14 @@ export function RulesDialog({
             className={`rounded-2xl border-2 p-4 ${sec.active ? 'border-amber-300 bg-amber-50' : 'border-white bg-white'}`}
           >
             <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-800">
-              <span className="text-lg">{sec.icon}</span> {sec.title}
-              {sec.active && <span className="rounded-full bg-slate-900 px-2 py-0.5 text-xs font-bold text-white">▶ กำลังเล่น</span>}
+              <sec.icon className="h-5 w-5 text-amber-500" aria-hidden />
+              {sec.title}
+              {sec.active && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-2 py-0.5 text-xs font-bold text-white">
+                  <Play className="h-3.5 w-3.5 fill-current" aria-hidden />
+                  กำลังเล่น
+                </span>
+              )}
             </h3>
             <ul className="mt-2 space-y-1.5">
               {sec.items.map((it) => (
@@ -747,7 +803,10 @@ export function StickerScatter({ pieces, removal }: { pieces?: ScatterPiece[]; r
                     }}
                     className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 font-bold text-white hover:bg-rose-500 cursor-pointer"
                   >
-                    🗑️ ลบออก · 🪙{removal.cost}
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                    ลบออก ·
+                    <Coins className="h-3.5 w-3.5 text-amber-500" aria-hidden />
+                    {removal.cost}
                   </button>
                 )}
 
@@ -862,7 +921,7 @@ export function TitleActivatedDialog({
 
           <div className="relative space-y-1.5">
             <p className={`${titleClassName} text-lg font-bold text-slate-800`}>{friendName}</p>
-            <p className="text-sm font-semibold text-slate-500">ได้ฉายาใหม่ เพราะเสียงของคุณเป็นเสียงสุดท้าย 🎉</p>
+            <p className="text-sm font-semibold text-slate-500">ได้ฉายาใหม่ เพราะเสียงของคุณเป็นเสียงสุดท้าย</p>
             {voters.length > 0 && (
               <div className="flex items-center justify-center gap-1.5 pt-1 text-xs font-semibold text-slate-400">
                 <span className="flex -space-x-1.5">

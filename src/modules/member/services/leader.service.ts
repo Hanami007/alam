@@ -108,7 +108,7 @@ export class LeaderService {
         .createNotification(
           userId,
           'system',
-          `คุณได้รับแต่งตั้งเป็นหัวหน้า${t.generation} 👑`,
+          `คุณได้รับแต่งตั้งเป็นหัวหน้า${t.generation}`,
           'ยืนยันสมาชิกใหม่ของรุ่น และตั้งคำถามปลดล็อกคลังภาพของรุ่นได้ที่เมนู "จัดการรุ่น"',
           '/member/approvals'
         )

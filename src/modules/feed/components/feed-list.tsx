@@ -61,7 +61,8 @@ import {
   UserCheck,
   Edit3,
   Flag,
-  ChevronDown
+  ChevronDown,
+  Reply
 } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { PostImagePicker } from './post-image-picker';
@@ -200,7 +201,7 @@ interface FeedListProps {
   currentUserMentorship?: boolean;
 }
 
-const DEFAULT_FORTUNE = '🔮 ยังไม่มีข้อความเซียมซีในระบบ ให้แอดมินเพิ่มได้ที่หน้าจัดการระบบ';
+const DEFAULT_FORTUNE = 'ยังไม่มีข้อความเซียมซีในระบบ ให้แอดมินเพิ่มได้ที่หน้าจัดการระบบ';
 
 const EMOJI_REACTIONS = [
   { emoji: '💖', label: 'ส่งหัวใจ' },
@@ -486,7 +487,7 @@ export function FeedList({
       if (data?.success) {
         setFeedPosts((prev) => prev.filter((p) => uidOf(p) !== uidOf(postToDelete)));
         setPostToDelete(null);
-        setDeleteToast({ message: 'ลบโพสต์ข่าวเรียบร้อยแล้ว ✨', type: 'success' });
+        setDeleteToast({ message: 'ลบโพสต์ข่าวเรียบร้อยแล้ว', type: 'success' });
         setTimeout(() => setDeleteToast(null), 3500);
       } else {
         setDeleteToast({ message: data?.error || 'เกิดข้อผิดพลาดในการลบโพสต์', type: 'error' });
@@ -519,7 +520,7 @@ export function FeedList({
       Boolean(currentPoll.hasVoted);
 
     if (isAlreadyVoted) {
-      setDeleteToast({ message: '💡 คุณได้ร่วมลงคะแนนโหวตในโพลนี้เรียบร้อยแล้ว', type: 'error' });
+      setDeleteToast({ message: 'คุณได้ร่วมลงคะแนนโหวตในโพลนี้เรียบร้อยแล้ว', type: 'error' });
       setTimeout(() => setDeleteToast(null), 3000);
       return;
     }
@@ -558,7 +559,7 @@ export function FeedList({
         const pts = data.pointsAwarded || currentPoll.pointsPerVote || 5;
         notifyPointsUpdated(pts);
         setDeleteToast({
-          message: `🎉 โหวตสำเร็จ! ได้รับ +${pts} คะแนนสะสม ✨`,
+          message: `โหวตสำเร็จ! ได้รับ +${pts} คะแนนสะสม`,
           type: 'success',
         });
         setTimeout(() => setDeleteToast(null), 3500);
@@ -620,7 +621,7 @@ export function FeedList({
     if (isPoll) {
       const validOptions = requestForm.pollOptions.filter((o) => o.trim().length > 0);
       if (validOptions.length < 2) {
-        setDeleteToast({ message: '⚠️ โพลต้องมีตัวเลือกคำตอบอย่างน้อย 2 ข้อ', type: 'error' });
+        setDeleteToast({ message: 'โพลต้องมีตัวเลือกคำตอบอย่างน้อย 2 ข้อ', type: 'error' });
         setTimeout(() => setDeleteToast(null), 3000);
         return;
       }
@@ -663,7 +664,7 @@ export function FeedList({
           images: [],
         });
         setDeleteToast({
-          message: isPoll ? '✨ ส่งคำขอสร้างโพลแบบสำรวจเรียบร้อยแล้ว!' : '✨ ส่งคำขอสร้างโพสต์เรียบร้อยแล้ว!',
+          message: isPoll ? 'ส่งคำขอสร้างโพลแบบสำรวจเรียบร้อยแล้ว!' : 'ส่งคำขอสร้างโพสต์เรียบร้อยแล้ว!',
           type: 'success',
         });
         setTimeout(() => setDeleteToast(null), 3500);
@@ -735,7 +736,7 @@ export function FeedList({
       if (data.alreadySent) {
         notifyNewNotification({
           type: 'birthday',
-          title: 'อวยพรไปแล้ววันนี้! 🎂',
+          title: 'อวยพรไปแล้ววันนี้!',
           description: `คุณได้ส่งคำอวยพรวันเกิดให้ ${targetName} (${targetGen}) ไปแล้วในวันนี้`,
         });
         return;
@@ -744,8 +745,8 @@ export function FeedList({
       notifyPointsUpdated(1);
       notifyNewNotification({
         type: 'birthday',
-        title: 'ส่งคำอวยพรวันเกิดสำเร็จ! 🎂',
-        description: `คุณได้ส่งคำอวยพรวันเกิดให้ ${targetName} (${targetGen}) แล้ว 🎉 (+1 แต้ม)`,
+        title: 'ส่งคำอวยพรวันเกิดสำเร็จ!',
+        description: `คุณได้ส่งคำอวยพรวันเกิดให้ ${targetName} (${targetGen}) แล้ว (+1 แต้ม)`,
       });
     } catch {
       setWishedIds((prev) => ({ ...prev, [id]: false }));
@@ -813,7 +814,7 @@ export function FeedList({
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success) throw new Error(data?.error || 'ปักหมุดไม่สำเร็จ');
-      setDeleteToast({ message: next ? '📌 ปักหมุดโพสต์ไว้บนสุดแล้ว' : 'เลิกปักหมุดโพสต์แล้ว', type: 'success' });
+      setDeleteToast({ message: next ? 'ปักหมุดโพสต์ไว้บนสุดแล้ว' : 'เลิกปักหมุดโพสต์แล้ว', type: 'success' });
     } catch (err: any) {
       setPinned(!next);
       setDeleteToast({ message: err.message || 'ปักหมุดไม่สำเร็จ', type: 'error' });
@@ -855,7 +856,7 @@ export function FeedList({
       }
       if (data.liked && data.pointsAwarded) {
         notifyPointsUpdated(data.pointsAwarded);
-        setDeleteToast({ message: `${emoji} ถูกใจโพสต์สำเร็จ! คุณได้รับ +${data.pointsAwarded} แต้มกิจกรรม ✨`, type: 'success' });
+        setDeleteToast({ message: `${emoji} ถูกใจโพสต์สำเร็จ! คุณได้รับ +${data.pointsAwarded} แต้มกิจกรรม`, type: 'success' });
         setTimeout(() => setDeleteToast(null), 3000);
       }
     } catch (err: any) {
@@ -1004,7 +1005,7 @@ export function FeedList({
         // แต้มได้เฉพาะความคิดเห็นแรกของโพสต์ — เดิมขึ้น "+1 แต้ม" ทุกครั้งทั้งที่ไม่ได้จริง
         if (data.pointsAwarded > 0) {
           notifyPointsUpdated(data.pointsAwarded);
-          showFeedToast('💬 ส่งความคิดเห็นสำเร็จ! คุณได้รับ +1 แต้มกิจกรรม ✨', 'success');
+          showFeedToast('ส่งความคิดเห็นสำเร็จ! คุณได้รับ +1 แต้มกิจกรรม', 'success');
         }
       } else {
         // ส่งไม่ผ่าน — ถอนความคิดเห็นชั่วคราวออก แล้วคืนข้อความให้แก้ไขต่อ
@@ -1146,7 +1147,7 @@ export function FeedList({
                 <p className="text-xs font-bold text-indigo-700">{comment.author}</p>
                 {comment.isAvailableForMentorship && (
                   <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 shadow-2xs">
-                    💬 ยินดีให้คำแนะนำ
+                    <MessageCircle className="h-3.5 w-3.5" aria-hidden /> ยินดีให้คำแนะนำ
                   </span>
                 )}
               </div>
@@ -1221,11 +1222,11 @@ export function FeedList({
                   // ความคิดเห็นที่ยังส่งไม่เสร็จยังไม่มี id จริงใน DB
                   disabled={isPending}
                   onClick={() => handleCommentReaction(comment)}
-                  className={`text-xs font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1 text-xs font-semibold transition-colors ${
                     cLike.likedByMe ? 'text-rose-500' : 'text-slate-400 hover:text-rose-400'
                   }`}
                 >
-                  {cLike.likedByMe ? `${cLike.emoji} ถูกใจแล้ว` : '❤️ ถูกใจ'}
+                  {cLike.likedByMe ? `${cLike.emoji} ถูกใจแล้ว` : <><Heart className="h-3.5 w-3.5" aria-hidden /> ถูกใจ</>}
                 </button>
               </div>
 
@@ -1238,9 +1239,9 @@ export function FeedList({
                   }));
                   commentInputRefs.current[uidOf(post)]?.focus();
                 }}
-                className="text-xs font-semibold text-slate-400 hover:text-indigo-500 transition-colors"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-indigo-500 transition-colors"
               >
-                ↩ ตอบกลับ
+                <Reply className="h-3.5 w-3.5" aria-hidden /> ตอบกลับ
               </button>
 
               {isMine && !isPending && (
@@ -1307,7 +1308,7 @@ export function FeedList({
   function renderCommentThreads(post: Post) {
     const list = post.commentsList || [];
     if (list.length === 0) {
-      return <p className="text-center text-xs text-slate-400 py-3">ยังไม่มีคอมเมนต์ มาส่งความคิดเห็นคนแรกกันเถอะ ✨</p>;
+      return <p className="text-center text-xs text-slate-400 py-3">ยังไม่มีคอมเมนต์ มาส่งความคิดเห็นคนแรกกันเถอะ</p>;
     }
     const ids = new Set(list.map((c) => c.id));
     // คำตอบที่ความคิดเห็นหลักหายไป (ไม่ควรเกิด เพราะลบแบบ CASCADE) แสดงเป็นความคิดเห็นหลักแทนการซ่อนเงียบ
@@ -1424,7 +1425,7 @@ export function FeedList({
                     }`}
                   >
                     <FileText className="h-4 w-4" />
-                    <span>📝 โพสต์ข่าวทั่วไป</span>
+                    <span>โพสต์ข่าวทั่วไป</span>
                   </button>
                   <button
                     type="button"
@@ -1656,9 +1657,9 @@ export function FeedList({
                   {requestStatus === 'submitting' ? (
                     <><span className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin" /> กำลังส่ง...</>
                   ) : requestStatus === 'success' ? (
-                    <><CheckCircle2 className="h-4 w-4" /> ส่งคำขอสำเร็จแล้ว ✨</>
+                    <><CheckCircle2 className="h-4 w-4" /> ส่งคำขอสำเร็จแล้ว</>
                   ) : requestStatus === 'error' ? (
-                    '⚠️ เกิดข้อผิดพลาด ลองใหม่'
+                    <><AlertTriangle className="h-4 w-4" aria-hidden /> เกิดข้อผิดพลาด ลองใหม่</>
                   ) : requestForm.postType === 'poll' ? (
                     <><Zap className="h-4 w-4" /> ส่งคำขอสร้างโพลแบบสำรวจ</>
                   ) : (
@@ -1778,7 +1779,7 @@ export function FeedList({
                           </h4>
                           {post.isAvailableForMentorship && (
                             <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 shadow-2xs shrink-0 whitespace-nowrap">
-                              💬 ยินดีให้คำแนะนำ
+                              <MessageCircle className="h-3.5 w-3.5" aria-hidden /> ยินดีให้คำแนะนำ
                             </span>
                           )}
                           {post.pinned && (
@@ -2138,8 +2139,8 @@ export function FeedList({
                       {/* Reply Target Banner */}
                       {replyTargets[uidOf(post)] && (
                         <div className="flex items-center justify-between rounded-xl bg-indigo-50 border border-indigo-100 px-3 py-1.5">
-                          <span className="text-xs text-indigo-600 font-medium">
-                            ↩ กำลังตอบกลับ <span className="font-bold">{replyTargets[uidOf(post)]?.authorName}</span>
+                          <span className="inline-flex items-center gap-1 text-xs text-indigo-600 font-medium">
+                            <Reply className="h-3.5 w-3.5" aria-hidden /> กำลังตอบกลับ <span className="font-bold">{replyTargets[uidOf(post)]?.authorName}</span>
                           </span>
                           <button
                             onClick={() => setReplyTargets((prev) => ({ ...prev, [uidOf(post)]: null }))}
@@ -2313,7 +2314,7 @@ export function FeedList({
         onClose={() => setReportTarget(null)}
         onDone={(message) => {
           setReportTarget(null);
-          setDeleteToast({ message: `🚩 ${message}`, type: 'success' });
+          setDeleteToast({ message, type: 'success' });
           setTimeout(() => setDeleteToast(null), 3500);
         }}
       />

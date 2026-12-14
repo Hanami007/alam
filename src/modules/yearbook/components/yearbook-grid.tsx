@@ -27,6 +27,8 @@ import {
   Building2,
   MessageCircle,
   CalendarDays,
+  Crown,
+  Medal,
 } from 'lucide-react';
 import { api } from '@/lib/api-client';
 import { notifyPointsUpdated } from '@/lib/events';
@@ -36,11 +38,14 @@ import { ModalPortal } from '@/components/ui/modal-portal';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 import { StickerFace, StickerScatter, TitleTag, type ScatterPiece } from '@/modules/shop/components/shop-parts';
 
-/** เหรียญดาวเด่น 3 อันดับแรก — แสดงตอนเรียง "ดาวมากสุด" */
+/**
+ * เหรียญดาวเด่น 3 อันดับแรก — แสดงตอนเรียง "ดาวมากสุด" (ไอคอน Medal ทอง/เงิน/ทองแดง)
+ * tint = สีไอคอนบนพื้นขาว · ringTint = สีไอคอนบนวงกลมสี (เข้มขึ้นให้อ่านออก)
+ */
 const MEDALS = [
-  { emoji: '🥇', ring: 'bg-yellow-300' },
-  { emoji: '🥈', ring: 'bg-slate-200' },
-  { emoji: '🥉', ring: 'bg-orange-200' },
+  { ring: 'bg-yellow-300', tint: 'text-amber-500', ringTint: 'text-amber-700' },
+  { ring: 'bg-slate-200', tint: 'text-slate-400', ringTint: 'text-slate-500' },
+  { ring: 'bg-orange-200', tint: 'text-orange-700', ringTint: 'text-orange-700' },
 ];
 
 /** ราคาลบสติกเกอร์ที่เพื่อนแปะ — ต้องตรงกับ SHOP_PRICES.stickerRemove / stickerRemoveRefund ใน shop.service */
@@ -263,7 +268,7 @@ export function YearbookGrid() {
       const bump = (a: YearbookAlumnus) => (String(a.id) === key ? { ...a, starCount: (a.starCount ?? 0) + 1 } : a);
       setAlumniList((prev) => prev.map(bump));
       setSelectedAlumnus((prev) => (prev ? bump(prev) : prev));
-      setStatusAlert({ type: 'success', message: `ให้ดาวกับคำคมของ ${alumnus.name} แล้ว ⭐ (ใช้ 2 แต้ม)` });
+      setStatusAlert({ type: 'success', message: `ให้ดาวกับคำคมของ ${alumnus.name} แล้ว (ใช้ 2 แต้ม)` });
       notifyPointsUpdated(0);
     } catch (err: any) {
       setStatusAlert({ type: 'error', message: err.message || 'ให้ดาวไม่สำเร็จ' });
@@ -592,7 +597,7 @@ export function YearbookGrid() {
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-slate-800 tracking-tight leading-tight">
               ความทรงจำ &amp; สายสัมพันธ์
-              <span className="block text-transparent bg-clip-text bg-gradient-to-r from-violet-600 to-pink-500">ศิษย์เก่าแม่โจ้ ✨</span>
+              <span className="block text-transparent bg-clip-text bg-gradient-to-r from-violet-600 to-pink-500">ศิษย์เก่าแม่โจ้</span>
             </h1>
             <p className="text-sm text-slate-500 leading-relaxed max-w-lg">
               รวมเรื่องราว คำคมสุดจำ และทำเนียบศิษย์เก่าภาควิชาวิทยาการคอมพิวเตอร์
@@ -656,7 +661,10 @@ export function YearbookGrid() {
                       : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
-                  <span>🎓 แสดงศิษย์เก่าทุกรุ่น</span>
+                  <span className="inline-flex items-center gap-1">
+                    <GraduationCap className="h-3.5 w-3.5" aria-hidden />
+                    แสดงศิษย์เก่าทุกรุ่น
+                  </span>
                   <span className="text-[11px] opacity-80">รวม {alumniList.length} รายการ</span>
                 </button>
               </div>
@@ -776,11 +784,11 @@ export function YearbookGrid() {
                 {/* เหรียญดาวเด่น (เฉพาะตอนเรียงดาวมากสุด) มุมขวาบน */}
                 {medal && (
                   <span
-                    className={`absolute right-2.5 top-2.5 z-20 flex h-11 w-11 rotate-6 items-center justify-center rounded-full border-2 border-white text-[28px] ${medal.ring}`}
+                    className={`absolute right-2.5 top-2.5 z-20 flex h-11 w-11 rotate-6 items-center justify-center rounded-full border-2 border-white ${medal.ring}`}
                     title={`ดาวเด่นอันดับ ${medalRank}`}
                     aria-label={`ดาวเด่นอันดับ ${medalRank}`}
                   >
-                    {medal.emoji}
+                    <Medal className={`h-6 w-6 ${medal.ringTint}`} aria-hidden />
                   </span>
                 )}
 
@@ -793,8 +801,13 @@ export function YearbookGrid() {
                     style={{ minHeight: '135px' }}
                   />
                   {alumnus.isAvailableForMentorship && (
-                    <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap bg-emerald-500 text-white text-[10px] sm:text-xs font-extrabold px-2 py-0.5 rounded-full shadow-xs border border-white">
-                      💬
+                    <span
+                      className="absolute bottom-1.5 left-1/2 -translate-x-1/2 flex items-center whitespace-nowrap bg-emerald-500 text-white text-[10px] sm:text-xs font-extrabold px-2 py-0.5 rounded-full shadow-xs border border-white"
+                      role="img"
+                      aria-label="ให้คำแนะนำ"
+                      title="ให้คำแนะนำ"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" aria-hidden />
                     </span>
                   )}
                 </div>
@@ -814,13 +827,15 @@ export function YearbookGrid() {
                       </span>
                     )}
                     {alumnus.isGenerationLeader && (
-                      <span className="inline-block text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-                        👑 หัวหน้ารุ่น
+                      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                        <Crown className="h-3.5 w-3.5" aria-hidden />
+                        หัวหน้ารุ่น
                       </span>
                     )}
                     {isMe && (
-                      <span className="inline-block text-[10px] sm:text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400 text-amber-900 border border-amber-300">
-                        ✨ ของฉัน
+                      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400 text-amber-900 border border-amber-300">
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden />
+                        ของฉัน
                       </span>
                     )}
                   </div>
@@ -903,8 +918,13 @@ export function YearbookGrid() {
                       {/* 2. ชื่อ */}
                       <h4 className="text-sm sm:text-base font-bold text-slate-800 truncate">
                         {medalRank && (
-                          <span className="mr-1" title={`ดาวเด่นอันดับ ${medalRank}`} aria-label={`ดาวเด่นอันดับ ${medalRank}`}>
-                            {MEDALS[medalRank - 1].emoji}
+                          <span
+                            className="mr-1 inline-flex align-[-0.125em]"
+                            role="img"
+                            title={`ดาวเด่นอันดับ ${medalRank}`}
+                            aria-label={`ดาวเด่นอันดับ ${medalRank}`}
+                          >
+                            <Medal className={`h-4 w-4 ${MEDALS[medalRank - 1].tint}`} aria-hidden />
                           </span>
                         )}
                         {alumnus.name} {alumnus.nickname ? `(${alumnus.nickname})` : ''}
@@ -914,13 +934,15 @@ export function YearbookGrid() {
                         {alumnus.generation}
                       </span>
                       {alumnus.isAvailableForMentorship && (
-                        <span className="text-[11px] sm:text-xs font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 shrink-0">
-                          💬 ให้คำแนะนำ
+                        <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 shrink-0">
+                          <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+                          ให้คำแนะนำ
                         </span>
                       )}
                       {isMe && (
-                        <span className="text-[11px] sm:text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full shrink-0">
-                          ✨ ฉัน
+                        <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full shrink-0">
+                          <Sparkles className="h-3.5 w-3.5" aria-hidden />
+                          ฉัน
                         </span>
                       )}
                       {renderTitleChips(alumnus.titles, 1)}

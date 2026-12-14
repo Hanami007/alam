@@ -82,7 +82,7 @@ export default function MemberApprovalsPage() {
           message:
             action === 'reject'
               ? `ปฏิเสธผู้สมัคร ${applicantName} แล้ว`
-              : `ยืนยันตัวตนให้ ${applicantName} สำเร็จแล้ว ✨ เพื่อนสามารถเข้าสู่ระบบได้ทันที`,
+              : `ยืนยันตัวตนให้ ${applicantName} สำเร็จแล้ว เพื่อนสามารถเข้าสู่ระบบได้ทันที`,
           type: 'success',
         });
         setTimeout(() => setToast(null), 4000);
@@ -124,7 +124,7 @@ export default function MemberApprovalsPage() {
             <div className="space-y-2">
               <div className="inline-flex items-center gap-2 rounded-full bg-white/10 backdrop-blur-md px-3.5 py-1 text-xs font-semibold text-indigo-200 border border-white/15">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                <span>{isAdmin ? 'ผู้ดูแลระบบ · ทุกรุ่น' : `👑 หัวหน้ารุ่น ${userGen ? `(${userGen})` : ''}`}</span>
+                <span>{isAdmin ? 'ผู้ดูแลระบบ · ทุกรุ่น' : `หัวหน้ารุ่น ${userGen ? `(${userGen})` : ''}`}</span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
                 จัดการรุ่น

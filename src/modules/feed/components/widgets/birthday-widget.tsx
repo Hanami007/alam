@@ -1,6 +1,6 @@
 'use client';
 
-import { PartyPopper } from 'lucide-react';
+import { Cake, PartyPopper } from 'lucide-react';
 
 export interface BirthdayAlumnus {
   id: number;
@@ -27,7 +27,7 @@ export function BirthdayWidget({ alumni, wishedIds, onSendWish, dateLabel }: Bir
       <div className="flex items-center justify-between">
         <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
           <PartyPopper className="h-4 w-4 text-pink-500" />
-          <span>สุขสันต์วันเกิดวันนี้ 🎉</span>
+          <span>สุขสันต์วันเกิดวันนี้</span>
         </h3>
         <span className="rounded-full bg-pink-100 px-2 py-0.5 text-xs font-bold text-pink-600">
           {todayLabel}
@@ -49,19 +49,19 @@ export function BirthdayWidget({ alumni, wishedIds, onSendWish, dateLabel }: Bir
               </div>
               <div>
                 <p className="text-xs font-bold text-slate-800">{item.name}</p>
-                <p className="text-xs text-slate-400">{item.gen} • 🎂 {item.date}</p>
+                <p className="flex items-center gap-1 text-xs text-slate-400">{item.gen} • <Cake className="h-3.5 w-3.5" aria-hidden /> {item.date}</p>
               </div>
             </div>
 
             <button
               onClick={(e) => onSendWish(item.id, e)}
               disabled={wishedIds[item.id]}
-              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold transition-all ${wishedIds[item.id]
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold transition-all ${wishedIds[item.id]
                   ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
                   : 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-2xs hover:opacity-90 active:scale-95'
                 }`}
             >
-              {wishedIds[item.id] ? 'ส่งแล้ว ✨' : '🎉 อวยพร'}
+              {wishedIds[item.id] ? 'ส่งแล้ว' : <><PartyPopper className="h-3.5 w-3.5" aria-hidden /> อวยพร</>}
             </button>
           </div>
         ))

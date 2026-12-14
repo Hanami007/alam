@@ -13,7 +13,8 @@ import { parseStudentId } from '@/lib/student-id';
  *  - สมาชิก → รุ่นที่ปลดล็อกแล้ว, รูปทำเนียบของตัวเอง (ชื่อไฟล์ = รหัสนักศึกษา), รูปที่ตัวเองถูกแท็ก
  */
 
-const LOCK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400"><rect width="300" height="400" fill="#e2e8f0"/><text x="150" y="210" text-anchor="middle" font-size="48">🔒</text></svg>`;
+// ไอคอนแม่กุญแจ = path ของ lucide "lock" (24×24) ขยาย ~64px วางกลางภาพ
+const LOCK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400"><rect width="300" height="400" fill="#e2e8f0"/><g transform="translate(118 168) scale(2.6667)" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></g></svg>`;
 
 function denied(status: 401 | 403) {
   return new NextResponse(LOCK_SVG, {

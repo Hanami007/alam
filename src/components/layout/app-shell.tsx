@@ -417,7 +417,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               href="/profile"
               className="flex items-center gap-1.5 rounded-full bg-primary-light/80 border border-primary/20 px-2.5 py-1 text-xs font-bold text-primary active:scale-95"
             >
-              <span>✨ {currentUser.points ?? 0}p</span>
+              <Coins className="h-3.5 w-3.5 text-amber-500" aria-hidden />
+              <span>{currentUser.points ?? 0}p</span>
             </Link>
           ) : (
             <Link
@@ -602,8 +603,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                         <p className="text-sm font-bold truncate">{currentUser.name}</p>
                         <p className="text-xs text-white/80">{currentUser.generation}</p>
                         {currentUser.is_available_for_mentorship && (
-                          <span className="inline-block mt-1 rounded-md bg-emerald-400/30 px-2 py-0.5 text-[10px] sm:text-xs font-extrabold text-emerald-100 border border-emerald-300/40">
-                            💬 ยินดีให้คำแนะนำ
+                          <span className="inline-flex items-center gap-1 mt-1 rounded-md bg-emerald-400/30 px-2 py-0.5 text-[10px] sm:text-xs font-extrabold text-emerald-100 border border-emerald-300/40">
+                            <MessageCircle className="h-3.5 w-3.5" aria-hidden /> ยินดีให้คำแนะนำ
                           </span>
                         )}
                       </div>
@@ -739,8 +740,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                         </div>
                         <p className="text-xs text-white/80 truncate">{currentUser.generation} • {currentUser.points} แต้ม</p>
                         {currentUser.is_available_for_mentorship && (
-                          <span className="inline-block mt-0.5 rounded-md bg-emerald-400/30 px-1.5 py-0.5 text-[10px] sm:text-xs font-extrabold text-emerald-100 border border-emerald-300/40">
-                            💬 ยินดีให้คำแนะนำ
+                          <span className="inline-flex items-center gap-1 mt-0.5 rounded-md bg-emerald-400/30 px-1.5 py-0.5 text-[10px] sm:text-xs font-extrabold text-emerald-100 border border-emerald-300/40">
+                            <MessageCircle className="h-3.5 w-3.5" aria-hidden /> ยินดีให้คำแนะนำ
                           </span>
                         )}
                       </div>

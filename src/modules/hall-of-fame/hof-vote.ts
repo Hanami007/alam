@@ -109,7 +109,7 @@ export type VoteButtonKind = 'vote' | 'voted' | 'used' | 'self' | 'closed';
 
 export function voteButton(c: HofCandidate, me: HofMe | null, isOpen: boolean): { kind: VoteButtonKind; label: string } {
   if (!isOpen) return { kind: 'closed', label: 'ปิดโหวตแล้ว' };
-  if (me && c.userId === me.userId) return { kind: 'self', label: 'นี่คือคุณ 😊' };
+  if (me && c.userId === me.userId) return { kind: 'self', label: 'นี่คือคุณ' };
   // เช็กทั้ง 2 ใบ — ถ้ารุ่นของใครเปลี่ยนหลังโหวต หมวดที่คำนวณตอนนี้อาจไม่ตรงกับที่บันทึกไว้
   if (me && (me.votes.same_generation === c.id || me.votes.other_generation === c.id)) {
     return { kind: 'voted', label: '✓ คุณโหวตแล้ว' };
@@ -118,7 +118,7 @@ export function voteButton(c: HofCandidate, me: HofMe | null, isOpen: boolean): 
   if (me?.votes[cat]) {
     return { kind: 'used', label: cat === 'same_generation' ? 'ใช้ตั๋วในรุ่นไปแล้ว' : 'ใช้ตั๋วนอกรุ่นไปแล้ว' };
   }
-  return { kind: 'vote', label: '♥ โหวต' };
+  return { kind: 'vote', label: 'โหวต' };
 }
 
 /** ลำดับสุ่มต่อผู้เข้าชม (คงที่จนกด "สุ่มใหม่") — คนคะแนนเท่ากันจะได้ไม่ขึ้นก่อนเสมอตามลำดับในฐานข้อมูล */

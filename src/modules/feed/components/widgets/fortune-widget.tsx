@@ -14,7 +14,7 @@ export function FortuneWidget({ fortuneText, isSpinning, onSpin }: FortuneWidget
       <div className="flex items-center justify-between">
         <h3 className="text-xs font-bold text-purple-900 flex items-center gap-1.5">
           <Sparkles className="h-4 w-4 text-purple-500" />
-          <span>เซียมซีศิษย์เก่าประจำวัน 🔮</span>
+          <span>เซียมซีศิษย์เก่าประจำวัน</span>
         </h3>
         <button
           onClick={onSpin}

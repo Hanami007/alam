@@ -88,7 +88,11 @@ export function VoteActionButton({
       {busy ? (
         <Loader2 className="h-4 w-4 animate-spin" />
       ) : variant === 'full' ? (
-        label
+        <span className="inline-flex items-center gap-1.5">
+          {/* ไอคอนเดียวกับปุ่มแบบไอคอน — เดิม label มี ♥ เป็นตัวอักษรนำหน้า */}
+          {kind === 'vote' && <Heart className="h-4 w-4 fill-white" aria-hidden />}
+          {label}
+        </span>
       ) : kind === 'voted' ? (
         <Check className="h-4 w-4" />
       ) : (

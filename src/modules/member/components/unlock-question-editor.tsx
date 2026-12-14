@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, KeyRound, Loader2, Plus, Save, X } from 'lucide-react';
+import { CheckCircle2, KeyRound, Loader2, Plus, Save, TriangleAlert, X } from 'lucide-react';
 import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/components/ui/content-warning-modal';
 
 /**
@@ -120,8 +120,9 @@ export function UnlockQuestionEditor({
       ) : (
         <div className="space-y-4">
           {!hasSaved && (
-            <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 border border-amber-100">
-              ⚠️ รุ่นนี้ยังไม่มีคำถาม — ตอนนี้ใครก็ปลดล็อกคลังภาพของรุ่นได้โดยไม่ต้องตอบ
+            <p className="flex items-start gap-1 rounded-xl bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 border border-amber-100">
+              <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+              รุ่นนี้ยังไม่มีคำถาม — ตอนนี้ใครก็ปลดล็อกคลังภาพของรุ่นได้โดยไม่ต้องตอบ
             </p>
           )}
 

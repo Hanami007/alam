@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Trophy } from 'lucide-react';
+import { Medal, Trophy } from 'lucide-react';
 
 export interface LeaderboardEntry {
   id: number;
@@ -15,7 +15,8 @@ interface LeaderboardWidgetProps {
   entries: LeaderboardEntry[];
 }
 
-const RANK_BADGE = ['🥇', '🥈', '🥉'];
+/** ทอง / เงิน / ทองแดง สำหรับอันดับ 1-3 */
+const RANK_MEDAL_CLASS = ['text-amber-500', 'text-slate-400', 'text-orange-700'];
 
 export function LeaderboardWidget({ entries }: LeaderboardWidgetProps) {
   const top = entries.slice(0, 3);
@@ -25,7 +26,7 @@ export function LeaderboardWidget({ entries }: LeaderboardWidgetProps) {
       <div className="flex items-center justify-between">
         <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
           <Trophy className="h-4 w-4 text-amber-500" />
-          <span>ศิษย์เก่าดีเด่น Top 3 🏆</span>
+          <span>ศิษย์เก่าดีเด่น Top 3</span>
         </h3>
         <Link href="/hall-of-fame" className="text-xs font-medium text-amber-600 hover:underline">
           ดูทั้งหมด
@@ -47,7 +48,7 @@ export function LeaderboardWidget({ entries }: LeaderboardWidgetProps) {
                 }`}
             >
               <div className="flex items-center gap-2">
-                <span className="text-sm shrink-0">{RANK_BADGE[idx]}</span>
+                <Medal className={`h-4 w-4 shrink-0 ${RANK_MEDAL_CLASS[idx]}`} aria-hidden />
                 <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-800 font-bold text-white text-xs">
                   {item.avatar || item.name.slice(0, 2)}
                 </div>

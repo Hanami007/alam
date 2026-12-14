@@ -1,7 +1,7 @@
 'use client';
 
 import { forwardRef } from 'react';
-import { Heart, Search, Shuffle, X } from 'lucide-react';
+import { Heart, Search, Shuffle, Sparkles, X } from 'lucide-react';
 import { CandidateAvatar, VoteActionButton } from './hof-parts';
 import { voteButton, type GenerationOption, type GenScope, type HofCandidate, type HofMe, type SortMode } from '../hof-vote';
 
@@ -77,8 +77,8 @@ export const HofGallery = forwardRef<HTMLElement, Props>(function HofGallery(
           aria-label="เรียงลำดับ"
           className="h-10 flex-1 cursor-pointer rounded-2xl border border-slate-200 bg-white px-3 text-sm text-slate-700 sm:flex-none"
         >
-          <option value="random">🎲 เรียงแบบสุ่ม</option>
-          <option value="score">🔥 คะแนนมากสุด</option>
+          <option value="random">เรียงแบบสุ่ม</option>
+          <option value="score">คะแนนมากสุด</option>
           <option value="name">ก–ฮ ตามชื่อ</option>
           <option value="gen">รุ่นล่าสุดก่อน</option>
         </select>
@@ -157,8 +157,15 @@ export const HofGallery = forwardRef<HTMLElement, Props>(function HofGallery(
                       <span>โหวต</span>
                     </>
                   ) : (
-                    <span className="rounded-full bg-gradient-to-r from-amber-100 to-amber-200 px-2.5 py-0.5 text-[11.5px] font-bold text-amber-800 sm:text-xs">
-                      {isOpen ? '✨ ยังไม่มีโหวต · เป็นคนแรกเลย!' : 'ยังไม่มีโหวต'}
+                    <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-100 to-amber-200 px-2.5 py-0.5 text-[11.5px] font-bold text-amber-800 sm:text-xs">
+                      {isOpen ? (
+                        <>
+                          <Sparkles className="h-3.5 w-3.5" aria-hidden />
+                          ยังไม่มีโหวต · เป็นคนแรกเลย!
+                        </>
+                      ) : (
+                        'ยังไม่มีโหวต'
+                      )}
                     </span>
                   )}
                 </div>

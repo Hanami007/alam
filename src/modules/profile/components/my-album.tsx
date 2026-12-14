@@ -185,7 +185,7 @@ export function MyAlbum({ onCountsChange }: { onCountsChange?: (tagged: number, 
           {data.taggedPhotos.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-200 px-4 py-10 text-center">
               <p className="text-sm font-semibold text-slate-600">ยังไม่มีรูปที่แท็กคุณ</p>
-              <p className="mt-1 text-xs text-slate-400">เปิดรูปในคลังภาพเก่าแล้วกด &ldquo;🙋 นี่คือฉัน&rdquo; หรือให้เพื่อนแท็กคุณ</p>
+              <p className="mt-1 text-xs text-slate-400">เปิดรูปในคลังภาพเก่าแล้วกด &ldquo;นี่คือฉัน&rdquo; หรือให้เพื่อนแท็กคุณ</p>
               <Link href="/gallery" className="mt-3 inline-block text-xs font-bold text-indigo-600 hover:underline">ไปที่คลังภาพเก่า →</Link>
             </div>
           ) : (

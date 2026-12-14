@@ -96,7 +96,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       success: true,
-      message: type === 'poll' ? 'สร้างโพลสำเร็จ ✨' : 'สร้างโพสต์สำเร็จ ✨',
+      message: type === 'poll' ? 'สร้างโพลสำเร็จ' : 'สร้างโพสต์สำเร็จ',
       post,
     });
   } catch (err: any) {

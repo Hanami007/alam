@@ -326,7 +326,7 @@ export class ShopService {
     await notify(
       receiverId,
       'shop_star',
-      'คำคมของคุณได้ดาว ⭐',
+      'คำคมของคุณได้ดาว',
       `${result.giverName} ให้ดาวกับคำคมของคุณ (+${SHOP_PRICES.starReward} แต้ม)`,
       result.starId
     );
@@ -367,7 +367,7 @@ export class ShopService {
     await notify(
       ownerId,
       'shop_title',
-      'เพื่อนตั้งฉายาให้คุณ 🏷️',
+      'เพื่อนตั้งฉายาให้คุณ',
       `${result.creatorName} ตั้งฉายาให้คุณว่า "${label}" ถ้าเพื่อนเห็นด้วยครบ ${SHOP_PRICES.titleVotesToActivate} คนจะติดตัว`,
       result.titleId
     );
@@ -409,7 +409,7 @@ export class ShopService {
       await notify(
         result.ownerId,
         'shop_title',
-        'ฉายาใหม่ติดตัวคุณแล้ว 🎉',
+        'ฉายาใหม่ติดตัวคุณแล้ว',
         `เพื่อนเห็นด้วยครบ ${SHOP_PRICES.titleVotesToActivate} คน ฉายา "${result.label}" ติดตัวคุณแล้ว เลือกโชว์บนการ์ดคำคมได้`,
         titleId
       );
@@ -576,7 +576,7 @@ export class ShopService {
     await notify(
       toUserId,
       'shop_sticker',
-      'มีคนแปะสติกเกอร์บนคำคมของคุณ 🎉',
+      'มีคนแปะสติกเกอร์บนคำคมของคุณ',
       `${result.fromName} แปะสติกเกอร์ ${result.sticker.emoji ?? ''} ${result.sticker.name} บนคำคมของคุณ · กดเพื่อดูในหนังสือรุ่น`.replace(/\s+/g, ' '),
       result.id,
       `/search?user=${toUserId}`

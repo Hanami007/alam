@@ -51,6 +51,8 @@ import {
   Phone,
   ChevronDown,
   Image as ImageIcon,
+  Landmark,
+  Megaphone,
 } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
@@ -509,7 +511,7 @@ export default function RegisterPage() {
                           : 'text-slate-400 hover:text-white hover:bg-white/5'
                       }`}
                     >
-                      <span>🎓</span>
+                      <GraduationCap className="h-4 w-4" aria-hidden />
                       <span>ศิษย์ปัจจุบัน (Studying)</span>
                     </button>
                     <button
@@ -521,7 +523,7 @@ export default function RegisterPage() {
                           : 'text-slate-400 hover:text-white hover:bg-white/5'
                       }`}
                     >
-                      <span>🏛️</span>
+                      <Landmark className="h-4 w-4" aria-hidden />
                       <span>ศิษย์เก่า (Alumni)</span>
                     </button>
                   </div>
@@ -1212,16 +1214,16 @@ export default function RegisterPage() {
                         </p>
                         <div className="flex flex-wrap gap-1.5 pt-1">
                           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300 bg-white/5 border border-white/10 px-2.5 py-1 rounded-lg">
-                            📖 ทำเนียบรุ่น (Yearbook)
+                            <BookOpen className="h-3.5 w-3.5" aria-hidden /> ทำเนียบรุ่น (Yearbook)
                           </span>
                           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300 bg-white/5 border border-white/10 px-2.5 py-1 rounded-lg">
-                            📍 แผนที่ภูมิลำเนา (Hometown Map)
+                            <MapPin className="h-3.5 w-3.5" aria-hidden /> แผนที่ภูมิลำเนา (Hometown Map)
                           </span>
                           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300 bg-white/5 border border-white/10 px-2.5 py-1 rounded-lg">
-                            💼 แผนที่ที่ทำงาน (Workplace Map)
+                            <Briefcase className="h-3.5 w-3.5" aria-hidden /> แผนที่ที่ทำงาน (Workplace Map)
                           </span>
                           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300 bg-white/5 border border-white/10 px-2.5 py-1 rounded-lg">
-                            📢 ข่าวสารและกิจกรรม (News & Events)
+                            <Megaphone className="h-3.5 w-3.5" aria-hidden /> ข่าวสารและกิจกรรม (News & Events)
                           </span>
                         </div>
                       </div>

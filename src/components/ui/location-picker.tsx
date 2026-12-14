@@ -192,8 +192,13 @@ export function LocationPicker({
         <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
           {selectedOption ? (
             <>
-              <span className="text-base leading-5 shrink-0">
-                {selectedOption.flag || (selectedOption.is_international ? '🌐' : '📍')}
+              <span className="flex items-center text-base leading-5 shrink-0">
+                {selectedOption.flag ||
+                  (selectedOption.is_international ? (
+                    <Globe className="h-4 w-4" aria-hidden />
+                  ) : (
+                    <MapPin className="h-4 w-4" aria-hidden />
+                  ))}
               </span>
               <div className="truncate">
                 <span className={`font-bold text-sm ${t.label}`}>
@@ -236,7 +241,7 @@ export function LocationPicker({
                     : t.tabIdle
                 }`}
               >
-                <span>🇹🇭</span>
+                <MapPin className="h-3.5 w-3.5" aria-hidden />
                 <span className="font-bold">ประเทศไทย ({thaiOptions.length})</span>
               </button>
 
@@ -252,7 +257,7 @@ export function LocationPicker({
                     : t.tabIdle
                 }`}
               >
-                <span>🌐</span>
+                <Globe className="h-3.5 w-3.5" aria-hidden />
                 <span className="font-bold">ต่างประเทศ ({intlOptions.length})</span>
               </button>
             </div>
@@ -339,8 +344,13 @@ export function LocationPicker({
                     }`}
                   >
                     <div className="flex items-center gap-2 truncate pr-2">
-                      <span className="shrink-0 text-sm">
-                        {opt.flag || (opt.is_international ? '🌐' : '📍')}
+                      <span className="flex items-center shrink-0 text-sm">
+                        {opt.flag ||
+                          (opt.is_international ? (
+                            <Globe className="h-4 w-4" aria-hidden />
+                          ) : (
+                            <MapPin className="h-4 w-4" aria-hidden />
+                          ))}
                       </span>
                       <span className="truncate">{opt.label}</span>
                     </div>
@@ -363,10 +373,12 @@ export function LocationPicker({
 
           {/* Bottom Hint */}
           <div className={`p-2 border-t text-[10px] flex items-center justify-between ${t.footer}`}>
-            <span>
-              {activeTab === 'international'
-                ? '🌍 หมุดจะไปปรากฏบนแผนที่โลก 3D (CSMJU Global)'
-                : '🇹🇭 หมุดจะปรากฏบนแผนที่ประเทศไทยและแผนที่โลก'}
+            <span className="inline-flex items-center gap-1">
+              {activeTab === 'international' ? (
+                <><Globe className="h-3.5 w-3.5 shrink-0" aria-hidden /> หมุดจะไปปรากฏบนแผนที่โลก 3D (CSMJU Global)</>
+              ) : (
+                <><MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden /> หมุดจะปรากฏบนแผนที่ประเทศไทยและแผนที่โลก</>
+              )}
             </span>
             <span className={`font-mono ${t.footerCount}`}>
               {filteredList.length} รายการ

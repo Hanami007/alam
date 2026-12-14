@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, Crown, Sparkles, Star } from 'lucide-react';
+import { Award, CalendarClock, Crown, Hourglass, Sparkles, Sprout, Star, Users } from 'lucide-react';
 import { notifyPointsUpdated } from '@/lib/events';
 import { HofTicketBar } from './hof-ticket-bar';
 import { HofLeaderboard } from './hof-leaderboard';
@@ -128,7 +128,7 @@ export function HallOfFameGrid({ data }: { data: HofPageData }) {
       notifyPointsUpdated(body.pointsAwarded || 10);
 
       const nowTop = ranked(nextCandidates, lbScope, nextMe).slice(0, 3).some((x) => x.id === id);
-      showToast(`🎉 โหวตให้ ${c.name} แล้ว · +${body.pointsAwarded ?? 10} แต้ม${!wasTop && nowTop ? ' · ขึ้นโพเดียมแล้ว! 🏆' : ''}`, 'ok');
+      showToast(`โหวตให้ ${c.name} แล้ว · +${body.pointsAwarded ?? 10} แต้ม${!wasTop && nowTop ? ' · ขึ้นโพเดียมแล้ว!' : ''}`, 'ok');
       if (nextMe && ticketsFor(nextMe).every((t) => nextMe.votes[t])) setTimeout(() => setDoneOpen(true), 1100);
     } catch {
       setConfirmId(null);
@@ -218,7 +218,7 @@ export function HallOfFameGrid({ data }: { data: HofPageData }) {
             onSort={setSort}
             onShuffle={() => {
               setOrder(shuffledOrder(candidates.map((c) => c.id)));
-              showToast('🎲 สุ่มลำดับใหม่แล้ว', 'ok');
+              showToast('สุ่มลำดับใหม่แล้ว', 'ok');
             }}
             shown={shown}
             onMore={() => setShown((n) => n + GALLERY_PAGE)}
@@ -304,27 +304,34 @@ function HofHero({ campaign, isOpen, voterCount }: { campaign: HofCampaignInfo |
         <h1 className="flex flex-wrap items-center gap-2 text-2xl font-black leading-tight tracking-tight text-slate-800 sm:text-3xl md:text-4xl">
           <span>ศิษย์เก่าดีเด่น</span>
           <span className="bg-gradient-to-r from-violet-600 via-pink-500 to-amber-500 bg-clip-text font-extrabold text-transparent">Hall of Fame</span>
-          <span className="hidden text-2xl sm:inline">✨</span>
         </h1>
         <p className="text-xs font-medium leading-relaxed text-slate-600 sm:text-sm">
-          ร่วมส่งกำลังใจและโหวตสนับสนุนศิษย์เก่าคนเก่ง ผู้สร้างแรงบันดาลใจและคุณประโยชน์แก่สังคม 💖
+          ร่วมส่งกำลังใจและโหวตสนับสนุนศิษย์เก่าคนเก่ง ผู้สร้างแรงบันดาลใจและคุณประโยชน์แก่สังคม
         </p>
         {campaign && (
           <div className="flex flex-wrap gap-2 pt-2">
-            <HeroPill>🏅 {campaign.title}</HeroPill>
+            <HeroPill>
+              <Award className="h-3.5 w-3.5" aria-hidden />
+              {campaign.title}
+            </HeroPill>
             {isOpen && endText && daysLeft !== null && daysLeft >= 0 && (
               <HeroPill>
-                ⏳ ปิดโหวต{daysLeft > 0 ? <> อีก <b className="text-violet-600">{daysLeft} วัน</b></> : <b className="text-rose-600"> วันนี้</b>} · {endText}
+                <Hourglass className="h-3.5 w-3.5" aria-hidden />
+                ปิดโหวต{daysLeft > 0 ? <> อีก <b className="text-violet-600">{daysLeft} วัน</b></> : <b className="text-rose-600"> วันนี้</b>} · {endText}
               </HeroPill>
             )}
             {isOpen && (
               <HeroPill>
                 {voterCount ? (
                   <>
-                    👥 ร่วมโหวตแล้ว <b className="text-violet-600">{voterCount}</b> คน
+                    <Users className="h-3.5 w-3.5" aria-hidden />
+                    ร่วมโหวตแล้ว <b className="text-violet-600">{voterCount}</b> คน
                   </>
                 ) : (
-                  '🌱 เพิ่งเปิดรอบ · ยังไม่มีผู้โหวต'
+                  <>
+                    <Sprout className="h-3.5 w-3.5" aria-hidden />
+                    เพิ่งเปิดรอบ · ยังไม่มีผู้โหวต
+                  </>
                 )}
               </HeroPill>
             )}

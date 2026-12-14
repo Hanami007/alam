@@ -4,7 +4,7 @@ import {
   Briefcase, GraduationCap, ImageIcon, Sparkles, Mail, MapPin, BadgeCheck, Vote,
   MessageCircle, Star, Lock, Clock, X, AlertTriangle, CheckCircle2, Eye, User as UserIcon,
   Shield, Globe, EyeOff, Edit3, Camera, Upload, Building2, Layers, HeartHandshake, Loader2,
-  Quote, Link2, Phone
+  Quote, Link2, Phone, Crown
 } from 'lucide-react';
 import { LocationPicker } from '@/components/ui/location-picker';
 import { resizeImageToDataUrl } from '@/lib/image-resize';
@@ -143,7 +143,7 @@ export function ProfileCard({
       });
       const data = await res.json();
       if (!data.success) throw new Error(data.error);
-      setToastMessage({ message: 'บันทึกการตั้งค่าความเป็นส่วนตัวเรียบร้อย ✨', type: 'success' });
+      setToastMessage({ message: 'บันทึกการตั้งค่าความเป็นส่วนตัวเรียบร้อย', type: 'success' });
       setTimeout(() => setToastMessage(null), 3000);
     } catch (err: any) {
       setFieldVisibility((prev) => ({ ...prev, [key]: !value }));
@@ -178,7 +178,7 @@ export function ProfileCard({
       });
       const data = await res.json();
       if (data.success) {
-        setToastMessage({ message: 'บันทึกการตั้งค่าความเป็นส่วนตัวบนแผนที่เรียบร้อย ✨', type: 'success' });
+        setToastMessage({ message: 'บันทึกการตั้งค่าความเป็นส่วนตัวบนแผนที่เรียบร้อย', type: 'success' });
         setTimeout(() => setToastMessage(null), 3000);
       } else {
         throw new Error(data.error);
@@ -263,7 +263,7 @@ export function ProfileCard({
         showContactOnMap: editForm.showContactOnMap,
       });
       setIsEditModalOpen(false);
-      setToastMessage({ message: 'บันทึกข้อมูลส่วนตัวเรียบร้อยแล้ว ✨', type: 'success' });
+      setToastMessage({ message: 'บันทึกข้อมูลส่วนตัวเรียบร้อยแล้ว', type: 'success' });
       setTimeout(() => setToastMessage(null), 3000);
     } catch (err: any) {
       // คำไม่เหมาะสม: pop-up กลางจอบอกคำที่ต้องแก้ (ฟอร์มแก้ไขยังเปิดอยู่ให้แก้ต่อได้)
@@ -286,7 +286,7 @@ export function ProfileCard({
       await onSaveProfile(next === 'alumni' ? { studentStatus: 'alumni', graduationYear } : { studentStatus: 'studying' });
       setIsConfirmingGraduation(false);
       setToastMessage({
-        message: next === 'alumni' ? 'ยินดีด้วยกับการสำเร็จการศึกษา 🎓' : 'เปลี่ยนเป็นนักศึกษาปัจจุบันแล้ว',
+        message: next === 'alumni' ? 'ยินดีด้วยกับการสำเร็จการศึกษา' : 'เปลี่ยนเป็นนักศึกษาปัจจุบันแล้ว',
         type: 'success',
       });
       setTimeout(() => setToastMessage(null), 3000);
@@ -463,7 +463,8 @@ export function ProfileCard({
                       </dd>
                       {user.leader_generation && (
                         <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700">
-                          👑 หัวหน้า{user.leader_generation}
+                          <Crown className="h-3.5 w-3.5" aria-hidden />
+                          หัวหน้า{user.leader_generation}
                         </span>
                       )}
 

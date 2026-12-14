@@ -1,5 +1,6 @@
 'use client';
 
+import { Crown, Medal, Sparkles, Trophy } from 'lucide-react';
 import { CandidateAvatar, VoteActionButton } from './hof-parts';
 import {
   categoryOf,
@@ -12,7 +13,8 @@ import {
   type HofMe,
 } from '../hof-vote';
 
-const MEDAL = ['🥇', '🥈', '🥉'];
+/** สีไอคอนเหรียญ ทอง / เงิน / ทองแดง */
+const MEDAL_TINT = ['text-amber-500', 'text-slate-400', 'text-orange-700'];
 const RING = ['#fbbf24', '#cbd5e1', '#fdba74'];
 const ORDER = ['order-2', 'order-1', 'order-3'];
 const AVATAR = [
@@ -62,9 +64,12 @@ export function HofLeaderboard({ candidates, me, isOpen, gens, scope, onScope, o
     <section className="rounded-[28px] border border-slate-200/70 bg-white p-4 shadow-xs sm:p-6">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-black text-slate-800 sm:text-xl">
-            🏆 ผู้นำตอนนี้ · {name}
-            {scope === 'mine' && <span className="text-violet-600"> (รุ่นของคุณ)</span>}
+          <h2 className="flex items-center gap-1.5 text-lg font-black text-slate-800 sm:text-xl">
+            <Trophy className="h-5 w-5 shrink-0 text-amber-500" aria-hidden />
+            <span>
+              ผู้นำตอนนี้ · {name}
+              {scope === 'mine' && <span className="text-violet-600"> (รุ่นของคุณ)</span>}
+            </span>
           </h2>
           <p className="text-xs text-slate-500 sm:text-[13px]">
             {isOpen ? 'อันดับ 1–10 จากคะแนนโหวตจริง · อัปเดตทันทีที่มีคนโหวต' : 'ผลโหวตล่าสุดของรอบนี้'}
@@ -106,12 +111,13 @@ export function HofLeaderboard({ candidates, me, isOpen, gens, scope, onScope, o
             {top.length ? (
               <div className="text-center">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-white px-3 py-1 text-xs font-bold text-amber-700">
-                  ✨ TOP 3 · {name}
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden />
+                  TOP 3 · {name}
                 </span>
               </div>
             ) : (
               <div className="px-2 pt-2 text-center">
-                <div className="text-4xl">🏆</div>
+                <Trophy className="mx-auto h-10 w-10 text-slate-300" strokeWidth={1.5} aria-hidden />
                 <h3 className="mt-1 text-base font-bold text-slate-700 sm:text-lg">
                   {scope === 'all' ? 'ยังไม่มีใครได้โหวตในรอบนี้' : `${name} ยังไม่มีใครได้โหวต`}
                 </h3>
@@ -132,7 +138,9 @@ export function HofLeaderboard({ candidates, me, isOpen, gens, scope, onScope, o
                   return (
                     <div key={`empty-${i}`} className={`flex min-w-0 flex-col items-center text-center ${ORDER[i]}`}>
                       <div className="flex w-full flex-col items-center pb-2.5 text-slate-400 sm:pb-3">
-                        {i === 0 && <span className="-mb-1 text-[22px] leading-none opacity-30 sm:text-[30px]">👑</span>}
+                        {i === 0 && (
+                          <Crown className="-mb-1 h-5.5 w-5.5 fill-amber-400 text-amber-500 opacity-30 sm:h-7.5 sm:w-7.5" aria-hidden />
+                        )}
                         <div
                           className={`my-2 flex items-center justify-center rounded-full border-2 border-dashed border-violet-200 bg-white text-violet-300 sm:my-2.5 ${AVATAR[i]}`}
                         >
@@ -158,9 +166,10 @@ export function HofLeaderboard({ candidates, me, isOpen, gens, scope, onScope, o
                       }`}
                     >
                       {i === 0 && (
-                        <span className="-mb-1 text-[22px] leading-none drop-shadow-[0_2px_4px_rgba(245,158,11,.4)] sm:text-[30px]" aria-hidden="true">
-                          👑
-                        </span>
+                        <Crown
+                          className="-mb-1 h-5.5 w-5.5 fill-amber-400 text-amber-500 drop-shadow-[0_2px_4px_rgba(245,158,11,.4)] sm:h-7.5 sm:w-7.5"
+                          aria-hidden="true"
+                        />
                       )}
                       <div className="relative my-2 sm:my-2.5">
                         <CandidateAvatar
@@ -169,8 +178,12 @@ export function HofLeaderboard({ candidates, me, isOpen, gens, scope, onScope, o
                           className={`rounded-full ${AVATAR[i]}`}
                           style={{ boxShadow: `0 0 0 4px #fff, 0 0 0 7px ${RING[i]}, 0 14px 26px -12px rgba(76,29,149,.5)` }}
                         />
-                        <span className="absolute -bottom-1 -right-1 text-[19px] leading-none sm:text-[26px]" aria-label={`อันดับ ${i + 1}`}>
-                          {MEDAL[i]}
+                        <span
+                          className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-white shadow-xs sm:h-8 sm:w-8"
+                          role="img"
+                          aria-label={`อันดับ ${i + 1}`}
+                        >
+                          <Medal className={`h-4 w-4 sm:h-5 sm:w-5 ${MEDAL_TINT[i]}`} aria-hidden />
                         </span>
                       </div>
                       <p className="line-clamp-2 text-[12.5px] font-bold leading-snug text-slate-800 sm:text-[15px]">{c.name}</p>

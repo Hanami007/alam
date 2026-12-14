@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { Award, Briefcase, Building2, MapPin, X } from 'lucide-react';
+import { Award, Briefcase, Building2, CircleCheck, Heart, MapPin, Ticket, X } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { CandidateAvatar, VoteActionButton } from './hof-parts';
 import { categoryOf, ticketsFor, TICKET_LABEL, voteButton, type HofCandidate, type HofMe, type VoteCategory } from '../hof-vote';
@@ -41,8 +41,8 @@ function MiniTicket({ cat, me, sub }: { cat: VoteCategory; me: HofMe | null; sub
         cat === 'same_generation' ? 'bg-gradient-to-r from-violet-600 to-indigo-500' : 'bg-gradient-to-r from-pink-500 to-amber-500'
       }`}
     >
-      <div className="flex w-12 shrink-0 items-center justify-center border-r-2 border-dashed border-white/55 text-xl" aria-hidden="true">
-        🎟
+      <div className="flex w-12 shrink-0 items-center justify-center border-r-2 border-dashed border-white/55" aria-hidden="true">
+        <Ticket className="h-5 w-5" aria-hidden />
       </div>
       <div className="min-w-0 px-3 py-2">
         <p className="text-[13.5px] font-bold">{ticketTitle(cat, me)}</p>
@@ -70,9 +70,7 @@ export function ConfirmVoteModal({
   return (
     <Backdrop onClose={onCancel} label="ยืนยันการโหวต">
       <div className="text-center">
-        <div className="text-4xl" aria-hidden="true">
-          🎟
-        </div>
+        <Ticket className="mx-auto h-10 w-10 text-violet-500" strokeWidth={1.5} aria-hidden />
         <h3 className="mt-2 text-xl font-black text-slate-800">ใช้ตั๋วโหวตใบนี้?</h3>
         <div className="mt-4">
           <MiniTicket cat={cat} me={me} sub="ใช้ได้ 1 ครั้งต่อรอบ" />
@@ -99,9 +97,16 @@ export function ConfirmVoteModal({
             type="button"
             onClick={onConfirm}
             disabled={busy}
-            className="h-11 flex-1 cursor-pointer rounded-full bg-gradient-to-r from-violet-600 to-pink-500 text-sm font-bold text-white shadow-[0_6px_16px_-8px_rgba(236,72,153,.7)] disabled:opacity-70"
+            className="inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-violet-600 to-pink-500 text-sm font-bold text-white shadow-[0_6px_16px_-8px_rgba(236,72,153,.7)] disabled:opacity-70"
           >
-            {busy ? 'กำลังโหวต...' : '♥ โหวตเลย'}
+            {busy ? (
+              'กำลังโหวต...'
+            ) : (
+              <>
+                <Heart className="h-4 w-4 fill-current" aria-hidden />
+                โหวตเลย
+              </>
+            )}
           </button>
         </div>
       </div>
@@ -230,9 +235,7 @@ export function VoteDoneModal({
   return (
     <Backdrop onClose={onClose} label="โหวตครบแล้ว">
       <div className="text-center">
-        <div className="text-5xl" aria-hidden="true">
-          🎉
-        </div>
+        <CircleCheck className="mx-auto h-12 w-12 text-emerald-500" strokeWidth={1.5} aria-hidden />
         <h3 className="mt-2 text-xl font-black text-slate-800">โหวตครบ {cats.length} สิทธิ์แล้ว!</h3>
         <p className="mt-1 text-sm text-slate-600">
           ขอบคุณที่ร่วมส่งกำลังใจให้ศิษย์เก่า · ได้ <b className="text-violet-600">+{cats.length * 10} แต้ม</b>

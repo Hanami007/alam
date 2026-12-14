@@ -16,6 +16,8 @@ import {
   ZoomIn,
   ZoomOut,
   Map as MapIcon,
+  House,
+  BookOpen,
   Link2,
   MessageCircle,
   Copy,
@@ -537,7 +539,7 @@ function World2DMap({
           let count = 0;
           let isSelected = false;
           let label = '';
-          let flag = '🌐';
+          let flag = '';
           let fill: string;
           let stroke: string;
 
@@ -552,7 +554,7 @@ function World2DMap({
             const c = getClusterForFeature(feature, activeClusters);
             label = c ? c.country_name : p.NAME || p.NAME_LONG || '';
             if (c) {
-              flag = c.flag || '🌐';
+              flag = c.flag || '';
               count = countryLevelClusters.find((x) => x.country_code === c.country_code)?.count ?? c.count;
               isSelected = !!selectedCluster && !selectedArea && selectedCluster.country_code === c.country_code;
             }
@@ -665,11 +667,17 @@ function World2DMap({
             transform: mousePos.x > mousePos.containerWidth - 160 ? 'translateX(-100%)' : undefined,
           }}
         >
-          <span className="text-base leading-none">{hoverInfo.flag}</span>
+          {hoverInfo.flag ? (
+            <span className="text-base leading-none">{hoverInfo.flag}</span>
+          ) : (
+            <Globe className="h-4 w-4 shrink-0" aria-hidden />
+          )}
           <div className="flex flex-col">
             <span className="whitespace-nowrap">{hoverInfo.label}</span>
-            <span className="text-[11px] font-semibold text-cyan-300">
-              {hoverInfo.count > 0 ? `👥 ${hoverInfo.count} คน • คลิกเพื่อดู` : 'ยังไม่มีศิษย์เก่า'}
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-300">
+              {hoverInfo.count > 0 ? (
+                <><Users className="h-3.5 w-3.5" aria-hidden />{hoverInfo.count} คน • คลิกเพื่อดู</>
+              ) : 'ยังไม่มีศิษย์เก่า'}
             </span>
           </div>
         </div>
@@ -685,8 +693,10 @@ function World2DMap({
             <span className="text-base leading-none">{selectedPopup.flag}</span>
             <div className="flex flex-col">
               <span>{selectedPopup.label}</span>
-              <span className="text-[11px] font-semibold text-pink-300">
-                {selectedPopup.count > 0 ? `👥 ${selectedPopup.count} คน` : 'ยังไม่มีศิษย์เก่า'}
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-pink-300">
+                {selectedPopup.count > 0 ? (
+                  <><Users className="h-3.5 w-3.5" aria-hidden />{selectedPopup.count} คน</>
+                ) : 'ยังไม่มีศิษย์เก่า'}
               </span>
             </div>
           </div>
@@ -1494,7 +1504,7 @@ export function GlobePanel({
               </div>
               <div>
                 <h1 className="text-xl sm:text-2xl font-black tracking-tight">
-                  CSMJU Global Network 🌍
+                  CSMJU Global Network
                 </h1>
                 <p className="text-xs text-cyan-300 font-semibold">
                   แผนที่เครือข่ายศิษย์ทั่วโลก • คลิกเลือกประเทศเพื่อซูมดูรายจังหวัด
@@ -1543,21 +1553,22 @@ export function GlobePanel({
           {/* Mode Tabs */}
           <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-2xl border border-slate-200/80 shadow-xs">
             {([
-              { key: 'hometown', label: '🏡 ภูมิลำเนา' },
-              { key: 'workplace', label: '💼 สถานที่ทำงาน' },
-            ] as const).map(({ key, label }) => (
+              { key: 'hometown', label: 'ภูมิลำเนา', Icon: House },
+              { key: 'workplace', label: 'สถานที่ทำงาน', Icon: Briefcase },
+            ] as const).map(({ key, label, Icon }) => (
               <button
                 key={key}
                 onClick={() => {
                   setMode(key);
                   setSelectedArea(null);
                 }}
-                className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all duration-200 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all duration-200 cursor-pointer ${
                   mode === key
                     ? 'bg-white text-indigo-700 shadow-md shadow-indigo-100'
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
+                <Icon className="h-3.5 w-3.5" aria-hidden />
                 {label}
               </button>
             ))}
@@ -1566,22 +1577,23 @@ export function GlobePanel({
           {/* Student Status Filter */}
           <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-2xl border border-slate-200/80 shadow-xs">
             {([
-              { key: 'all', label: 'ทั้งหมด' },
-              { key: 'alumni', label: '🎓 ศิษย์เก่า' },
-              { key: 'studying', label: '📚 ศิษย์ปัจจุบัน' },
-            ] as const).map(({ key, label }) => (
+              { key: 'all', label: 'ทั้งหมด', Icon: null },
+              { key: 'alumni', label: 'ศิษย์เก่า', Icon: GraduationCap },
+              { key: 'studying', label: 'ศิษย์ปัจจุบัน', Icon: BookOpen },
+            ] as const).map(({ key, label, Icon }) => (
               <button
                 key={key}
                 onClick={() => {
                   setStatusFilter(key);
                   setSelectedArea(null);
                 }}
-                className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all duration-200 cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all duration-200 cursor-pointer ${
                   statusFilter === key
                     ? 'bg-white text-indigo-700 shadow-md shadow-indigo-100'
                     : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
+                {Icon && <Icon className="h-3.5 w-3.5" aria-hidden />}
                 {label}
               </button>
             ))}
@@ -1812,11 +1824,10 @@ export function GlobePanel({
                         text-align: left;
                       ">
                         <div style="font-weight: 800; font-size: 13px; display: flex; align-items: center; gap: 6px;">
-                          <span>🏙️</span>
                           <span>${p.name_th} (3D แยกขยาย)</span>
                         </div>
                         <div style="font-size: 11px; color: #38bdf8; margin-top: 3px; font-weight: 700;">
-                          ${count > 0 ? `👥 ศิษย์เก่า ${count} ท่าน • แตะเพื่อดูรายชื่อ` : '📍 เขตแดน 3D ขยาย'}
+                          ${count > 0 ? `ศิษย์เก่า ${count} ท่าน • แตะเพื่อดูรายชื่อ` : 'เขตแดน 3D ขยาย'}
                         </div>
                       </div>
                     `;
@@ -1840,7 +1851,7 @@ export function GlobePanel({
                           <span>เขตจังหวัด${p.name_th}</span>
                         </div>
                         <div style="font-size: 11px; color: #38bdf8; margin-top: 3px; font-weight: 700;">
-                          ${count > 0 ? `👥 ศิษย์เก่า ${count} ท่าน • แตะเพื่อดูรายชื่อ` : '📍 เขตแดนจังหวัด'}
+                          ${count > 0 ? `ศิษย์เก่า ${count} ท่าน • แตะเพื่อดูรายชื่อ` : 'เขตแดนจังหวัด'}
                         </div>
                       </div>
                     `;
@@ -1863,7 +1874,7 @@ export function GlobePanel({
                         <span>ประเทศไทย (Thailand)</span>
                       </div>
                       <div style="font-size: 11px; color: #38bdf8; margin-top: 3px; font-weight: 700;">
-                        👥 ศิษย์เก่ารวม ${thaiTotal} ท่าน • คลิกเพื่อซูมดูรายจังหวัด
+                        ศิษย์เก่ารวม ${thaiTotal} ท่าน • คลิกเพื่อซูมดูรายจังหวัด
                       </div>
                     </div>
                   `;
@@ -1883,10 +1894,10 @@ export function GlobePanel({
                     text-align: left;
                   ">
                     <div style="font-weight: 800; font-size: 13px;">
-                      ${c ? c.flag + ' ' : '🌐 '}${c ? c.country_name : name}
+                      ${c ? c.flag + ' ' : ''}${c ? c.country_name : name}
                     </div>
                     <div style="font-size: 11px; color: #818cf8; margin-top: 3px; font-weight: 700;">
-                      ${count > 0 ? `👥 ศิษย์เก่า ${count} ท่าน • แตะเพื่อดู` : '🌍 คลิกเพื่อซูม'}
+                      ${count > 0 ? `ศิษย์เก่า ${count} ท่าน • แตะเพื่อดู` : 'คลิกเพื่อซูม'}
                     </div>
                   </div>
                 `;
@@ -1949,7 +1960,6 @@ export function GlobePanel({
                       box-shadow: 0 0 20px rgba(56,189,248,0.7);
                       backdrop-filter: blur(8px);
                     ">
-                      <span style="font-size: 13px;">🏙️</span>
                       <span style="font-size: 11.5px; font-weight: 900; letter-spacing: -0.2px;">กทม. และปริมณฑล (3D แยกขยาย)</span>
                       <span style="
                         background: #0f172a;
@@ -1983,7 +1993,7 @@ export function GlobePanel({
                       box-shadow: ${isCountrySel ? '0 0 16px rgba(6,182,212,0.7)' : '0 4px 12px rgba(0,0,0,0.3)'};
                       backdrop-filter: blur(6px);
                     ">
-                      <span style="font-size: 13px; line-height: 1;">${d.flag || '🌐'}</span>
+                      ${d.flag ? `<span style="font-size: 13px; line-height: 1;">${d.flag}</span>` : ''}
                       <span style="font-size: 12px; font-weight: 800; letter-spacing: -0.2px;">${d.country_name}</span>
                       <span style="
                         background: ${isCountrySel ? '#164e63' : color};
@@ -2087,10 +2097,11 @@ export function GlobePanel({
           {/* Hint */}
           {(mapView === '3d' ? globeReady : true) && (
             <div className="absolute top-4 right-4 px-3 py-1.5 rounded-full bg-slate-900/80 border border-slate-700 text-white shadow-sm backdrop-blur-sm">
-              <span className="text-xs font-semibold">
+              <span className="inline-flex items-center gap-1 text-xs font-semibold">
+                <MapIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
                 {mapView === '3d'
-                  ? '🗺️ แตะที่เขตแดนหรือหมุดจังหวัดเพื่อดูศิษย์เก่า'
-                  : '🗺️ แตะประเทศ/จังหวัดบนแผนที่ทั่วโลกเพื่อดูศิษย์เก่า'}
+                  ? 'แตะที่เขตแดนหรือหมุดจังหวัดเพื่อดูศิษย์เก่า'
+                  : 'แตะประเทศ/จังหวัดบนแผนที่ทั่วโลกเพื่อดูศิษย์เก่า'}
               </span>
             </div>
           )}
@@ -2149,7 +2160,8 @@ export function GlobePanel({
                             : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                         }`}
                       >
-                        <span>🌐 ทุกพื้นที่</span>
+                        <Globe className="h-3.5 w-3.5" aria-hidden />
+                        <span>ทุกพื้นที่</span>
                         <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
                           !selectedArea ? 'bg-indigo-800 text-white' : 'bg-slate-200 text-slate-600'
                         }`}>
@@ -2169,7 +2181,8 @@ export function GlobePanel({
                                 : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                             }`}
                           >
-                            <span>📍 {area.city}</span>
+                            <MapPin className="h-3.5 w-3.5" aria-hidden />
+                            <span>{area.city}</span>
                             <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
                               isThisArea ? 'bg-pink-800 text-white' : 'bg-slate-200 text-slate-600'
                             }`}>

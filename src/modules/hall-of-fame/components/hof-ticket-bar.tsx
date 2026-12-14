@@ -1,5 +1,6 @@
 'use client';
 
+import { Ticket } from 'lucide-react';
 import { ticketsFor, TICKET_LABEL, type HofCandidate, type HofMe, type VoteCategory } from '../hof-vote';
 
 /**
@@ -24,7 +25,7 @@ export function HofTicketBar({
     <div className="sticky top-[64px] lg:top-3 z-20 flex items-center gap-3 rounded-[20px] border border-violet-100 bg-white/90 p-2.5 shadow-[0_6px_20px_-12px_rgba(76,29,149,.35)] backdrop-blur-xl sm:p-3 lg:pr-20">
       <div className="hidden shrink-0 sm:block">
         <p className="text-sm font-bold text-slate-800">สิทธิ์โหวตของคุณ</p>
-        <p className="text-xs text-slate-500">{left ? `เหลือ ${left} จาก ${cats.length} ใบ` : 'ใช้ครบแล้ว ขอบคุณ 💜'}</p>
+        <p className="text-xs text-slate-500">{left ? `เหลือ ${left} จาก ${cats.length} ใบ` : 'ใช้ครบแล้ว ขอบคุณ'}</p>
       </div>
       <div className="flex min-w-0 flex-1 gap-2 sm:gap-2.5">
         {cats.map((cat) => {
@@ -55,12 +56,12 @@ export function HofTicketBar({
               } ${flipCategory === cat ? 'animate-hof-flip' : ''}`}
             >
               <div
-                className={`flex w-[38px] shrink-0 items-center justify-center border-r-2 border-dashed text-lg sm:w-[52px] sm:text-[22px] ${
+                className={`flex w-[38px] shrink-0 items-center justify-center border-r-2 border-dashed sm:w-[52px] ${
                   usedName ? 'border-slate-300 opacity-60 grayscale' : 'border-white/55'
                 }`}
                 aria-hidden="true"
               >
-                🎟
+                <Ticket className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden />
               </div>
               <div className={`min-w-0 flex-1 px-2 py-1.5 sm:px-3 sm:py-2 ${usedName ? 'sm:pr-[72px]' : ''}`}>
                 <p className="truncate text-[12.5px] font-bold sm:text-[13.5px]">{title}</p>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, type CSSProperties } from 'react';
-import { X } from 'lucide-react';
+import { Coins, Dices, Gem, Sparkles, X } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { RARITY_STYLE, type ShopSticker, type StickerRarity } from '../types';
 import { StickerFace } from './shop-parts';
@@ -111,7 +111,10 @@ export function GachaMachine({
           {/* ช่องหยอดเหรียญ + ราคา */}
           <div className="flex flex-col items-center gap-1">
             <span className="h-7 w-3 rounded-full bg-pink-800/50" />
-            <span className="rounded-full bg-amber-300 px-2 py-0.5 text-xs font-extrabold text-amber-900">🪙 {price}</span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-300 px-2 py-0.5 text-xs font-extrabold text-amber-900">
+              <Coins className="h-3.5 w-3.5" aria-hidden />
+              {price}
+            </span>
           </div>
 
           {/* คันโยก — กดหมุนได้เอง */}
@@ -261,15 +264,15 @@ export function GachaRevealDialog({
           </div>
 
           <div className="relative space-y-1.5">
-            <span className={`inline-block rounded-full px-3 py-1 text-xs font-extrabold ${RARITY_STYLE[r].badge}`}>
+            <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-extrabold ${RARITY_STYLE[r].badge}`}>
               {RARITY_STYLE[r].label}
-              {r === 'legendary' && ' ✨'}
-              {r === 'rare' && ' 💎'}
+              {r === 'legendary' && <Sparkles className="h-3.5 w-3.5" aria-hidden />}
+              {r === 'rare' && <Gem className="h-3.5 w-3.5" aria-hidden />}
             </span>
             <p className={`${titleClassName} text-xl font-bold text-slate-800`}>{sticker.name}</p>
             <p className="text-sm font-semibold text-slate-500">
               {/* สติกเกอร์ได้แล้วใช้ได้ไม่จำกัด (migration 035) — ได้ซ้ำจึงไม่มีชิ้นเพิ่ม มีแต่แต้มคืน */}
-              {isDuplicate ? `มีแบบนี้อยู่แล้ว คืน ${refund} แต้ม` : '🎉 แบบใหม่เข้าอัลบั้มแล้ว ใช้ได้ไม่จำกัด'}
+              {isDuplicate ? `มีแบบนี้อยู่แล้ว คืน ${refund} แต้ม` : 'แบบใหม่เข้าอัลบั้มแล้ว ใช้ได้ไม่จำกัด'}
             </p>
           </div>
 
@@ -283,9 +286,12 @@ export function GachaRevealDialog({
             <button
               onClick={onDrawAgain}
               disabled={!canDrawAgain}
-              className="rounded-2xl bg-pink-500 py-2.5 text-sm font-extrabold text-white transition-all hover:bg-pink-400 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-pink-500 py-2.5 text-sm font-extrabold text-white transition-all hover:bg-pink-400 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
             >
-              🎰 หมุนอีกรอบ · 🪙{price}
+              <Dices className="h-4 w-4" aria-hidden />
+              หมุนอีกรอบ ·
+              <Coins className="h-4 w-4" aria-hidden />
+              {price}
             </button>
           </div>
         </div>
