@@ -1749,19 +1749,24 @@ function StickersSection({ data, busy, run }: SectionProps) {
               />
             </div>
           </div>
+          {owned.length === 0 && (
+            <div className="mt-4 rounded-2xl bg-slate-50 py-6 text-center">
+              <Gift className="mx-auto mb-1 h-6 w-6 text-slate-300" strokeWidth={1.5} aria-hidden />
+              <p className="text-xs text-slate-400">ยังไม่มีสติกเกอร์ ลองหมุนตู้ก่อน</p>
+            </div>
+          )}
           <div className="mt-4 grid grid-cols-3 gap-2.5 sm:grid-cols-5 lg:grid-cols-6">
-            {data.album.map((s) => (
+            {/* โชว์เฉพาะแบบที่มีแล้ว ไม่โชว์ช่อง ??? ของที่ยังไม่ได้ */}
+            {owned.map((s) => (
               <div
                 key={s.id}
                 className={`relative flex flex-col items-center gap-1 rounded-2xl border-2 p-2.5 text-center transition-transform hover:-translate-y-1 hover:rotate-1 ${
-                  s.owned ? RARITY_STYLE[s.rarity].frame : 'border-dashed border-slate-200 bg-slate-50'
+                  RARITY_STYLE[s.rarity].frame
                 } ${freshIds.has(s.id) ? 'animate-shop-pop' : ''}`}
-                title={s.owned ? (s.placedOn ? `${s.name} · แปะให้ ${s.placedOn.name} แล้ว` : s.name) : 'ยังไม่ได้สะสม'}
+                title={s.placedOn ? `${s.name} · แปะให้ ${s.placedOn.name} แล้ว` : s.name}
               >
-                <span className={s.owned ? '' : 'opacity-20 grayscale'}>
-                  <StickerFace sticker={s} size={44} />
-                </span>
-                <span className="w-full truncate text-xs font-bold text-slate-600">{s.owned ? s.name : '???'}</span>
+                <StickerFace sticker={s} size={44} />
+                <span className="w-full truncate text-xs font-bold text-slate-600">{s.name}</span>
                 <span className={`rounded-full px-1.5 text-xs font-bold ${RARITY_STYLE[s.rarity].badge}`}>{RARITY_STYLE[s.rarity].label}</span>
                 {freshIds.has(s.id) ? (
                   <span className="absolute -right-1 -top-1 rounded-full bg-rose-500 px-1.5 text-xs font-extrabold text-white">ใหม่!</span>
