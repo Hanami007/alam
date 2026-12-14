@@ -140,7 +140,7 @@ function LoginForm() {
               type="text"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="เช่น 60010001 หรือ admin@uni.ac.th"
+              placeholder="กรอกรหัสนักศึกษา หรืออีเมลที่ใช้สมัคร"
               disabled={loading}
               className="w-full rounded-2xl border border-slate-200 bg-slate-50/60 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-100 transition-all"
             />

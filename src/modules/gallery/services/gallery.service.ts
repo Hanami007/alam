@@ -55,7 +55,8 @@ export class GalleryDbService {
 
   /**
    * ปลดล็อกทำเนียบรุ่นเมื่อตอบคำถามประจำรุ่นถูกต้อง — ดูได้ทุกรุ่น (ตัดสินใจโดยทีม 14 ธ.ค. 2569)
-   * - คำถาม/คำตอบตั้งโดยหัวหน้ารุ่นหรือแอดมิน (ms_generation_unlock_questions) — รุ่นที่ยังไม่มีคำถามปลดล็อกไม่ได้
+   * - คำถาม/คำตอบตั้งโดย Head หรือแอดมิน (ms_generation_unlock_questions รุ่นละไม่เกิน 5 ข้อ)
+   *   แต่ละคนได้คำถามสุ่ม 1 ข้อ ตรวจกับข้อของคนนั้นเท่านั้น — รุ่นที่ยังไม่มีคำถามปลดล็อกไม่ได้
    * - ได้ +10 แต้มเฉพาะรุ่นของตัวเอง (ms_users.generation_id) กันปั๊มแต้มด้วยการไล่ตอบทุกรุ่น
    */
   async unlockGeneration(
@@ -89,7 +90,7 @@ export class GalleryDbService {
           success: false,
           pointsEarned: 0,
           alreadyUnlocked: false,
-          error: 'รุ่นนี้ยังไม่ได้ตั้งคำถามปลดล็อก ต้องให้หัวหน้ารุ่นหรือผู้ดูแลระบบตั้งคำถามก่อน',
+          error: 'รุ่นนี้ยังไม่ได้ตั้งคำถามปลดล็อก ต้องรอ Head ของรุ่นหรือผู้ดูแลระบบตั้งคำถามก่อน',
         };
       }
 
@@ -99,7 +100,7 @@ export class GalleryDbService {
         const waitMin = Math.ceil((recent[0] + WRONG_ANSWER_WINDOW_MS - Date.now()) / 60000);
         return { success: false, pointsEarned: 0, alreadyUnlocked: false, error: `ตอบผิดหลายครั้งเกินไป ลองใหม่ในอีก ${waitMin} นาที` };
       }
-      if (!(await leaderService.checkUnlockAnswer(generation, answer))) {
+      if (!(await leaderService.checkUnlockAnswer(generation, answer, userId))) {
         wrongAnswers.set(attemptKey, [...recent, Date.now()]);
         return { success: false, pointsEarned: 0, alreadyUnlocked: false, error: 'คำตอบไม่ถูกต้อง ลองใหม่อีกครั้ง' };
       }

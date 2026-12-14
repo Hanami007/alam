@@ -22,11 +22,12 @@ import {
   UserCheck,
   CircleHelp,
   CircleAlert,
+  PencilLine,
 } from 'lucide-react';
+import { UnlockQuestionEditor } from '@/modules/member/components/unlock-question-editor';
 import { ParsedNasPhoto, GenerationSummary } from '@/services/nas/catalog.service';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { PhotoTagPanel } from '@/modules/gallery/components/photo-tag-panel';
-import { UnlockQuestionEditor } from '@/modules/member/components/unlock-question-editor';
 
 interface GalleryGridProps {
   currentUserId: number;
@@ -86,8 +87,24 @@ export function GalleryGrid({
   const [genUnlockSuccess, setGenUnlockSuccess] = useState<boolean>(false);
   // แต้มที่ได้จากการปลดล็อกครั้งล่าสุด — ได้เฉพาะรุ่นของตัวเอง รุ่นอื่นเป็น 0
   const [genUnlockPoints, setGenUnlockPoints] = useState<number>(0);
-  // แอดมินเปิดตัวแก้คำถามปลดล็อกของรุ่นที่เลือก (รุ่นที่ไม่มีใครเข้ามาใช้งาน แอดมินตั้งแทนหัวหน้ารุ่นได้)
-  const [showQuestionEditor, setShowQuestionEditor] = useState<boolean>(false);
+  // Head ของรุ่นที่กำลังดู / แอดมิน ตั้งคำถามปลดล็อกได้จากหน้านี้ — API ตอบ 403 ถ้าแก้รุ่นนี้ไม่ได้
+  // (รุ่นที่ไม่มี Head หรือไม่มีใครเข้ามาใช้งาน แอดมินตั้งแทนได้)
+  const [quizManage, setQuizManage] = useState<{ gen: string; count: number } | null>(null);
+  const [quizEditorOpen, setQuizEditorOpen] = useState(false);
+  const [catalogReload, setCatalogReload] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/generation/unlock-question?generation=${encodeURIComponent(selectedGen)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (alive) setQuizManage(d ? { gen: selectedGen, count: d.questions?.length ?? 0 } : null);
+      })
+      .catch(() => alive && setQuizManage(null));
+    return () => {
+      alive = false;
+    };
+  }, [selectedGen]);
+  const canManageQuiz = quizManage?.gen === selectedGen;
 
   // Lightbox
   const [lightbox, setLightbox] = useState<{
@@ -156,7 +173,7 @@ export function GalleryGrid({
     return () => {
       isMounted = false;
     };
-  }, [selectedGen, selectedSubfolder]);
+  }, [selectedGen, selectedSubfolder, catalogReload]);
 
   // Filtered photo list based on dynamic parsing (2-digit Year & 3-digit Code)
   const filteredPhotos = useMemo(() => {
@@ -201,7 +218,7 @@ export function GalleryGrid({
   }, [filteredPhotos, safePage]);
 
   const activeGenObj = generationsSummary.find((g) => g.generationLabel === selectedGen);
-  // คำถามที่หัวหน้ารุ่น/แอดมินตั้งไว้ — รุ่นที่ยังไม่ตั้ง (hasQuestion = false) ปลดล็อกไม่ได้
+  // คำถามข้อที่ผู้ใช้คนนี้ได้จากที่ Head/แอดมินตั้งไว้ — รุ่นที่ยังไม่ตั้ง (hasQuestion = false) ปลดล็อกไม่ได้
   const activeQuiz = activeGenObj?.quiz || '';
   const activeHasQuestion = !!activeGenObj?.hasQuestion;
   const isCurrentGenUnlocked = isAdmin || unlockedGenerations.includes(selectedGen);
@@ -256,6 +273,43 @@ export function GalleryGrid({
 
   return (
     <div className="space-y-6 animate-slide-up">
+      {/* ─── ตั้งคำถามปลดล็อก (Head/แอดมิน) ─────────────────────────────────── */}
+      {quizEditorOpen && canManageQuiz && (
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm animate-fade-in"
+            onClick={() => setQuizEditorOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`ตั้งคำถามปลดล็อก${selectedGen}`}
+              onClick={(e) => e.stopPropagation()}
+              className="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[28px] bg-white p-5 shadow-2xl sm:p-7"
+            >
+              <button
+                type="button"
+                onClick={() => setQuizEditorOpen(false)}
+                aria-label="ปิด"
+                className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <UnlockQuestionEditor
+                bare
+                isAdmin={isAdmin}
+                leaderGeneration={null}
+                fixedGenerationLabel={selectedGen}
+                onSaved={(count) => {
+                  setQuizManage({ gen: selectedGen, count });
+                  setCatalogReload((n) => n + 1); // คำถามในการ์ดปลดล็อกเปลี่ยนตาม
+                }}
+              />
+            </div>
+          </div>
+        </ModalPortal>
+      )}
+
       {/* ─── Lightbox Modal ────────────────────────────────────────────── */}
       {lightbox && (
         <ModalPortal>
@@ -572,71 +626,50 @@ export function GalleryGrid({
               )}
             </div>
 
-            {/* ─── ADMIN: คำถามปลดล็อกของรุ่นที่เลือก ── รุ่นที่ไม่มีหัวหน้ารุ่น/ไม่มีใครเข้ามาใช้งาน แอดมินตั้งแทนได้ */}
-            {isAdmin && activeGenObj?.generationId && (
-              <>
-                <div
-                  className={`flex flex-col gap-3 rounded-[28px] border bg-white p-5 shadow-card sm:flex-row sm:items-center sm:justify-between ${
-                    activeHasQuestion ? 'border-slate-200/90' : 'border-amber-200'
-                  }`}
-                >
-                  <div className="flex min-w-0 items-start gap-3">
-                    <div
-                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border ${
-                        activeHasQuestion
-                          ? 'border-emerald-100 bg-emerald-50 text-emerald-600'
-                          : 'border-amber-200 bg-amber-50 text-amber-600'
-                      }`}
-                    >
-                      <KeyRound className="h-5 w-5" aria-hidden />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold text-slate-900">คำถามปลดล็อกของ{selectedGen}</p>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        {activeHasQuestion ? (
-                          <>
-                            สมาชิกต้องตอบ: <span className="font-semibold text-slate-700">{activeQuiz}</span>
-                          </>
-                        ) : (
-                          'ยังไม่ได้ตั้ง สมาชิกจึงเปิดดูรุ่นนี้ไม่ได้ ถ้ารุ่นนี้ไม่มีหัวหน้ารุ่นหรือไม่มีใครเข้ามาใช้งาน ตั้งแทนได้ที่นี่'
-                        )}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowQuestionEditor((v) => !v)}
-                    aria-expanded={showQuestionEditor}
-                    className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
-                      showQuestionEditor || activeHasQuestion
-                        ? 'border border-slate-200 text-slate-700 hover:bg-slate-50'
-                        : 'bg-amber-500 text-white hover:bg-amber-600'
+            {/* ─── Head ของรุ่นนี้ / แอดมิน: ตั้งคำถามปลดล็อก ── รุ่นที่ไม่มี Head หรือไม่มีใครเข้ามาใช้งาน แอดมินตั้งแทนได้ */}
+            {canManageQuiz && quizManage && (
+              <div
+                className={`flex flex-col gap-3 rounded-[24px] border p-4 sm:flex-row sm:items-center sm:justify-between ${
+                  quizManage.count ? 'border-indigo-100 bg-indigo-50/60' : 'border-amber-200 bg-amber-50/70'
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <div
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white shadow-2xs ${
+                      quizManage.count ? 'text-indigo-600' : 'text-amber-600'
                     }`}
                   >
-                    {showQuestionEditor ? 'ปิด' : activeHasQuestion ? 'แก้คำถาม' : 'ตั้งคำถาม'}
-                  </button>
+                    <KeyRound className="h-5 w-5" aria-hidden />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">
+                      คำถามปลดล็อก{selectedGen} · ตั้งแล้ว {quizManage.count}/5 ข้อ
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      {quizManage.count
+                        ? `${isAdmin ? 'แอดมิน' : 'คุณเป็น Head'} — สมาชิกแต่ละคนได้สุ่ม 1 ข้อ ต้องตอบถูกก่อนดูภาพ`
+                        : `ยังไม่มีคำถาม สมาชิกจึงเปิดดูรุ่นนี้ไม่ได้${
+                            isAdmin ? ' — รุ่นที่ไม่มี Head หรือไม่มีใครเข้ามาใช้งาน แอดมินตั้งแทนได้ที่นี่' : ''
+                          }`}
+                    </p>
+                  </div>
                 </div>
-
-                {showQuestionEditor && (
-                  <UnlockQuestionEditor
-                    isAdmin
-                    leaderGeneration={null}
-                    fixedGeneration={{ id: activeGenObj.generationId, label: selectedGen }}
-                    onSaved={(question) =>
-                      setGenerationsSummary((prev) =>
-                        prev.map((g) =>
-                          g.generationLabel === selectedGen ? { ...g, hasQuestion: true, quiz: question } : g
-                        )
-                      )
-                    }
-                  />
-                )}
-              </>
+                <button
+                  type="button"
+                  onClick={() => setQuizEditorOpen(true)}
+                  className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow-xs cursor-pointer ${
+                    quizManage.count ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-amber-500 hover:bg-amber-600'
+                  }`}
+                >
+                  <PencilLine className="h-4 w-4" aria-hidden />
+                  {quizManage.count ? 'แก้คำถาม' : 'ตั้งคำถาม'}
+                </button>
+              </div>
             )}
 
             {/* ─── LOCKED STATE: Generation Unlock Quiz Card ───────────────── */}
             {!isCurrentGenUnlocked && activeGenObj && !activeHasQuestion && (
-              // รุ่นที่ยังไม่มีคำถาม: ปลดล็อกไม่ได้จนกว่าหัวหน้ารุ่น/แอดมินจะตั้ง (ไม่มีช่องตอบ — ตอบไปก็ไม่มีคำตอบให้เทียบ)
+              // รุ่นที่ยังไม่มีคำถาม: ปลดล็อกไม่ได้จนกว่า Head/แอดมินจะตั้ง (ไม่มีช่องตอบ — ตอบไปก็ไม่มีคำตอบให้เทียบ)
               <div className="rounded-[32px] border-2 border-slate-200 bg-slate-50 p-6 sm:p-7 shadow-xs">
                 <div className="flex items-start gap-3.5">
                   <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-slate-400 border border-slate-200">
@@ -647,8 +680,9 @@ export function GalleryGrid({
                       ทำเนียบ{selectedGen} ({activeGenObj.yearLabel}) ยังเปิดดูไม่ได้
                     </h3>
                     <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-                      รุ่นนี้ยังไม่ได้ตั้งคำถามปลดล็อก หัวหน้ารุ่นหรือผู้ดูแลระบบตั้งคำถามได้ที่หน้าอนุมัติสมาชิก
-                      {isOwnGen && ' ถ้าคุณเป็นหัวหน้ารุ่นนี้ ตั้งคำถามได้เลย'}
+                      {canManageQuiz
+                        ? 'รุ่นนี้ยังไม่ได้ตั้งคำถามปลดล็อก กดปุ่ม "ตั้งคำถาม" ด้านบนได้เลย'
+                        : 'รุ่นนี้ยังไม่ได้ตั้งคำถามปลดล็อก ต้องรอ Head ของรุ่นหรือผู้ดูแลระบบตั้งคำถามก่อน'}
                     </p>
                   </div>
                 </div>

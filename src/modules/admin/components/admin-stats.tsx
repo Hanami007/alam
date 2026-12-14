@@ -10,6 +10,7 @@ import {
   Download,
   EyeOff,
   Flag,
+  FlaskConical,
   Heart,
   HeartHandshake,
   Image as ImageIcon,
@@ -28,6 +29,8 @@ import {
   Vote,
 } from 'lucide-react';
 import type { AdminStats as AdminStatsData, CountItem } from '@/modules/admin/services/stats.service';
+import { ResearchDataPanel } from './research-data-panel';
+import { useAdminFeedback } from './admin-feedback';
 
 /**
  * แท็บ "สถิติ" — ข้อมูลจริงจาก GET /api/admin/stats
@@ -35,7 +38,7 @@ import type { AdminStats as AdminStatsData, CountItem } from '@/modules/admin/se
  * กราฟทุกตัวเป็นชุดข้อมูลเดียว ใช้สีเดียว (indigo-500 ผ่านเกณฑ์ contrast บนพื้นขาว) จึงไม่มี legend —
  * หัวกราฟบอกแล้วว่าวัดอะไร แท่งปลายมน 4px ตัวเลขใช้สีตัวหนังสือ ไม่ใช้สีแท่ง
  * ไอคอนสีในการ์ดเป็นแค่ของตกแต่ง ความหมายอยู่ที่ข้อความเสมอ
- * ชี้เมาส์ที่แท่งเพื่อดูค่า และดาวน์โหลด CSV ได้ (ใช้แทนมุมมองตาราง)
+ * ชี้เมาส์ที่แท่งเพื่อดูค่า และดาวน์โหลดเป็นรายงาน Excel ได้ (ใช้แทนมุมมองตาราง)
  */
 
 const nf = new Intl.NumberFormat('th-TH');
@@ -275,59 +278,20 @@ function AttentionChip({
   );
 }
 
-// ─── CSV ─────────────────────────────────────────────────────────────────────
+// ─── ดาวน์โหลด Excel ───────────────────────────────────────────────────────────
 
-const ENGAGEMENT_LABELS: Record<keyof AdminStatsData['engagement'], string> = {
-  publishedPosts: 'โพสต์ที่เผยแพร่',
-  comments: 'ความคิดเห็น',
-  postReactions: 'ถูกใจโพสต์',
-  commentReactions: 'ถูกใจความคิดเห็น',
-  pollVotes: 'โหวตโพล',
-  yearbookStars: 'ดาวหนังสือรุ่น',
-  hofVotesCurrentCampaign: 'โหวต HOF รอบปัจจุบัน',
-  photos: 'รูป NAS ที่มีการแท็ก',
-  postsLast30Days: 'โพสต์ใหม่ 30 วัน',
-  commentsLast30Days: 'ความคิดเห็นใหม่ 30 วัน',
-};
-
-function downloadCsv(stats: AdminStatsData) {
-  const rows: (string | number)[][] = [['หมวด', 'รายการ', 'จำนวน']];
-  const add = (section: string, label: string, value: number) => rows.push([section, label, value]);
-  const m = stats.members;
-  add('สมาชิก', 'อนุมัติแล้ว', m.approved);
-  add('สมาชิก', 'รออนุมัติ', m.pending);
-  add('สมาชิก', 'ถูกปฏิเสธ', m.rejected);
-  add('สมาชิก', 'ศิษย์เก่า', m.alumni);
-  add('สมาชิก', 'ศิษย์ปัจจุบัน', m.studying);
-  add('สมาชิก', 'ยินดีให้คำแนะนำ', m.mentors);
-  add('สมาชิก', 'อยู่ในหนังสือรุ่น', m.inYearbook);
-  add('สมาชิก', 'สมัครใหม่ 30 วัน', m.newLast30Days);
-  add('ผู้ใช้ active', 'ออนไลน์ตอนนี้ (10 นาที)', m.activeNow);
-  add('ผู้ใช้ active', 'วันนี้', m.activeToday);
-  add('ผู้ใช้ active', '7 วันล่าสุด', m.active7Days);
-  add('ผู้ใช้ active', '30 วันล่าสุด', m.activeLast30Days);
-  add('สมาชิก', 'หัวหน้ารุ่น', m.generationLeaders);
-  stats.signupsByMonth.forEach((i) => add('สมัครรายเดือน', i.label, i.count));
-  stats.byGeneration.forEach((i) => add('สมาชิกตามรุ่น', i.label, i.count));
-  stats.hometownProvinces.forEach((i) => add('จังหวัดภูมิลำเนา', i.label, i.count));
-  stats.workLocations.forEach((i) => add('สถานที่ทำงาน', i.label, i.count));
-  stats.careerTypes.forEach((i) => add('ประเภทสายงาน', i.label, i.count));
-  stats.topCompanies.forEach((i) => add('บริษัท/องค์กร', i.label, i.count));
-  (Object.keys(ENGAGEMENT_LABELS) as (keyof AdminStatsData['engagement'])[]).forEach((key) =>
-    add('กิจกรรม', ENGAGEMENT_LABELS[key], stats.engagement[key])
-  );
-  stats.topContributors.forEach((c) => add('แต้มสะสมสูงสุด', c.name, c.points));
-  add('ดูแลเนื้อหา', 'รายงานรอตรวจ', stats.moderation.pendingReports);
-  add('ดูแลเนื้อหา', 'โพสต์ที่ซ่อน', stats.moderation.hiddenPosts);
-  add('ดูแลเนื้อหา', 'ความคิดเห็นที่ซ่อน', stats.moderation.hiddenComments);
-  add('ดูแลเนื้อหา', 'คำต้องห้าม', stats.moderation.bannedKeywords);
-
-  const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-  // BOM ให้ Excel อ่านภาษาไทยถูก
-  const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+/**
+ * รายงานสถิติเป็น Excel ที่จัดหน้าแล้ว (สร้างฝั่งเซิร์ฟเวอร์ — src/modules/admin/services/stats-export.ts)
+ * hideNames: แผ่นแต้มสะสม/ข้อมูลดิบแสดงรหัสผู้ใช้แทนชื่อจริง
+ */
+async function downloadStatsExcel(hideNames: boolean) {
+  const res = await fetch(`/api/admin/stats/export${hideNames ? '?hideNames=1' : ''}`);
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'ดาวน์โหลดรายงานไม่สำเร็จ');
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'alumni-stats.xlsx';
+  const url = URL.createObjectURL(await res.blob());
   const a = document.createElement('a');
   a.href = url;
-  a.download = `alumni-stats-${stats.generatedAt.slice(0, 10)}.csv`;
+  a.download = name;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -338,6 +302,9 @@ export function AdminStats({ onNavigate }: { onNavigate?: (tab: AdminTab) => voi
   const [stats, setStats] = useState<AdminStatsData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [downloading, setDownloading] = useState(false);
+  const [hideNames, setHideNames] = useState(false);
+  const { notify } = useAdminFeedback();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -404,7 +371,7 @@ export function AdminStats({ onNavigate }: { onNavigate?: (tab: AdminTab) => voi
             <p className="mt-1 text-5xl font-extrabold tabular-nums tracking-tight">{nf.format(m.approved)}</p>
             <p className="mt-2 text-xs text-white/80">
               สมัครใหม่ <span className="font-bold text-white">+{nf.format(m.newLast30Days)}</span> คนใน 30 วัน ·
-              หัวหน้ารุ่น <span className="font-bold text-white">{nf.format(m.generationLeaders)}</span> คน
+              Head <span className="font-bold text-white">{nf.format(m.generationLeaders)}</span> คน
             </p>
 
             {/* ผู้ใช้ active — นับจากการใช้งานจริง (ไม่ใช่แค่การล็อกอิน) */}
@@ -444,7 +411,7 @@ export function AdminStats({ onNavigate }: { onNavigate?: (tab: AdminTab) => voi
             </div>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
               <p className="text-[11px] text-white/70">อัปเดต {updated} · ไม่นับบัญชีแอดมิน</p>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2 [&>*]:whitespace-nowrap">
                 <button
                   onClick={load}
                   disabled={loading}
@@ -452,11 +419,33 @@ export function AdminStats({ onNavigate }: { onNavigate?: (tab: AdminTab) => voi
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> รีเฟรช
                 </button>
-                <button
-                  onClick={() => downloadCsv(stats)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-50"
+                <label
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm hover:bg-white/25"
+                  title="แผ่นแต้มสะสมแสดงรหัสผู้ใช้แทนชื่อจริง — ใช้ตอนจะส่งต่อไฟล์"
                 >
-                  <Download className="h-3.5 w-3.5" /> ดาวน์โหลด CSV
+                  <input
+                    type="checkbox"
+                    checked={hideNames}
+                    onChange={(e) => setHideNames(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-white"
+                  />
+                  ปิดชื่อจริง
+                </label>
+                <button
+                  onClick={async () => {
+                    setDownloading(true);
+                    try {
+                      await downloadStatsExcel(hideNames);
+                    } catch (e) {
+                      notify((e as Error).message, 'error');
+                    } finally {
+                      setDownloading(false);
+                    }
+                  }}
+                  disabled={downloading}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-50 disabled:opacity-60"
+                >
+                  {downloading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} ดาวน์โหลด Excel
                 </button>
               </div>
             </div>
@@ -565,8 +554,14 @@ export function AdminStats({ onNavigate }: { onNavigate?: (tab: AdminTab) => voi
         </div>
         <p className="flex items-center gap-1.5 px-1 text-[11px] text-slate-400">
           <ImageIcon className="h-3.5 w-3.5" /> รูปภาพในระบบทั้งหมด {nf.format(e.photos)} รูป
-          <Trophy className="ml-3 h-3.5 w-3.5" /> ข้อมูลทั้งหมดในหน้านี้ดาวน์โหลดเป็น CSV ได้
+          <Trophy className="ml-3 h-3.5 w-3.5" /> ข้อมูลทั้งหมดในหน้านี้ดาวน์โหลดเป็นรายงาน Excel ได้
         </p>
+      </div>
+
+      {/* ── ข้อมูลวิจัย ─────────────────────────────────────────────── */}
+      <div className="space-y-3">
+        <SectionTitle icon={FlaskConical} title="ข้อมูลวิจัย" caption="ช่วงเก็บข้อมูล 15 ธ.ค. 2569 – 13 ม.ค. 2570" />
+        <ResearchDataPanel />
       </div>
     </div>
   );

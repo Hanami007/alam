@@ -62,7 +62,7 @@ export class NotificationDbService {
         mate.id,
         'batchmate_pending',
         'สมาชิกใหม่ในรุ่นของคุณรอการยืนยัน',
-        `${applicantName}${studentIdText} ได้สมัครเข้าสู่ระบบในรุ่นของคุณ ในฐานะหัวหน้ารุ่น ช่วยตรวจสอบและยืนยันตัวตน`,
+        `${applicantName}${studentIdText} ได้สมัครเข้าสู่ระบบในรุ่นของคุณ ในฐานะ Head ช่วยตรวจสอบและยืนยันตัวตน`,
         '/member/approvals',
         String(newUserId)
       );

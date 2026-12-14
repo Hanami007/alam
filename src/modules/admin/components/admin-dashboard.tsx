@@ -88,7 +88,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: 'สมาชิกและกิจกรรม',
     items: [
-      { id: 'members', label: 'รายชื่อสมาชิก', description: 'ค้นหา แก้สถานะ แต่งตั้งหัวหน้ารุ่น', icon: Users },
+      { id: 'members', label: 'รายชื่อสมาชิก', description: 'ค้นหา แก้สถานะ แต่งตั้ง Head', icon: Users },
       { id: 'hof', label: 'HOF ศิษย์เก่าดีเด่น', description: 'สร้างรอบโหวต ประกาศผล และดูประวัติ', icon: Vote },
       { id: 'stickers', label: 'สติกเกอร์ละลายแต้ม', description: 'รูปสติกเกอร์ในตู้สุ่มของเมนูละลายแต้ม', icon: Smile },
     ],

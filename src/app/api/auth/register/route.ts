@@ -87,6 +87,10 @@ export async function POST(req: Request) {
     // เบอร์โทร: สำหรับแอดมินติดต่อเท่านั้น ไม่เปิดเผยต่อสมาชิกคนอื่น
     // ต้องตรวจก่อนขั้นที่เขียน DB (สร้างรุ่นใหม่ด้านล่าง) — เดิมตรวจทีหลัง คำขอที่เบอร์ผิดจึงสร้างรุ่นค้างไว้ได้
     const phone = normalizePhone(body.phone);
+    // บังคับกรอกเบอร์โทรตอนสมัครทุกคน (หน้าสมัครบังคับด้วย แต่ต้องตรวจซ้ำที่นี่ กันส่งตรงมาที่ API)
+    if (!phone.error && !phone.value) {
+      return NextResponse.json({ error: 'กรุณากรอกเบอร์โทรศัพท์' }, { status: 400 });
+    }
     const contactError = facebook.error || line.error || phone.error;
     if (contactError) {
       return NextResponse.json({ error: contactError }, { status: 400 });

@@ -464,7 +464,7 @@ export function ProfileCard({
                       {user.leader_generation && (
                         <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700">
                           <Crown className="h-3.5 w-3.5" aria-hidden />
-                          หัวหน้า{user.leader_generation}
+                          Head {user.leader_generation}
                         </span>
                       )}
 

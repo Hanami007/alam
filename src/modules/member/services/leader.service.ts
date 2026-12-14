@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { pool } from '@/lib/db';
 import { notificationDbService } from '@/modules/notifications/services/notification.service';
 
@@ -16,12 +17,29 @@ export interface GenerationLeader {
   name: string;
 }
 
-export interface UnlockQuestion {
-  generationId: number;
-  generationLabel: string;
+/** คำถามปลดล็อกคลังภาพได้ไม่เกินรุ่นละเท่านี้ข้อ (DB บังคับด้วย — migration 050) */
+export const MAX_UNLOCK_QUESTIONS = 5;
+
+export interface UnlockQuestionItem {
+  position: number;
   question: string;
   acceptedAnswers: string[];
-  updatedAt: string;
+}
+
+export interface UnlockQuestionSet {
+  generationId: number;
+  generationLabel: string;
+  questions: UnlockQuestionItem[];
+  updatedAt: string | null;
+}
+
+/**
+ * ข้อที่ผู้ใช้คนนี้ได้ของรุ่นนี้ — "สุ่ม" แบบคงที่ต่อคน (hash ของ user + รุ่น) คนเดิมเห็นข้อเดิมทุกครั้ง
+ * กดรีเฟรชเพื่อเปลี่ยนไปข้อที่ง่ายกว่าไม่ได้ · ไม่ต้องเก็บตารางว่าใครได้ข้อไหน
+ */
+export function assignedIndex(userId: number, generationId: number, count: number): number {
+  if (count <= 1) return 0;
+  return createHash('sha256').update(`unlock:${userId}:${generationId}`).digest().readUInt32BE(0) % count;
 }
 
 /** เทียบคำตอบแบบไม่สนช่องว่าง ตัวพิมพ์ และจุด/ขีด เช่น "อ. สมชาย" = "อ.สมชาย" = "อสมชาย" */
@@ -72,7 +90,7 @@ export class LeaderService {
       );
       const t = target[0];
       if (!t) throw new Error('ไม่พบสมาชิก');
-      if (t.role === 'admin') throw new Error('บัญชีแอดมินมีสิทธิ์ทุกอย่างอยู่แล้ว ไม่ต้องเป็นหัวหน้ารุ่น');
+      if (t.role === 'admin') throw new Error('บัญชีแอดมินมีสิทธิ์ทุกอย่างอยู่แล้ว ไม่ต้องเป็น Head');
       if (t.status !== 'approved') throw new Error('แต่งตั้งได้เฉพาะสมาชิกที่อนุมัติแล้ว');
       if (!t.generation_id) throw new Error('สมาชิกคนนี้ยังไม่ได้ระบุรุ่น');
 
@@ -108,7 +126,7 @@ export class LeaderService {
         .createNotification(
           userId,
           'system',
-          `คุณได้รับแต่งตั้งเป็นหัวหน้า${t.generation}`,
+          `คุณได้รับแต่งตั้งเป็น Head ${t.generation}`,
           'ยืนยันสมาชิกใหม่ของรุ่น และตั้งคำถามปลดล็อกคลังภาพของรุ่นได้ที่เมนู "จัดการรุ่น"',
           '/member/approvals'
         )
@@ -140,79 +158,113 @@ export class LeaderService {
     return true;
   }
 
-  // ─── คำถามปลดล็อกคลังภาพ ────────────────────────────────────────────────
+  // ─── คำถามปลดล็อกคลังภาพ (รุ่นละไม่เกิน 5 ข้อ สุ่มให้คนละ 1 ข้อ) ─────────────────────
 
-  async getQuestion(generationId: number): Promise<UnlockQuestion | null> {
-    try {
-      const { rows } = await pool.query(
-        `SELECT q.generation_id, g.label, q.question, q.accepted_answers, q.updated_at
-         FROM ms_generation_unlock_questions q JOIN ms_generations g ON g.id = q.generation_id
-         WHERE q.generation_id = $1`,
+  /** คำถามทั้งหมดของรุ่น (รวมคำตอบ — ใช้เฉพาะหน้าที่หัวหน้ารุ่น/แอดมินแก้ได้) */
+  async getQuestions(generationId: number): Promise<UnlockQuestionSet> {
+    const [{ rows: gen }, { rows }] = await Promise.all([
+      pool.query(`SELECT id, label FROM ms_generations WHERE id = $1`, [generationId]),
+      pool.query(
+        `SELECT position, question, accepted_answers, updated_at FROM ms_generation_unlock_questions
+         WHERE generation_id = $1 ORDER BY position`,
         [generationId]
-      );
-      const r = rows[0];
-      return r
-        ? { generationId: r.generation_id, generationLabel: r.label, question: r.question, acceptedAnswers: r.accepted_answers, updatedAt: r.updated_at }
-        : null;
-    } catch {
-      return null;
-    }
+      ),
+    ]);
+    return {
+      generationId,
+      generationLabel: gen[0]?.label ?? '',
+      questions: rows.map((r) => ({ position: r.position, question: r.question, acceptedAnswers: r.accepted_answers })),
+      updatedAt: rows.reduce<string | null>((max, r) => (!max || r.updated_at > max ? r.updated_at : max), null),
+    };
   }
 
-  /** คำถามของทุกรุ่น ตาม label ("รุ่น 28") — ใช้แทนคำถามตายตัวในคลังภาพ (ไม่ส่งคำตอบออกไป) */
-  async getQuestionsByLabel(): Promise<Map<string, string>> {
+  async generationIdByLabel(label: string): Promise<number | null> {
+    const { rows } = await pool.query(`SELECT id FROM ms_generations WHERE label = $1`, [label]);
+    return rows[0]?.id ?? null;
+  }
+
+  /**
+   * คำถามที่ผู้ใช้คนนี้ได้ของแต่ละรุ่น ตาม label ("รุ่น 28") — หน้าคลังภาพใช้แสดง (ไม่ส่งคำตอบออกไป)
+   * แต่ละคนได้ข้อเดิมเสมอ (ตราบที่จำนวนข้อของรุ่นไม่เปลี่ยน)
+   */
+  async getQuestionsByLabel(userId: number): Promise<Map<string, string>> {
     try {
       const { rows } = await pool.query(
-        `SELECT g.label, q.question FROM ms_generation_unlock_questions q
-         JOIN ms_generations g ON g.id = q.generation_id`
+        `SELECT g.id, g.label, array_agg(q.question ORDER BY q.position) AS questions
+         FROM ms_generation_unlock_questions q JOIN ms_generations g ON g.id = q.generation_id
+         GROUP BY g.id, g.label`
       );
-      return new Map(rows.map((r) => [r.label, r.question]));
+      return new Map(rows.map((r) => [r.label, r.questions[assignedIndex(userId, r.id, r.questions.length)]]));
     } catch {
       return new Map();
     }
   }
 
-  async setQuestion(generationId: number, question: string, answers: string[], actorId: number): Promise<void> {
-    const cleanQuestion = question.trim();
-    const cleanAnswers = [...new Set(answers.map((a) => a.trim()).filter(Boolean))];
-    if (!cleanQuestion) throw new Error('กรุณากรอกคำถาม');
-    if (cleanQuestion.length > 200) throw new Error('คำถามต้องไม่เกิน 200 ตัวอักษร');
-    if (cleanAnswers.length === 0) throw new Error('กรุณากรอกคำตอบที่ถูกต้องอย่างน้อย 1 คำตอบ');
-    if (cleanAnswers.length > 10) throw new Error('ใส่คำตอบที่ยอมรับได้ไม่เกิน 10 แบบ');
+  /** แทนชุดคำถามของรุ่นทั้งชุด (1–5 ข้อ) — แถวที่คำถามว่างถูกข้าม */
+  async setQuestions(
+    generationId: number,
+    items: { question: string; answers: string[] }[],
+    actorId: number
+  ): Promise<void> {
+    const clean = items
+      .map((it) => ({
+        question: String(it.question ?? '').trim(),
+        answers: [...new Set((it.answers ?? []).map((a) => String(a ?? '').trim()).filter(Boolean))],
+      }))
+      .filter((it) => it.question || it.answers.length);
+    if (clean.length === 0) throw new Error('กรุณาตั้งคำถามอย่างน้อย 1 ข้อ');
+    if (clean.length > MAX_UNLOCK_QUESTIONS) throw new Error(`ตั้งคำถามได้ไม่เกิน ${MAX_UNLOCK_QUESTIONS} ข้อ`);
+    clean.forEach((it, i) => {
+      const n = `ข้อ ${i + 1}: `;
+      if (!it.question) throw new Error(`${n}กรุณากรอกคำถาม`);
+      if (it.question.length > 200) throw new Error(`${n}คำถามต้องไม่เกิน 200 ตัวอักษร`);
+      if (it.answers.length === 0) throw new Error(`${n}กรุณากรอกคำตอบที่ถูกต้องอย่างน้อย 1 คำตอบ`);
+      if (it.answers.length > 10) throw new Error(`${n}ใส่คำตอบที่ยอมรับได้ไม่เกิน 10 แบบ`);
+    });
 
-    await pool.query(
-      `INSERT INTO ms_generation_unlock_questions (generation_id, question, accepted_answers, updated_by)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (generation_id) DO UPDATE
-         SET question = EXCLUDED.question, accepted_answers = EXCLUDED.accepted_answers,
-             updated_by = EXCLUDED.updated_by, updated_at = now()`,
-      [generationId, cleanQuestion, cleanAnswers, actorId]
-    );
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`DELETE FROM ms_generation_unlock_questions WHERE generation_id = $1`, [generationId]);
+      for (const [i, it] of clean.entries()) {
+        await client.query(
+          `INSERT INTO ms_generation_unlock_questions (generation_id, position, question, accepted_answers, updated_by)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [generationId, i + 1, it.question, it.answers, actorId]
+        );
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   /**
-   * ตรวจคำตอบปลดล็อกรุ่น (ตาม label "รุ่น 28")
-   * - รุ่นที่ยังไม่มีคำถาม: ผ่าน (เหมือนเดิมก่อนมีระบบนี้)
-   * - มีคำถาม: ผ่านเมื่อคำตอบตรงกับคำตอบใดคำตอบหนึ่งที่ยอมรับ
+   * ตรวจคำตอบปลดล็อกรุ่น (ตาม label "รุ่น 28") กับคำถามข้อที่ผู้ใช้คนนี้ได้
+   * - รุ่นที่ยังไม่มีคำถาม: ไม่ผ่าน — คลังภาพทุกรุ่นเปิดให้สมาชิกทุกคนขอดูได้ คำถามจึงเป็นด่านเดียว
+   *   ต้องให้ Head หรือแอดมินตั้งคำถามก่อน (gallery.service ตอบข้อความนี้ก่อนถึงตรงนี้อยู่แล้ว)
+   * - มีคำถาม: ผ่านเมื่อคำตอบตรงกับคำตอบใดคำตอบหนึ่งที่ยอมรับของข้อนั้น
    */
-  async checkUnlockAnswer(generationLabel: string, answer: string): Promise<boolean> {
-    let accepted: string[] | null = null;
+  async checkUnlockAnswer(generationLabel: string, answer: string, userId: number): Promise<boolean> {
+    let set: { id: number; answers: string[][] } | null = null;
     try {
       const { rows } = await pool.query(
-        `SELECT q.accepted_answers FROM ms_generation_unlock_questions q
-         JOIN ms_generations g ON g.id = q.generation_id
-         WHERE g.label = $1`,
+        `SELECT g.id, array_agg(array_to_json(q.accepted_answers) ORDER BY q.position) AS answers
+         FROM ms_generation_unlock_questions q JOIN ms_generations g ON g.id = q.generation_id
+         WHERE g.label = $1 GROUP BY g.id`,
         [generationLabel]
       );
-      accepted = rows[0]?.accepted_answers ?? null;
+      set = rows[0] ? { id: rows[0].id, answers: rows[0].answers } : null;
     } catch (err) {
       // DB พัง = ไม่ผ่าน (เดิมถือว่า "ไม่มีคำถาม" แล้วปล่อยปลดล็อกได้)
       console.error('[LeaderService] checkUnlockAnswer error:', err);
       return false;
     }
-    // รุ่นที่ยังไม่ได้ตั้งคำถาม = ปลดล็อกไม่ได้ (ตัดสินใจโดยทีม 14 ธ.ค. 2569)
-    // เดิมตอบ true ทำให้พิมพ์อะไรก็ผ่าน — พอเปิดคลังภาพให้ดูทุกรุ่น ทุกคนจะเปิดดูรูปทุกรุ่นได้ทันทีโดยไม่ต้องรู้คำตอบ
-    if (!accepted || accepted.length === 0) return false;
+    if (!set || set.answers.length === 0) return false;
+    const accepted = set.answers[assignedIndex(userId, set.id, set.answers.length)];
     const given = normalizeAnswer(answer);
     return given.length > 0 && accepted.some((a) => normalizeAnswer(a) === given);
   }

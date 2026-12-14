@@ -40,13 +40,13 @@ export async function GET(req: Request) {
     const [photos, rawGenerations, leaderQuestions, unlocked, generationIds] = await Promise.all([
       nasCatalogService.getPhotosForGeneration(genNum, subfolder),
       nasCatalogService.getGenerationsSummary(),
-      leaderService.getQuestionsByLabel(),
+      leaderService.getQuestionsByLabel(user.id),
       user.role === 'admin' ? Promise.resolve(true) : galleryDbService.hasUnlockedGeneration(user.id, genNum),
       pool.query(`SELECT id, gen_number FROM ms_generations`),
     ]);
     // id รุ่นใน DB — แอดมินใช้ตั้งคำถามของรุ่นจากหน้าคลังภาพ (/api/generation/unlock-question ต้องการ generationId)
     const idByNumber = new Map<number, number>(generationIds.rows.map((r) => [r.gen_number, r.id]));
-    // คำถามปลดล็อกที่หัวหน้ารุ่น/แอดมินตั้งไว้ (ส่งแค่คำถาม ไม่ส่งคำตอบ)
+    // คำถามปลดล็อกที่ Head/แอดมินตั้งไว้ — ข้อที่ผู้ใช้คนนี้ได้จากการสุ่ม (ส่งแค่คำถาม ไม่ส่งคำตอบ)
     // รุ่นที่ยังไม่ตั้ง: ไม่ส่งคำถามตั้งต้นของ catalog — ไม่มีคำตอบเก็บไว้ แสดงไปก็ตอบไม่ได้
     const generations = rawGenerations.map((g) => {
       const question = leaderQuestions.get(g.generationLabel);
