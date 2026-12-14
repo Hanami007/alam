@@ -13,7 +13,9 @@ import {
   MapPin,
   Clock,
   ArrowRight,
-  AlertCircle
+  AlertCircle,
+  KeyRound,
+  UserCheck,
 } from 'lucide-react';
 import Link from 'next/link';
 import { UnlockQuestionEditor } from '@/modules/member/components/unlock-question-editor';
@@ -29,6 +31,8 @@ export default function MemberApprovalsPage() {
   const [generations, setGenerations] = useState<{ id: number; label: string }[]>([]);
   const [actionLoadingId, setActionLoadingId] = useState<number | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  // แท็บด้านบน: ยืนยันสมาชิกใหม่ / ตั้งคำถามปลดล็อกคลังภาพ (แยกกัน ไม่ต้องเลื่อนผ่านอีกส่วน)
+  const [tab, setTab] = useState<'approvals' | 'questions'>('approvals');
 
   async function loadData(showLoading = false) {
     if (showLoading) setLoading(true);
@@ -124,7 +128,7 @@ export default function MemberApprovalsPage() {
             <div className="space-y-2">
               <div className="inline-flex items-center gap-2 rounded-full bg-white/10 backdrop-blur-md px-3.5 py-1 text-xs font-semibold text-indigo-200 border border-white/15">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                <span>{isAdmin ? 'ผู้ดูแลระบบ · ทุกรุ่น' : `หัวหน้ารุ่น ${userGen ? `(${userGen})` : ''}`}</span>
+                <span>{isAdmin ? 'ผู้ดูแลระบบ · ทุกรุ่น' : `Head ${userGen ? `(${userGen})` : ''}`}</span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
                 จัดการรุ่น
@@ -153,8 +157,44 @@ export default function MemberApprovalsPage() {
           </div>
         )}
 
+        {/* แท็บ: ยืนยันสมาชิก / ตั้งคำถามปลดล็อก */}
+        {!notLeaderMessage && (isAdmin || leaderGeneration) && (
+          <div role="tablist" aria-label="จัดการรุ่น" className="flex gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-xs">
+            {(
+              [
+                { id: 'approvals', label: 'ยืนยันสมาชิกใหม่', short: 'ยืนยันสมาชิก', icon: UserCheck, badge: batchmates.length ? String(batchmates.length) : null },
+                { id: 'questions', label: 'คำถามปลดล็อกคลังภาพ', short: 'ตั้งคำถาม', icon: KeyRound, badge: null },
+              ] as const
+            ).map((t) => {
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setTab(t.id)}
+                  className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold transition-colors cursor-pointer sm:text-sm ${
+                    active ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <t.icon className="h-4 w-4 shrink-0" />
+                  {/* มือถือใช้ชื่อสั้น ไม่ให้ตัดบรรทัดกลางคำ */}
+                  <span className="whitespace-nowrap sm:hidden">{t.short}</span>
+                  <span className="hidden whitespace-nowrap sm:inline">{t.label}</span>
+                  {t.badge && (
+                    <span className={`rounded-full px-2 py-0.5 text-[11px] ${active ? 'bg-white/25 text-white' : 'bg-rose-500 text-white'}`}>
+                      {t.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* Content Section */}
-        {!notLeaderMessage && (
+        {!notLeaderMessage && tab === 'approvals' && (
         <div className="rounded-[32px] border border-slate-200/80 bg-white p-6 sm:p-8 shadow-xs space-y-5">
           <div className="flex items-center justify-between border-b border-slate-100 pb-4">
             <div className="flex items-center gap-2.5">
@@ -284,7 +324,7 @@ export default function MemberApprovalsPage() {
         )}
 
         {/* คำถามปลดล็อกคลังภาพ — หัวหน้ารุ่น (รุ่นตัวเอง) และแอดมิน (เลือกรุ่น) */}
-        {!loading && (isAdmin || leaderGeneration) && (
+        {!loading && tab === 'questions' && (isAdmin || leaderGeneration) && (
           <UnlockQuestionEditor isAdmin={isAdmin} leaderGeneration={leaderGeneration} generations={generations} />
         )}
       </div>

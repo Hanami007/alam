@@ -38,7 +38,7 @@ export async function GET() {
         pendingBatchmates: [],
         isAdmin: false,
         leaderGeneration: null,
-        message: 'เฉพาะหัวหน้ารุ่นเท่านั้นที่ยืนยันสมาชิกใหม่ได้ ติดต่อผู้ดูแลระบบหากต้องการเป็นหัวหน้ารุ่น',
+        message: 'เฉพาะ Head เท่านั้นที่ยืนยันสมาชิกใหม่ได้ ติดต่อผู้ดูแลระบบหากต้องการเป็น Head',
       });
     }
 

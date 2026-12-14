@@ -42,7 +42,8 @@ export class GalleryDbService {
 
   /**
    * ปลดล็อกทำเนียบรุ่นเมื่อตอบคำถามประจำรุ่นถูกต้อง (+10 แต้ม)
-   * คำถาม/คำตอบตั้งโดยหัวหน้ารุ่น (ms_generation_unlock_questions) — รุ่นที่ยังไม่มีคำถามปลดล็อกได้เลย
+   * คำถาม/คำตอบตั้งโดยหัวหน้ารุ่น (ms_generation_unlock_questions รุ่นละไม่เกิน 5 ข้อ) แต่ละคนได้คำถามสุ่ม 1 ข้อ
+   * ตรวจกับข้อของคนนั้นเท่านั้น — รุ่นที่ยังไม่มีคำถามปลดล็อกได้เลย
    */
   async unlockGeneration(
     userId: number,
@@ -76,7 +77,7 @@ export class GalleryDbService {
         const waitMin = Math.ceil((recent[0] + WRONG_ANSWER_WINDOW_MS - Date.now()) / 60000);
         return { success: false, pointsEarned: 0, alreadyUnlocked: false, error: `ตอบผิดหลายครั้งเกินไป ลองใหม่ในอีก ${waitMin} นาที` };
       }
-      if (!(await leaderService.checkUnlockAnswer(generation, answer))) {
+      if (!(await leaderService.checkUnlockAnswer(generation, answer, userId))) {
         wrongAnswers.set(attemptKey, [...recent, Date.now()]);
         return { success: false, pointsEarned: 0, alreadyUnlocked: false, error: 'คำตอบไม่ถูกต้อง ลองใหม่อีกครั้ง' };
       }

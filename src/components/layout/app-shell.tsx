@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { ReactNode } from 'react';
+import { ResearchTracker } from './research-tracker';
 import {
   USER_POINTS_UPDATED_EVENT,
   NOTIFICATION_ADDED_EVENT,
@@ -376,6 +377,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="relative min-h-screen bg-background">
+      {/* บันทึก "เข้าใช้ระบบ" เพื่อการวิจัย + ประกาศการใช้ข้อมูล (ครั้งเดียวจนกว่าจะกดรับทราบ) */}
+      <ResearchTracker />
       {/* Decorative background gradients */}
       <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
         <div className="decor-blob-primary fixed right-10 top-20 h-80 w-80 opacity-40" />

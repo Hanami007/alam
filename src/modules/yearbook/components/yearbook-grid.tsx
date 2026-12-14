@@ -829,7 +829,7 @@ export function YearbookGrid() {
                     {alumnus.isGenerationLeader && (
                       <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
                         <Crown className="h-3.5 w-3.5" aria-hidden />
-                        หัวหน้ารุ่น
+                        Head
                       </span>
                     )}
                     {isMe && (

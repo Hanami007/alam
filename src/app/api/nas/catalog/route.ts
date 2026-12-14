@@ -1,3 +1,4 @@
+import { getCurrentUser } from '@/lib/auth';
 import { nasCatalogService } from '@/services/nas/catalog.service';
 import { leaderService } from '@/modules/member/services/leader.service';
 import { publicErrorMessage } from '@/lib/api-error';
@@ -14,12 +15,13 @@ export async function GET(req: Request) {
 
     const genNum = parseInt(genParam.replace(/[^0-9]/g, ''), 10) || 20;
 
+    const user = await getCurrentUser();
     const [photos, rawGenerations, leaderQuestions] = await Promise.all([
       nasCatalogService.getPhotosForGeneration(genNum, subfolder),
       nasCatalogService.getGenerationsSummary(),
-      leaderService.getQuestionsByLabel(),
+      leaderService.getQuestionsByLabel(user?.id ?? 0),
     ]);
-    // คำถามปลดล็อกที่หัวหน้ารุ่นตั้งไว้ แทนคำถามตั้งต้นของ catalog (ส่งแค่คำถาม ไม่ส่งคำตอบ)
+    // คำถามปลดล็อกที่หัวหน้ารุ่นตั้งไว้ (ข้อที่ผู้ใช้คนนี้ได้จากการสุ่ม) แทนคำถามตั้งต้นของ catalog — ส่งแค่คำถาม ไม่ส่งคำตอบ
     const generations = rawGenerations.map((g) => ({
       ...g,
       quiz: leaderQuestions.get(g.generationLabel) ?? g.quiz,

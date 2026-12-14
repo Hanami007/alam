@@ -56,6 +56,7 @@ import {
 } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
+import { RESEARCH_NOTICE_TEXT } from '@/modules/research/research-notice';
 
 const PRESET_AVATARS = [
   'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
@@ -306,7 +307,11 @@ export default function RegisterPage() {
       return;
     }
 
-    // ตรวจช่องทางติดต่อ/เบอร์โทรก่อนส่ง (ฝั่ง API ตรวจซ้ำด้วยกติกาเดียวกัน)
+    // ตรวจช่องทางติดต่อ/เบอร์โทรก่อนส่ง (ฝั่ง API ตรวจซ้ำด้วยกติกาเดียวกัน) — เบอร์โทรบังคับกรอก
+    if (!phone.trim()) {
+      setError('กรุณากรอกเบอร์โทรศัพท์');
+      return;
+    }
     const contactError =
       normalizePhone(phone).error || normalizeFacebook(facebookUrl).error || normalizeLineId(lineId).error;
     if (contactError) {
@@ -891,11 +896,13 @@ export default function RegisterPage() {
                   {/* เบอร์โทร — ไม่มี toggle เปิดเผย แอดมินเห็นเท่านั้น (ดู src/lib/phone.ts) */}
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-slate-300 flex flex-wrap items-center gap-1.5">
-                      <Phone className="h-3.5 w-3.5 text-indigo-400" /> เบอร์โทรศัพท์ (ไม่บังคับ)
+                      <Phone className="h-3.5 w-3.5 text-indigo-400" /> เบอร์โทรศัพท์ <span className="text-rose-400">*</span>
                       <span className="font-normal text-slate-400">(เห็นเฉพาะแอดมินเท่านั้น ไม่เปิดเผยต่อสมาชิกคนอื่น)</span>
                     </label>
                     <input
                       type="tel"
+                      required
+                      aria-required="true"
                       inputMode="numeric"
                       autoComplete="tel-national"
                       maxLength={PHONE_INPUT_MAX_LENGTH}
@@ -1158,7 +1165,7 @@ export default function RegisterPage() {
                       <div className="flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-xs font-bold text-white">
-                            การยินยอมให้ตรวจสอบและยืนยันตัวตน (Peer & Admin Verification)
+                            การยินยอมให้ตรวจสอบและยืนยันตัวตน และการใช้ข้อมูลเพื่อการวิจัย
                           </span>
                           <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 border border-rose-500/30">
                             จำเป็น *
@@ -1166,6 +1173,9 @@ export default function RegisterPage() {
                         </div>
                         <p className="text-xs text-slate-400 leading-relaxed">
                           ข้าพเจ้ายินยอมให้ส่งข้อมูลการสมัคร (ชื่อ, รหัสนักศึกษา, รุ่น) แจ้งเตือนไปยังผู้ดูแลระบบและเพื่อนร่วมรุ่นเพื่อทำการตรวจสอบและยืนยันสถานะความเป็นนักศึกษา/ศิษย์เก่า
+                        </p>
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                          และรับทราบว่า{RESEARCH_NOTICE_TEXT}
                         </p>
                         <button
                           type="button"

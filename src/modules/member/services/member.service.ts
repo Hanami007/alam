@@ -50,7 +50,7 @@ export class MemberDbService {
       }
       const leaderOf = await leaderService.getLeaderGeneration(approver[0].id);
       if (!leaderOf || leaderOf.id !== applicant[0].generation_id) {
-        throw new Error('เฉพาะหัวหน้ารุ่นของผู้สมัครหรือผู้ดูแลระบบเท่านั้นที่ยืนยันตัวตนได้');
+        throw new Error('เฉพาะ Head ของผู้สมัครหรือผู้ดูแลระบบเท่านั้นที่ยืนยันตัวตนได้');
       }
     }
 
@@ -63,7 +63,7 @@ export class MemberDbService {
     );
     if (!updated.length) throw new Error('สถานะผู้สมัครเปลี่ยนไปแล้ว กรุณารีเฟรชหน้า');
 
-    const approverLabel = isAdmin ? 'ผู้ดูแลระบบ' : 'หัวหน้ารุ่น';
+    const approverLabel = isAdmin ? 'ผู้ดูแลระบบ' : 'Head';
     await pool.query(
       `INSERT INTO tr_user_verifications (user_id, verified_by, source, status, remark)
        VALUES ($1, $2, $3, 'approved', $4)`,
@@ -89,8 +89,8 @@ export class MemberDbService {
         await notificationDbService.createNotification(
           admin.id,
           'system',
-          'หัวหน้ารุ่นยืนยันสมาชิกแล้ว',
-          `${approver[0].name} (หัวหน้ารุ่น) ได้ยืนยันตัวตน ${applicant[0].name} เรียบร้อยแล้ว`,
+          'Head ยืนยันสมาชิกแล้ว',
+          `${approver[0].name} (Head) ได้ยืนยันตัวตน ${applicant[0].name} เรียบร้อยแล้ว`,
           '/member/approvals'
         );
       }

@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     console.error('[API /api/admin/generation-leaders POST] Error:', err);
     // ข้อความจาก leaderService.appoint เป็นข้อความสำหรับผู้ใช้อยู่แล้ว
-    return NextResponse.json({ error: publicErrorMessage(err, 'แต่งตั้งหัวหน้ารุ่นไม่สำเร็จ') }, { status: 400 });
+    return NextResponse.json({ error: publicErrorMessage(err, 'แต่งตั้ง Head ไม่สำเร็จ') }, { status: 400 });
   }
 }
 
@@ -51,7 +51,7 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'ไม่พบรหัสสมาชิก' }, { status: 400 });
     }
     const removed = await leaderService.remove(id, admin.id);
-    if (!removed) return NextResponse.json({ error: 'สมาชิกคนนี้ไม่ได้เป็นหัวหน้ารุ่น' }, { status: 404 });
+    if (!removed) return NextResponse.json({ error: 'สมาชิกคนนี้ไม่ได้เป็น Head' }, { status: 404 });
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error('[API /api/admin/generation-leaders DELETE] Error:', err);

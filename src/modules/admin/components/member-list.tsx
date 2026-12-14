@@ -76,7 +76,7 @@ function uniqueSorted(values: (string | null)[], compare?: (a: string, b: string
 
 /** ดาวน์โหลดรายชื่อที่กรองอยู่เป็น CSV (มี BOM ให้ Excel อ่านภาษาไทยได้) — เบอร์โทรรวมอยู่ด้วย ใช้ภายในแอดมินเท่านั้น */
 function downloadMembersCsv(list: AdminMember[]) {
-  const header = ['รหัสนักศึกษา', 'ชื่อ', 'อีเมล', 'เบอร์โทร', 'รุ่น', 'สถานะการศึกษา', 'หัวหน้ารุ่น', 'สถานะบัญชี', 'จังหวัด', 'สายงาน', 'บริษัท', 'ตำแหน่ง', 'แต้ม', 'สมัครเมื่อ'];
+  const header = ['รหัสนักศึกษา', 'ชื่อ', 'อีเมล', 'เบอร์โทร', 'รุ่น', 'สถานะการศึกษา', 'Head', 'สถานะบัญชี', 'จังหวัด', 'สายงาน', 'บริษัท', 'ตำแหน่ง', 'แต้ม', 'สมัครเมื่อ'];
   const rows = list.map((m) => [
     m.studentId ?? '', m.name, m.email ?? '', m.phone ?? '', m.generation ?? '',
     memberTypeLabel(m),
@@ -267,7 +267,7 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
     studentIdPrefix.replace(/\D/g, '') && { label: `รหัสขึ้นต้น ${studentIdPrefix.replace(/\D/g, '')}`, clear: () => setStudentIdPrefix('') },
     provinceFilter !== 'all' && { label: `จังหวัด: ${provinceFilter}`, clear: () => setProvinceFilter('all') },
     careerFilter !== 'all' && { label: `สายงาน: ${careerFilter}`, clear: () => setCareerFilter('all') },
-    leaderOnly && { label: '👑 หัวหน้ารุ่น', clear: () => setLeaderOnly(false) },
+    leaderOnly && { label: '👑 Head', clear: () => setLeaderOnly(false) },
     phoneFilter !== 'all' && { label: phoneFilter === 'has' ? 'มีเบอร์โทร' : 'ไม่มีเบอร์โทร', clear: () => setPhoneFilter('all') },
   ].filter(Boolean) as { label: string; clear: () => void }[];
 
@@ -374,7 +374,7 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
               leaderOnly ? 'border-amber-300 bg-amber-50 text-amber-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
             }`}
           >
-            👑 หัวหน้ารุ่น
+            👑 Head
           </button>
         </div>
 
@@ -471,7 +471,7 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
                     </span>
                     {m.isGenerationLeader && (
                       <span className="ml-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700">
-                        👑 หัวหน้ารุ่น
+                        👑 Head
                       </span>
                     )}
                   </div>
@@ -581,7 +581,7 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
                   </span>
                   {m.isGenerationLeader && (
                     <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700">
-                      👑 หัวหน้ารุ่น
+                      👑 Head
                     </span>
                   )}
                   <span
@@ -783,28 +783,28 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
               return (
                 <div className="rounded-2xl border border-amber-100 bg-amber-50/50 p-3.5 space-y-2">
                   <p className="flex items-center gap-1.5 text-[11px] font-bold text-amber-700 uppercase tracking-wider">
-                    <Crown className="h-3.5 w-3.5" /> หัวหน้ารุ่น
+                    <Crown className="h-3.5 w-3.5" /> Head
                   </p>
                   {selectedMember.isGenerationLeader ? (
                     <>
                       <p className="text-xs text-slate-600">
-                        เป็นหัวหน้า<b>{selectedMember.generation}</b> — ยืนยันสมาชิกใหม่และตั้งคำถามคลังภาพของรุ่นได้
+                        เป็น Head <b>{selectedMember.generation}</b> — ยืนยันสมาชิกใหม่และตั้งคำถามคลังภาพของรุ่นได้
                       </p>
                       <button
                         disabled={savingLeader}
                         onClick={() => handleToggleLeader(false)}
                         className="w-full py-2 rounded-xl border border-slate-200 bg-white text-xs font-extrabold text-slate-600 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
                       >
-                        {savingLeader ? 'กำลังบันทึก...' : 'ถอดจากหัวหน้ารุ่น'}
+                        {savingLeader ? 'กำลังบันทึก...' : 'ถอดจาก Head'}
                       </button>
                     </>
                   ) : canAppoint ? (
                     <>
                       <p className="text-xs text-slate-600">
                         {currentLeader ? (
-                          <>หัวหน้า{selectedMember.generation}ตอนนี้คือ <b>{currentLeader.name}</b> — แต่งตั้งคนนี้จะแทนที่คนเดิม</>
+                          <>Head {selectedMember.generation} ตอนนี้คือ <b>{currentLeader.name}</b> — แต่งตั้งคนนี้จะแทนที่คนเดิม</>
                         ) : (
-                          <>{selectedMember.generation}ยังไม่มีหัวหน้ารุ่น</>
+                          <>{selectedMember.generation} ยังไม่มี Head</>
                         )}
                       </p>
                       <button
@@ -812,7 +812,7 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
                         onClick={() => handleToggleLeader(true)}
                         className="w-full py-2 rounded-xl bg-amber-500 text-xs font-extrabold text-white hover:bg-amber-600 disabled:opacity-50 cursor-pointer"
                       >
-                        {savingLeader ? 'กำลังบันทึก...' : `👑 แต่งตั้งเป็นหัวหน้า${selectedMember.generation}`}
+                        {savingLeader ? 'กำลังบันทึก...' : `👑 แต่งตั้งเป็น Head ${selectedMember.generation}`}
                       </button>
                     </>
                   ) : (
