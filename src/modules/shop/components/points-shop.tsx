@@ -23,7 +23,6 @@ import {
   Lock,
   Mailbox,
   Medal,
-  MessageCircle,
   PenLine,
   Pin,
   Play,
@@ -37,12 +36,11 @@ import {
   Trash2,
   Trophy,
   Undo2,
-  Vote,
   Wand2,
   X,
-  type LucideIcon,
 } from 'lucide-react';
 import { notifyPointsUpdated } from '@/lib/events';
+import { GachaIcon, MyCardIcon, TitleTagIcon } from './mode-icons';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/components/ui/content-warning-modal';
 import { RARITY_STYLE, type ShopOverview, type ShopQuote, type ShopSticker, type ShopTitle } from '../types';
@@ -237,35 +235,29 @@ export function PointsShop() {
   const lastTx = data.history?.[0];
   const lastMeta = lastTx ? pointReasonMeta(lastTx.reason) : null;
 
-  const tabs: { id: Tab; Icon: LucideIcon; label: string; desc: string; price: number }[] = [
+  // Art = ไอคอนวาดเองสไตล์น่ารัก (mode-icons.tsx)
+  const tabs: { id: Tab; Art: (p: { className?: string }) => React.ReactElement; label: string; desc: string; price: number }[] = [
     {
       id: 'mycard',
-      Icon: IdCard,
+      Art: MyCardIcon,
       label: 'การ์ดของฉัน',
       desc: 'ดูของที่เพื่อนให้ จัดการฉายา/สติกเกอร์',
       price: 0,
     },
     {
       id: 'titles',
-      Icon: Tag,
+      Art: TitleTagIcon,
       label: 'ตั้งฉายา',
       desc: 'ตั้งฉายาขำๆ ให้เพื่อนร่วมรุ่น',
       price: prices.titleCreate,
     },
     {
       id: 'stickers',
-      Icon: Dices,
+      Art: GachaIcon,
       label: 'ตู้กาชา',
       desc: 'ลุ้นของหายาก สะสมให้ครบอัลบั้ม',
       price: prices.stickerDraw,
     },
-  ];
-
-  const quests: { Icon: LucideIcon; tint?: string; label: string; reward: string; href: string }[] = [
-    { Icon: ThumbsUp, label: 'ถูกใจโพสต์', reward: '+1', href: '/feed' },
-    { Icon: MessageCircle, label: 'คอมเมนต์แรก', reward: '+1', href: '/feed' },
-    { Icon: Vote, label: 'โหวตโพล', reward: '+3–10', href: '/feed' },
-    { Icon: Star, tint: 'fill-amber-400 text-amber-400', label: 'คำคมได้ดาว', reward: `+${prices.starReward}`, href: '/search' },
   ];
 
   const rules: Record<Tab, string[]> = {
@@ -382,27 +374,6 @@ export function PointsShop() {
         </div>
       </section>
 
-      {/* ───── ภารกิจเก็บแต้ม ───── */}
-      <section aria-label="ภารกิจเก็บแต้ม" className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1 scrollbar-hide lg:overflow-visible">
-        <span className={`${cuteFont.className} inline-flex shrink-0 items-center gap-1.5 text-sm font-bold text-slate-700`}>
-          <Target className="h-4 w-4" aria-hidden /> ภารกิจ
-        </span>
-        {quests.map((q) => (
-          <Link
-            key={q.label}
-            href={q.href}
-            className="flex shrink-0 items-center gap-1.5 rounded-full border-2 border-white bg-white/90 py-1 pl-2.5 pr-1 text-xs font-bold text-slate-600 transition-transform hover:-translate-y-0.5"
-          >
-            <span className="inline-flex items-center gap-1 whitespace-nowrap">
-              <q.Icon className={`h-3.5 w-3.5 ${q.tint ?? ''}`} aria-hidden /> {q.label}
-            </span>
-            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-amber-700">
-              <Coins className="h-3.5 w-3.5 text-amber-500" aria-hidden /> {q.reward}
-            </span>
-          </Link>
-        ))}
-      </section>
-
       {/* ───── เลือกโหมด ───── */}
       <nav className="grid grid-cols-3 gap-2.5 sm:gap-4" aria-label="เลือกโหมด">
         {tabs.map((t) => {
@@ -424,11 +395,11 @@ export function PointsShop() {
               )}
               <span
                 className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl transition-transform group-hover:scale-110 group-hover:-rotate-6 sm:h-14 sm:w-14 ${
-                  on ? 'bg-white/30' : theme.iconBg
+                  on ? 'bg-white/45' : theme.iconBg
                 }`}
                 aria-hidden
               >
-                <t.Icon className="h-6 w-6" />
+                <t.Art className="h-10 w-10 sm:h-12 sm:w-12" />
               </span>
               <span className="min-w-0">
                 <span className={`${cuteFont.className} block text-base font-bold leading-tight sm:text-lg`}>{t.label}</span>
