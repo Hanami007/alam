@@ -190,9 +190,9 @@ body {
   50% { filter: drop-shadow(0 0 12px var(--tell)) brightness(1.15); }
 }
 @keyframes gacha-spark {
-  0% { opacity: 0; transform: translateY(8px) scale(0.4); }
-  40% { opacity: 1; }
-  100% { opacity: 0; transform: translateY(-30px) scale(1); }
+  0% { opacity: 0; transform: translate(-50%, 8px) scale(0.3) rotate(0deg); }
+  35% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), var(--rise, -30px)) scale(1) rotate(var(--rot, 0deg)); }
 }
 @keyframes gacha-glint {
   0%, 72% { transform: translateX(-180%) rotate(25deg); }
@@ -203,9 +203,75 @@ body {
 .animate-gacha-tell { animation: gacha-tell 0.8s ease-in-out infinite; }
 .animate-gacha-shake { animation: gacha-shake-build var(--shake, 700ms) linear both; }
 .animate-gacha-glow { animation: gacha-glow 0.6s ease-in-out infinite; }
-.animate-gacha-spark { animation: gacha-spark 0.9s ease-out var(--delay, 0s) infinite; }
+/* แคปซูลที่หล่นออกมา: สีจริงค่อยๆ ซึมทับสีเทาแบบวูบวาบ (ลุ้น) จนเต็มสีตอนจบการสั่น */
+@keyframes gacha-tint {
+  0%, 18% { opacity: 0; }
+  32% { opacity: 0.22; }
+  42% { opacity: 0.06; }
+  58% { opacity: 0.45; }
+  66% { opacity: 0.25; }
+  80% { opacity: 0.75; }
+  86% { opacity: 0.55; }
+  100% { opacity: 1; }
+}
+.animate-gacha-tint { animation: gacha-tint var(--shake, 700ms) ease-in both; }
+
+/* SSR: ทองเหลือบรุ้ง (ออร่ารอบแคปซูล + วงแหวนตอนฝาเปิด) — ทุกชิ้นวางกึ่งกลางที่แคปซูลด้วย translate(-50%,-50%) */
+.ssr-iridescent {
+  background: conic-gradient(from 0deg, #FDE047, #FDBA74, #F9A8D4, #C4B5FD, #93C5FD, #6EE7B7, #FDE047);
+}
+@keyframes gacha-aura-in {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.55); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+@keyframes gacha-aura-spin { to { transform: rotate(360deg); } }
+@keyframes gacha-beam {
+  0% { opacity: 0; transform: translateX(-50%) scaleY(0.08) scaleX(0.5); }
+  18% { opacity: 1; }
+  72% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(-50%) scaleY(1.12) scaleX(1.05); }
+}
+@keyframes gacha-rays {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.2) rotate(0deg); }
+  22% { opacity: 1; }
+  70% { opacity: 0.9; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.2) rotate(40deg); }
+}
+@keyframes gacha-ring-burst {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(0.3); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(2.8); }
+}
+@keyframes gacha-core {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+  18% { opacity: 1; transform: translate(-50%, -50%) scale(1.45); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(2.3); }
+}
+@keyframes gacha-shard {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+  15% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), calc(-50% + var(--dy, -80px))) scale(1) rotate(var(--rot, 0deg)); }
+}
+.animate-gacha-aura-in { animation: gacha-aura-in 0.5s ease-out var(--delay, 0s) both; }
+.animate-gacha-aura-spin { animation: gacha-aura-spin 2.2s linear infinite; }
+.animate-gacha-beam { transform-origin: 50% 100%; animation: gacha-beam var(--open, 1.5s) cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.animate-gacha-rays { animation: gacha-rays var(--open, 1.5s) ease-out both; }
+.animate-gacha-ring-burst { animation: gacha-ring-burst 0.95s ease-out var(--delay, 0s) both; }
+.animate-gacha-core { animation: gacha-core 0.9s ease-out both; }
+@keyframes gacha-core-hold {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+  15% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  80% { opacity: 0.9; transform: translate(-50%, -50%) scale(1.08); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.2); }
+}
+.animate-gacha-core-hold { animation: gacha-core-hold var(--open, 1.5s) ease-out both; }
+.animate-gacha-shard { animation: gacha-shard var(--dur, 1s) cubic-bezier(0.15, 0.7, 0.3, 1) var(--delay, 0s) both; }
+.animate-gacha-spark { animation: gacha-spark var(--dur, 0.9s) ease-out var(--delay, 0s) infinite both; }
 .animate-gacha-glint { animation: gacha-glint 4.5s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
+  .animate-gacha-tint { animation: none; opacity: 1; }
+  .animate-gacha-aura-in { animation: none; transform: translate(-50%, -50%); }
+  .animate-gacha-aura-spin { animation: none; }
+  .animate-gacha-beam, .animate-gacha-rays, .animate-gacha-ring-burst, .animate-gacha-core, .animate-gacha-core-hold, .animate-gacha-shard { display: none; }
   .animate-gacha-wobble, .animate-gacha-light, .animate-gacha-tell, .animate-gacha-shake, .animate-gacha-glow,
   .animate-gacha-spark, .animate-gacha-glint { animation: none; }
 }

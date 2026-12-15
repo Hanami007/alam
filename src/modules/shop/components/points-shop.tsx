@@ -1709,7 +1709,7 @@ function StickersSection({ data, busy, run }: SectionProps) {
     setPhase('shaking');
     await pause(GACHA_TIMING.shakeMs[rarity]);
     setPhase('opening');
-    await pause(GACHA_TIMING.openMs);
+    await pause(GACHA_TIMING.openMs[rarity]);
     revealed();
     setResult({ sticker: res.sticker, isDuplicate: res.isDuplicate, quantity: res.quantity });
     setRevealKey((k) => k + 1);
