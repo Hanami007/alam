@@ -20,7 +20,7 @@ export const GACHA_TIMING = {
   dropMs: 900,
   shakeMs: { common: 700, rare: 1000, legendary: 1300 } as Record<StickerRarity, number>,
   /** ฝาแตก — SSR เปิดนานให้แสงพุ่งได้ดูทัน */
-  openMs: { common: 450, rare: 750, legendary: 1500 } as Record<StickerRarity, number>,
+  openMs: { common: 450, rare: 750, legendary: 1800 } as Record<StickerRarity, number>,
 };
 
 /** สีเรืองแสงใบ้ระดับ (โดม/แคปซูล) — R ไม่เรือง */
@@ -81,32 +81,42 @@ function makeSparks(count = 10): Spark[] {
   }));
 }
 
-/** SSR ฝาเปิด: เศษประกายพุ่งกระจายขึ้นด้านบนแบบสุ่มทิศ */
-type Shard = { dx: number; dy: number; size: number; dur: number; delay: number; rot: number; color: string; glyph: string };
-const SSR_SHARD_COLORS = ['#FDE047', '#FEF9C3', '#FDBA74', '#F9A8D4', '#C4B5FD', '#93C5FD', '#6EE7B7'];
-function makeShards(count = 16): Shard[] {
+/** SSR ฝาเปิด: ละอองทองลอยขึ้นช้าๆ ส่ายไปมา ระยิบระยับ (สุ่มใหม่ทุกครั้ง) */
+type Ember = { x: number; rise: number; sway: number; size: number; dur: number; delay: number; star: boolean; color: string };
+const EMBER_COLORS = ['#FDE68A', '#FBCFE8', '#BFDBFE', '#DDD6FE', '#A7F3D0', '#FFFFFF'];
+function makeEmbers(count = 18): Ember[] {
   const rnd = (a: number, b: number) => a + Math.random() * (b - a);
-  return Array.from({ length: count }, (_, i) => {
-    const angle = (rnd(-165, -15) * Math.PI) / 180;
-    const dist = rnd(90, 190);
-    return {
-      dx: Math.cos(angle) * dist,
-      dy: Math.sin(angle) * dist,
-      size: rnd(14, 26),
-      dur: rnd(0.8, 1.35),
-      delay: rnd(0.05, 0.35),
-      rot: rnd(-180, 180),
-      color: SSR_SHARD_COLORS[i % SSR_SHARD_COLORS.length],
-      glyph: i % 3 === 0 ? '✧' : '✦',
-    };
-  });
+  return Array.from({ length: count }, (_, i) => ({
+    x: rnd(-46, 46),
+    rise: rnd(110, 230),
+    sway: rnd(-22, 22),
+    size: i % 5 === 0 ? rnd(12, 16) : rnd(3, 6.5),
+    dur: rnd(1.1, 1.7),
+    delay: rnd(0.15, 0.55),
+    star: i % 5 === 0,
+    color: EMBER_COLORS[i % EMBER_COLORS.length],
+  }));
 }
+/** ฝาเปิด: ลำแสงยาวบางๆ พุ่งออกจากโดมแบบสุ่มทิศ */
+type Streak = { angle: number; len: number; delay: number; width: number; color: string };
+function makeStreaks(count: number, colors: string[]): Streak[] {
+  const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+  const step = 360 / count;
+  return Array.from({ length: count }, (_, i) => ({
+    angle: i * step + rnd(-step * 0.35, step * 0.35),
+    len: rnd(70, 140),
+    delay: rnd(0, 0.35),
+    width: rnd(2, 4.5),
+    color: colors[i % colors.length],
+  }));
+}
+const SSR_STREAK_COLORS = ['#FDE047', '#F9A8D4', '#93C5FD', '#FEF3C7', '#C4B5FD', '#86EFAC'];
+const SR_STREAK_COLORS = ['#C4B5FD', '#F0ABFC', '#DDD6FE', '#A5B4FC'];
+/** จุดกึ่งกลางโดม (พิกัดบนตัวตู้) */
+const DOME_AT = { x: 120, y: 140 };
+
 /** จุดกึ่งกลางแคปซูลในช่องปล่อย (พิกัดบนตัวตู้) — แสง SSR ทั้งหมดออกจากจุดนี้ */
 const CAPSULE_AT = { x: 120, y: 396 };
-const AURA_MASK = 'radial-gradient(circle, transparent 40%, #000 46%, #000 60%, transparent 72%)';
-const RING_MASK = 'radial-gradient(circle, transparent 54%, #000 60%, #000 67%, transparent 74%)';
-const RAYS_MASK = 'radial-gradient(circle, #000 12%, transparent 68%)';
-const BEAM_MASK = 'radial-gradient(ellipse 62% 100% at 50% 100%, #000 25%, transparent 100%)';
 
 /** แคปซูลตอนหล่นออกมา: สีเทาเหมือนกันทุกระดับ แล้วค่อยๆ กลายเป็นสีระดับตอนสั่นลุ้น (animate-gacha-tint) */
 const CAPSULE_GRAY = '#AEB6C2';
@@ -252,7 +262,11 @@ export function GachaMachine({
   // สุ่มชุดประกายใหม่ทุกครั้งที่เข้าช่วงลุ้น
   const sparks = useMemo(() => (phase === 'shaking' ? makeSparks() : []), [phase]);
   const ssr = dropRarity === 'legendary';
-  const shards = useMemo(() => (phase === 'opening' && dropRarity === 'legendary' ? makeShards() : []), [phase, dropRarity]);
+  const streaks = useMemo(
+    () => (phase === 'opening' && dropRarity && dropRarity !== 'common' ? makeStreaks(11, dropRarity === 'legendary' ? SSR_STREAK_COLORS : SR_STREAK_COLORS) : []),
+    [phase, dropRarity]
+  );
+  const embers = useMemo(() => (phase === 'opening' && dropRarity === 'legendary' ? makeEmbers() : []), [phase, dropRarity]);
   const { drumRef, knobRef } = useDrumSpin(spinning);
   usePhaseSounds(phase, dropRarity);
 
@@ -297,17 +311,76 @@ export function GachaMachine({
         <ellipse cx="120" cy="206" rx="78" ry="10" fill="#A82A58" />
       </svg>
 
+      {/* ใบ้ระดับที่โดม: รัศมีแสงฟุ้งนุ่มๆ เรืองรอบโดม (SSR รุ้งเหลือบทองหมุนช้า · SR ม่วง) — อยู่หลังโดม ขอบแก้วไม่เปลี่ยนสี */}
+      {tell && (
+        <span
+          className="pointer-events-none absolute h-[262px] w-[262px] animate-gacha-aura-in"
+          style={{ left: 120, top: Y(128), '--delay': `${lateTell}ms` } as CSSProperties}
+          aria-hidden
+        >
+          <span
+            className={`absolute inset-0 rounded-full animate-gacha-aura-breathe ${ssr ? 'ssr-iridescent' : ''}`}
+            style={{
+              ...(ssr ? {} : { background: 'conic-gradient(from 0deg, #C4B5FD, #A78BFA, #F0ABFC, #93C5FD, #C4B5FD)' }),
+              mask: 'radial-gradient(circle, transparent 52%, #000 64%, rgba(0,0,0,0.5) 78%, transparent 92%)',
+              WebkitMask: 'radial-gradient(circle, transparent 52%, #000 64%, rgba(0,0,0,0.5) 78%, transparent 92%)',
+              filter: 'blur(10px)',
+              opacity: 0.9,
+            }}
+          />
+        </span>
+      )}
+
+      {/* แสงพุ่งออกจากโดม: รัศมีแผ่รอบทิศ (ลุ้น = เรืองจางหมุนช้า · ฝาเปิด = ระเบิดบานออก) */}
+      {tell && (
+        <span
+          key={phase === 'opening' ? 'burst' : 'idle'}
+          className={`pointer-events-none absolute h-[470px] w-[470px] ${phase === 'opening' ? 'animate-gacha-dome-burst' : 'animate-gacha-dome-rays'}`}
+          style={
+            {
+              left: DOME_AT.x,
+              top: DOME_AT.y,
+              '--delay': phase === 'opening' ? '0s' : `${lateTell}ms`,
+              '--open': `${dropRarity ? GACHA_TIMING.openMs[dropRarity] : 1800}ms`,
+              background: ssr
+                ? 'repeating-conic-gradient(from 3deg, rgba(253,224,71,0.95) 0deg 4deg, rgba(255,255,255,0) 4deg 12deg, rgba(249,168,212,0.85) 12deg 15deg, rgba(255,255,255,0) 15deg 24deg, rgba(147,197,253,0.85) 24deg 27deg, rgba(255,255,255,0) 27deg 36deg, rgba(254,243,199,0.95) 36deg 40deg, rgba(255,255,255,0) 40deg 48deg, rgba(196,181,253,0.85) 48deg 51deg, rgba(255,255,255,0) 51deg 60deg)'
+                : 'repeating-conic-gradient(from 3deg, rgba(196,181,253,0.9) 0deg 4deg, rgba(255,255,255,0) 4deg 14deg, rgba(240,171,252,0.8) 14deg 17deg, rgba(255,255,255,0) 17deg 30deg)',
+              mask: 'radial-gradient(circle, transparent 40%, #000 46%, rgba(0,0,0,0.55) 68%, transparent 96%)',
+              WebkitMask: 'radial-gradient(circle, transparent 40%, #000 46%, rgba(0,0,0,0.55) 68%, transparent 96%)',
+              filter: 'blur(1.5px)',
+            } as CSSProperties
+          }
+          aria-hidden
+        />
+      )}
+      {streaks.map((st, i) => (
+        <span
+          key={i}
+          className="pointer-events-none absolute animate-gacha-streak"
+          style={
+            {
+              left: DOME_AT.x,
+              top: DOME_AT.y,
+              width: st.len,
+              height: st.width,
+              borderRadius: 9999,
+              background: `linear-gradient(90deg, ${st.color}, rgba(255,255,255,0))`,
+              boxShadow: `0 0 8px ${st.color}`,
+              '--a': `${st.angle}deg`,
+              '--delay': `${st.delay}s`,
+            } as CSSProperties
+          }
+          aria-hidden
+        />
+      ))}
+
       {/* ── โดมแก้ว ── */}
       <div
-        className={`absolute left-[16px] h-[208px] w-[208px] overflow-hidden rounded-full border-[4px] transition-colors duration-300 ${
-          tell ? `animate-gacha-tell ${phase === 'opening' ? (dropRarity === 'legendary' ? 'border-yellow-300' : 'border-violet-300') : 'border-white/90'}` : 'border-white/90'
-        }`}
+        className="absolute left-[16px] h-[208px] w-[208px] overflow-hidden rounded-full border-[4px] border-white/90"
         style={{
           top: Y(24),
-          animationDelay: lateTell ? `${lateTell}ms` : undefined,
           background: 'radial-gradient(circle at 34% 28%, #ffffff 0%, #F4FAFF 42%, #E2F0FB 80%, #CFE4F6 100%)',
           boxShadow: 'inset -10px -14px 26px rgba(60,110,170,0.20), inset 8px 8px 18px rgba(255,255,255,0.9)',
-          ...(tell ? ({ '--tell': tell } as CSSProperties) : {}),
         }}
       >
         {/* กองแคปซูล — หมุนวนทั้งกองตอนหมุนตู้ (useDrumSpin) แต่ละเม็ดกระเด้งในตัวเอง */}
@@ -328,6 +401,28 @@ export function GachaMachine({
             />
           ))}
         </div>
+        {/* ใบ้ระดับในแก้ว: แสงส่องขึ้นจากล่าง (เหมือนแคปซูลในช่องส่องย้อนขึ้นมา) + เงารุ้งพาดบนแก้วหมุนช้า */}
+        {tell && (
+          <>
+            <span
+              className="pointer-events-none absolute inset-0 animate-gacha-fade-in"
+              style={
+                {
+                  background: ssr
+                    ? 'radial-gradient(ellipse 80% 70% at 50% 105%, rgba(255,236,150,0.75) 0%, rgba(255,214,120,0.3) 45%, rgba(255,214,120,0) 75%)'
+                    : 'radial-gradient(ellipse 80% 70% at 50% 105%, rgba(196,181,253,0.7) 0%, rgba(196,181,253,0.25) 45%, rgba(196,181,253,0) 75%)',
+                  '--delay': `${lateTell}ms`,
+                } as CSSProperties
+              }
+              aria-hidden
+            />
+            {ssr && (
+              <span className="pointer-events-none absolute inset-0 animate-gacha-fade-in" style={{ '--delay': `${lateTell}ms` } as CSSProperties} aria-hidden>
+                <span className="absolute -inset-[20%] ssr-iridescent animate-gacha-aura-spin-slow" style={{ opacity: 0.22, mixBlendMode: 'overlay', filter: 'blur(8px)' }} />
+              </span>
+            )}
+          </>
+        )}
         {/* แสงสะท้อนบนแก้ว: แถบโค้งซ้ายบน + จุดวาว + แสงวาบพาดผ่านเป็นระยะ */}
         <span className="pointer-events-none absolute left-[11%] top-[10%] h-[44%] w-[30%] -rotate-[24deg] rounded-[50%] border-l-[8px] border-t-[2px] border-white/80" />
         <span className="pointer-events-none absolute left-[33%] top-[10%] h-2.5 w-2.5 rounded-full bg-white" />
@@ -472,85 +567,83 @@ export function GachaMachine({
         )}
       </div>
 
-      {/* SSR: ออร่าทองเหลือบรุ้งหมุนรอบแคปซูล — โผล่ครึ่งหลังของช่วงลุ้น อยู่ต่อจนฝาเปิด (ล้นออกนอกช่องได้) */}
+      {/* SSR ช่วงลุ้น: ออร่าทองเหลือบรุ้งนุ่มๆ เต้นช้าๆ รอบแคปซูล (โผล่ครึ่งหลังของการลุ้น อยู่ต่อจนฝาเปิด) */}
       {ssr && (phase === 'shaking' || phase === 'opening') && (
         <span
-          className="pointer-events-none absolute z-20 h-[108px] w-[108px] animate-gacha-aura-in"
+          className="pointer-events-none absolute z-20 h-[124px] w-[124px] animate-gacha-aura-in"
           style={{ left: CAPSULE_AT.x, top: CAPSULE_AT.y, '--delay': `${lateTell}ms` } as CSSProperties}
           aria-hidden
         >
-          <span className="absolute inset-0 rounded-full ssr-iridescent animate-gacha-aura-spin" style={{ mask: AURA_MASK, WebkitMask: AURA_MASK, filter: 'blur(3px)' }} />
-          <span className="absolute inset-0 rounded-full" style={{ background: 'radial-gradient(circle, transparent 38%, rgba(253,224,71,0.5) 52%, transparent 72%)' }} />
+          <span className="absolute inset-0 rounded-full ssr-iridescent animate-gacha-aura-breathe" style={{ filter: 'blur(14px)', opacity: 0.55 }} />
+          <span className="absolute inset-[14%] rounded-full animate-gacha-aura-breathe" style={{ background: 'radial-gradient(circle, rgba(255,247,214,0.9) 0%, rgba(253,224,71,0.55) 45%, rgba(253,224,71,0) 72%)', animationDelay: '-0.6s' }} />
         </span>
       )}
 
-      {/* SSR ฝาเปิด: ลำแสงพุ่งขึ้นจากฝา · รัศมีหมุน · วงแหวนรุ้งขยาย · แกนแสงจ้า · ประกายกระจาย */}
+      {/* SSR ฝาเปิด — โทนสว่างสีรุ้ง: แสงรุ้งฟุ้งบาน + รัศมีรุ้งพาสเทลหมุนช้า → แสงจ้าขาวทอง → คลื่นรุ้ง → ละอองหลากสีลอยขึ้น */}
       {ssr && phase === 'opening' && (
         <span className="pointer-events-none absolute inset-0 z-20" style={{ '--open': `${GACHA_TIMING.openMs.legendary}ms` } as CSSProperties} aria-hidden>
+          {/* แสงรุ้งพาสเทลฟุ้งใหญ่ บานออกรอบแคปซูล หมุนช้าๆ (โทนสว่าง ไม่มืด) */}
           <span
-            className="absolute animate-gacha-beam"
+            className="absolute h-[330px] w-[330px] rounded-full ssr-iridescent animate-gacha-rainbow-bloom"
+            style={{ left: CAPSULE_AT.x, top: CAPSULE_AT.y - 20, filter: 'blur(34px)' }}
+          />
+          {/* แสงขาวนวลสาดบนตัวตู้ */}
+          <span
+            className="absolute h-[300px] w-[300px] rounded-full animate-gacha-warm"
+            style={{ left: CAPSULE_AT.x, top: CAPSULE_AT.y - 30, background: 'radial-gradient(circle, rgba(255,255,255,0.7) 0%, rgba(255,250,235,0.3) 32%, rgba(255,250,235,0) 62%)' }}
+          />
+          {/* รัศมีรุ้งพาสเทลแผ่รอบตัว หมุนช้า */}
+          <span
+            className="absolute h-[360px] w-[360px] animate-gacha-halo"
             style={{
               left: CAPSULE_AT.x,
-              top: CAPSULE_AT.y - 270,
-              width: 230,
-              height: 270,
+              top: CAPSULE_AT.y - 20,
               background:
-                'repeating-conic-gradient(from -32deg at 50% 100%, rgba(255,248,205,0.95) 0deg 3.5deg, rgba(255,226,120,0.12) 3.5deg 9deg), radial-gradient(ellipse 60% 90% at 50% 100%, rgba(255,236,150,0.95), transparent 75%)',
-              clipPath: 'polygon(50% 100%, 0% 0%, 100% 0%)',
-              mask: BEAM_MASK,
-              WebkitMask: BEAM_MASK,
+                'repeating-conic-gradient(from 4deg, rgba(253,224,71,0.75) 0deg 7deg, rgba(255,255,255,0) 7deg 18deg, rgba(249,168,212,0.7) 18deg 25deg, rgba(255,255,255,0) 25deg 36deg, rgba(147,197,253,0.7) 36deg 43deg, rgba(255,255,255,0) 43deg 54deg, rgba(196,181,253,0.7) 54deg 61deg, rgba(255,255,255,0) 61deg 72deg, rgba(110,231,183,0.7) 72deg 79deg, rgba(255,255,255,0) 79deg 90deg)',
+              mask: 'radial-gradient(circle, #000 10%, rgba(0,0,0,0.55) 34%, transparent 64%)',
+              WebkitMask: 'radial-gradient(circle, #000 10%, rgba(0,0,0,0.55) 34%, transparent 64%)',
+              filter: 'blur(3px)',
             }}
           />
+          {/* คลื่นแสงรุ้งบางๆ วงเดียว */}
           <span
-            className="absolute h-[300px] w-[300px] animate-gacha-rays"
+            className="absolute h-[80px] w-[80px] rounded-full ssr-iridescent animate-gacha-shockwave"
             style={{
               left: CAPSULE_AT.x,
               top: CAPSULE_AT.y,
-              background: 'repeating-conic-gradient(from 0deg, rgba(253,224,71,0.7) 0deg 6deg, transparent 6deg 20deg)',
-              mask: RAYS_MASK,
-              WebkitMask: RAYS_MASK,
+              mask: 'radial-gradient(circle, transparent 62%, #000 66%, #000 69%, transparent 73%)',
+              WebkitMask: 'radial-gradient(circle, transparent 62%, #000 66%, #000 69%, transparent 73%)',
+              filter: 'blur(1px)',
             }}
           />
-          {[0, 0.28].map((d) => (
-            <span
-              key={d}
-              className="absolute h-[90px] w-[90px] rounded-full ssr-iridescent animate-gacha-ring-burst"
-              style={{ left: CAPSULE_AT.x, top: CAPSULE_AT.y, mask: RING_MASK, WebkitMask: RING_MASK, '--delay': `${d}s` } as CSSProperties}
-            />
-          ))}
-          {/* แสงทองค้างกลางช่องตลอดช่วงฝาเปิด (ไม่ให้เห็นช่องมืดหลังแสงจ้าหาย) */}
+          {/* แสงจ้าบานออกแล้วค้างนุ่มๆ กลางช่อง */}
           <span
-            className="absolute h-[150px] w-[150px] rounded-full animate-gacha-core-hold"
-            style={{
-              left: CAPSULE_AT.x,
-              top: CAPSULE_AT.y,
-              background: 'radial-gradient(circle, rgba(255,251,225,0.95) 0%, rgba(254,240,138,0.8) 22%, rgba(253,224,71,0.4) 42%, rgba(253,224,71,0) 66%)',
-            }}
+            className="absolute h-[150px] w-[150px] rounded-full animate-gacha-bloom"
+            style={{ left: CAPSULE_AT.x, top: CAPSULE_AT.y, background: 'radial-gradient(circle, #ffffff 0%, rgba(255,250,220,0.95) 18%, rgba(254,240,138,0.6) 38%, rgba(253,224,71,0) 68%)' }}
           />
-          <span
-            className="absolute h-[96px] w-[96px] rounded-full animate-gacha-core"
-            style={{ left: CAPSULE_AT.x, top: CAPSULE_AT.y, background: 'radial-gradient(circle, #ffffff 0%, #FEF08A 32%, rgba(253,224,71,0) 70%)' }}
-          />
-          {shards.map((sh, i) => (
+          {/* ละอองทองลอยขึ้น */}
+          {embers.map((e, i) => (
             <span
               key={i}
-              className="absolute leading-none animate-gacha-shard"
+              className="absolute animate-gacha-ember"
               style={
                 {
-                  left: CAPSULE_AT.x,
-                  top: CAPSULE_AT.y,
-                  fontSize: sh.size,
-                  color: sh.color,
-                  textShadow: '0 0 8px rgba(253,224,71,1), 0 0 2px #fff',
-                  '--dx': `${sh.dx}px`,
-                  '--dy': `${sh.dy}px`,
-                  '--rot': `${sh.rot}deg`,
-                  '--dur': `${sh.dur}s`,
-                  '--delay': `${sh.delay}s`,
+                  left: CAPSULE_AT.x + e.x,
+                  top: CAPSULE_AT.y - 6,
+                  '--rise': `${-e.rise}px`,
+                  '--sway': `${e.sway}px`,
+                  '--dur': `${e.dur}s`,
+                  '--delay': `${e.delay}s`,
                 } as CSSProperties
               }
             >
-              {sh.glyph}
+              {e.star ? (
+                <span className="block leading-none" style={{ fontSize: e.size, color: e.color, textShadow: '0 0 8px rgba(253,224,71,0.95), 0 0 2px #fff' }}>
+                  ✦
+                </span>
+              ) : (
+                <span className="block rounded-full" style={{ width: e.size, height: e.size, background: e.color, boxShadow: `0 0 ${e.size * 2}px ${e.size / 2}px rgba(253,224,71,0.75)` }} />
+              )}
             </span>
           ))}
         </span>

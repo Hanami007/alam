@@ -109,14 +109,16 @@ export default function RegisterPage() {
   const [customAvatarInput, setCustomAvatarInput] = useState<string>('');
   const [isAvailableForMentorship, setIsAvailableForMentorship] = useState<boolean>(true);
 
-  // การแสดงข้อมูลส่วนตัวรายฟิลด์ (ไอคอนเขียว = สมาชิกคนอื่นเห็น, แดง = ซ่อน) — ค่าเริ่มต้นซ่อนทั้งหมด
-  // ยกเว้นวันเกิดซึ่งใช้ในวิดเจ็ตอวยพรวันเกิดหน้าฟีด (แสดงแค่วัน/เดือน)
+  // การแสดงข้อมูลส่วนตัวรายฟิลด์ (ไอคอนเขียว = สมาชิกคนอื่นเห็น, แดง = ซ่อน)
+  // ซ่อนเป็นค่าเริ่มต้น ยกเว้นวันเกิด (วิดเจ็ตอวยพรหน้าฟีด แสดงแค่วัน/เดือน) และ Facebook/LINE
+  // (กรอกไว้ให้เพื่อนติดต่อ — เดิมซ่อนเป็นค่าเริ่มต้น กรอกแล้วไม่มีใครเห็น ผู้ใช้เลือกให้เปิด 15 ธ.ค. 2569)
+  // ไม่ยินยอมเผยแพร่ในเครือข่าย (consentPublicNetwork) = ไม่ส่งช่องทางติดต่อไปแสดง ดูตอนส่งฟอร์ม
   const [fieldVisibility, setFieldVisibility] = useState({
     showEmail: false,
     showStudentId: false,
     showBirthDate: true,
-    showFacebook: false,
-    showLineId: false,
+    showFacebook: true,
+    showLineId: true,
   });
   const setVisibility = (key: keyof typeof fieldVisibility) => (next: boolean) =>
     setFieldVisibility((prev) => ({ ...prev, [key]: next }));
@@ -384,6 +386,8 @@ export default function RegisterPage() {
           lineId: lineId.trim() || undefined,
           phone: phone.trim() || undefined,
           ...fieldVisibility,
+          showFacebook: consentPublicNetwork && fieldVisibility.showFacebook,
+          showLineId: consentPublicNetwork && fieldVisibility.showLineId,
           // Consents (4 ตัวเลือกเดิมรวมเป็น 1 ตัวเลือก ส่งครบถ้วนเข้าสู่ระบบ)
           consentPdpa,
           consentTerms,
@@ -1218,7 +1222,7 @@ export default function RegisterPage() {
                           </span>
                         </div>
                         <p className="text-xs text-slate-300 leading-relaxed">
-                          ยินยอมให้นำข้อมูลโปรไฟล์ (ชื่อ-สกุล, รุ่น, ภาพโปรไฟล์, ข้อมูลวิชาชีพ) แสดงในสมุดทำเนียบรุ่น (Yearbook), ปักหมุดพิกัดจังหวัดภูมิลำเนาและที่ทำงานบนแผนที่เครือข่ายศิษย์เก่า (Alumni Map) และรับข่าวสารประชาสัมพันธ์กิจกรรมของสาขาวิชา
+                          ยินยอมให้นำข้อมูลโปรไฟล์ (ชื่อ-สกุล, รุ่น, ภาพโปรไฟล์, ข้อมูลวิชาชีพ และช่องทางติดต่อ Facebook/LINE ที่เลือกให้แสดง) แสดงในสมุดทำเนียบรุ่น (Yearbook), ปักหมุดพิกัดจังหวัดภูมิลำเนาและที่ทำงานบนแผนที่เครือข่ายศิษย์เก่า (Alumni Map) และรับข่าวสารประชาสัมพันธ์กิจกรรมของสาขาวิชา
                         </p>
                         <div className="flex flex-wrap gap-1.5 pt-1">
                           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300 bg-white/5 border border-white/10 px-2.5 py-1 rounded-lg">

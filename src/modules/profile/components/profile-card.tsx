@@ -14,6 +14,7 @@ import { SelectMenu } from '@/components/ui/select-menu';
 import { MyAlbum } from '@/modules/profile/components/my-album';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { FIELD_LIMITS } from '@/lib/field-limits';
+import { displayFacebook, displayLineId, facebookProfileUrl, lineAddFriendUrl } from '@/lib/contact-fields';
 import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/components/ui/content-warning-modal';
 import { formatPhone, formatPhoneInput, PHONE_INPUT_MAX_LENGTH } from '@/lib/phone';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
@@ -251,6 +252,24 @@ export function ProfileCard({
 
     setIsSavingProfile(true);
     try {
+      // สวิตช์ "ให้คนอื่นเห็น" ในโมดัลต้องใช้ได้จริง: แผนที่/โปรไฟล์จะแสดงช่องทางก็ต่อเมื่อเปิดทั้งสวิตช์นี้
+      // และ show_facebook / show_line_id (ค่าเริ่มต้นปิด) — เดิมเปิดแค่สวิตช์นี้จึงไม่มีใครเห็นเลย
+      // เปิด (ครั้งแรก หรือเพิ่งกรอกช่องใหม่) → เปิดช่องที่กรอกไว้ · ปิด → ซ่อนทั้งสองช่อง · ปิดทีละช่องได้ในแท็บความเป็นส่วนตัว
+      // จำค่าเดิมไว้ก่อน (บันทึกเสร็จหน้าเพจโหลดข้อมูลใหม่) และตั้งค่าการแสดง "หลัง" บันทึกโปรไฟล์สำเร็จเท่านั้น
+      // — เดิมตั้งก่อน ถ้าบันทึกไม่ผ่าน (LINE/เบอร์ผิดรูปแบบ) สวิตช์แสดงถูกเปิดค้างทั้งที่ข้อมูลไม่ได้บันทึก
+      const wasOn = Boolean(user?.show_contact_on_map);
+      const hadFb = Boolean(user?.facebook_url);
+      const hadLine = Boolean(user?.line_id);
+      const on = editForm.showContactOnMap;
+      const fb = editForm.facebookUrl.trim();
+      const line = editForm.lineId.trim();
+      const flags: Record<string, boolean> = {};
+      if (on && fb && (!wasOn || !hadFb)) flags.showFacebook = true;
+      if (on && line && (!wasOn || !hadLine)) flags.showLineId = true;
+      if (!on && wasOn) {
+        flags.showFacebook = false;
+        flags.showLineId = false;
+      }
       await onSaveProfile({
         name: editForm.name.trim(),
         nickname: editForm.nickname.trim(),
@@ -268,6 +287,16 @@ export function ProfileCard({
         phone: editForm.phone.trim(),
         showContactOnMap: editForm.showContactOnMap,
       });
+      if (Object.keys(flags).length > 0) {
+        const res = await fetch('/api/user/privacy', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(flags),
+        });
+        const data = await res.json().catch(() => null);
+        if (!data?.success) throw new Error(data?.error || 'บันทึกข้อมูลแล้ว แต่ตั้งค่าการแสดงช่องทางติดต่อไม่สำเร็จ ลองเปิดในแท็บความเป็นส่วนตัว');
+        setFieldVisibility((prev) => ({ ...prev, ...flags }));
+      }
       setIsEditModalOpen(false);
       setToastMessage({ message: 'บันทึกข้อมูลส่วนตัวเรียบร้อยแล้ว', type: 'success' });
       setTimeout(() => setToastMessage(null), 3000);
@@ -625,7 +654,7 @@ export function ProfileCard({
                       </dd>
                     </div>
                   </div>
-                  {(user.facebook_url || user.line_id) && (
+                  {(displayFacebook(user.facebook_url) || displayLineId(user.line_id)) && (
                     <div className="py-3 flex items-start gap-3">
                       <MessageCircle className="mt-0.5 h-4 w-4 shrink-0 text-purple-500" />
                       <div className="min-w-0 flex-1">
@@ -642,15 +671,26 @@ export function ProfileCard({
                           )}
                         </dt>
                         <dd className="mt-1.5 flex flex-wrap items-center gap-2">
-                          {user.facebook_url && (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-700 border border-indigo-100">
-                              <Link2 className="h-3.5 w-3.5" /> Facebook: {user.facebook_url}
-                            </span>
+                          {/* กดได้จริง: Facebook เปิดโปรไฟล์ · LINE เปิดหน้าเพิ่มเพื่อน (ค่าที่ผิดรูปแบบไม่แสดง) */}
+                          {displayFacebook(user.facebook_url) && (
+                            <a
+                              href={facebookProfileUrl(displayFacebook(user.facebook_url)!)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-700 border border-indigo-100 hover:bg-indigo-100 transition-colors"
+                            >
+                              <Link2 className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">เปิด Facebook</span>
+                            </a>
                           )}
-                          {user.line_id && (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 border border-emerald-100">
-                              <MessageCircle className="h-3.5 w-3.5" /> LINE: {user.line_id}
-                            </span>
+                          {displayLineId(user.line_id) && (
+                            <a
+                              href={lineAddFriendUrl(displayLineId(user.line_id)!)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 border border-emerald-100 hover:bg-emerald-100 transition-colors"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">LINE: {displayLineId(user.line_id)}</span>
+                            </a>
                           )}
                         </dd>
                       </div>
@@ -1260,7 +1300,7 @@ export function ProfileCard({
                       {editForm.showContactOnMap ? <Globe className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                     </div>
                     <p className="text-xs font-bold text-slate-700 truncate">
-                      แสดงช่องทางนี้บนแผนที่เมื่อคนอื่นดูโปรไฟล์คุณ
+                      ให้สมาชิกเห็นและกดติดต่อได้ (หน้าโปรไฟล์ + แผนที่)
                     </p>
                   </div>
                   <div className={`relative inline-flex h-5.5 w-10 shrink-0 rounded-full transition-colors ${editForm.showContactOnMap ? 'bg-emerald-500' : 'bg-slate-300'}`}>

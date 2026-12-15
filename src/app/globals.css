@@ -142,8 +142,8 @@ body {
   85% { transform: translateY(-6px) rotate(-4deg); }
   100% { transform: translateY(0) rotate(0deg); opacity: 1; }
 }
-@keyframes gacha-open-top { to { transform: translate(-6px, -24px) rotate(-35deg); opacity: 0; } }
-@keyframes gacha-open-bottom { to { transform: translate(6px, 12px) rotate(20deg); opacity: 0; } }
+@keyframes gacha-open-top { 0% { transform: none; opacity: 1; } 60% { opacity: 1; } 100% { transform: translate(-10px, -34px) rotate(-45deg); opacity: 0; } }
+@keyframes gacha-open-bottom { 0% { transform: none; opacity: 1; } 60% { opacity: 1; } 100% { transform: translate(8px, 16px) rotate(24deg); opacity: 0; } }
 @keyframes gacha-flash {
   0% { opacity: 0; transform: scale(0.5); }
   50% { opacity: 1; transform: scale(1.4); }
@@ -216,69 +216,107 @@ body {
 }
 .animate-gacha-tint { animation: gacha-tint var(--shake, 700ms) ease-in both; }
 
-/* SSR: ทองเหลือบรุ้ง (ออร่ารอบแคปซูล + วงแหวนตอนฝาเปิด) — ทุกชิ้นวางกึ่งกลางที่แคปซูลด้วย translate(-50%,-50%) */
+/* SSR: ทองเหลือบรุ้ง — ทุกชิ้นวางกึ่งกลางที่แคปซูลด้วย translate(-50%,-50%) · easing นุ่ม (ease-out-expo / sine) */
 .ssr-iridescent {
   background: conic-gradient(from 0deg, #FDE047, #FDBA74, #F9A8D4, #C4B5FD, #93C5FD, #6EE7B7, #FDE047);
 }
 @keyframes gacha-aura-in {
-  from { opacity: 0; transform: translate(-50%, -50%) scale(0.55); }
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
   to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 }
-@keyframes gacha-aura-spin { to { transform: rotate(360deg); } }
-@keyframes gacha-beam {
-  0% { opacity: 0; transform: translateX(-50%) scaleY(0.08) scaleX(0.5); }
-  18% { opacity: 1; }
-  72% { opacity: 1; }
-  100% { opacity: 0; transform: translateX(-50%) scaleY(1.12) scaleX(1.05); }
+@keyframes gacha-aura-breathe {
+  0%, 100% { transform: scale(0.92) rotate(0deg); }
+  50% { transform: scale(1.08) rotate(180deg); }
 }
-@keyframes gacha-rays {
+@keyframes gacha-rainbow-bloom {
   0% { opacity: 0; transform: translate(-50%, -50%) scale(0.2) rotate(0deg); }
-  22% { opacity: 1; }
-  70% { opacity: 0.9; }
-  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.2) rotate(40deg); }
+  20% { opacity: 0.6; transform: translate(-50%, -50%) scale(1) rotate(60deg); }
+  75% { opacity: 0.45; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.15) rotate(160deg); }
 }
-@keyframes gacha-ring-burst {
-  0% { opacity: 1; transform: translate(-50%, -50%) scale(0.3); }
-  100% { opacity: 0; transform: translate(-50%, -50%) scale(2.8); }
+@keyframes gacha-warm {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+  25% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  80% { opacity: 0.9; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.1); }
 }
-@keyframes gacha-core {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
-  18% { opacity: 1; transform: translate(-50%, -50%) scale(1.45); }
-  100% { opacity: 0; transform: translate(-50%, -50%) scale(2.3); }
+@keyframes gacha-halo {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4) rotate(0deg); }
+  25% { opacity: 1; }
+  80% { opacity: 0.85; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.15) rotate(50deg); }
 }
-@keyframes gacha-shard {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
-  15% { opacity: 1; }
-  100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), calc(-50% + var(--dy, -80px))) scale(1) rotate(var(--rot, 0deg)); }
-}
-.animate-gacha-aura-in { animation: gacha-aura-in 0.5s ease-out var(--delay, 0s) both; }
-.animate-gacha-aura-spin { animation: gacha-aura-spin 2.2s linear infinite; }
-.animate-gacha-beam { transform-origin: 50% 100%; animation: gacha-beam var(--open, 1.5s) cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.animate-gacha-rays { animation: gacha-rays var(--open, 1.5s) ease-out both; }
-.animate-gacha-ring-burst { animation: gacha-ring-burst 0.95s ease-out var(--delay, 0s) both; }
-.animate-gacha-core { animation: gacha-core 0.9s ease-out both; }
-@keyframes gacha-core-hold {
+@keyframes gacha-shockwave {
   0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
-  15% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-  80% { opacity: 0.9; transform: translate(-50%, -50%) scale(1.08); }
-  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.2); }
+  12% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(4.2); }
 }
-.animate-gacha-core-hold { animation: gacha-core-hold var(--open, 1.5s) ease-out both; }
+@keyframes gacha-bloom {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.2); }
+  12% { opacity: 1; transform: translate(-50%, -50%) scale(1.25); }
+  30% { opacity: 0.95; transform: translate(-50%, -50%) scale(0.95); }
+  80% { opacity: 0.85; transform: translate(-50%, -50%) scale(1.02); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.1); }
+}
+@keyframes gacha-ember {
+  0% { opacity: 0; transform: translate(-50%, 0) scale(0.4); }
+  15% { opacity: 1; transform: translate(calc(-50% + var(--sway, 0px) * -0.4), calc(var(--rise, -150px) * 0.12)) scale(1); }
+  55% { opacity: 1; transform: translate(calc(-50% + var(--sway, 0px)), calc(var(--rise, -150px) * 0.6)) scale(0.9); }
+  70% { opacity: 0.4; }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--sway, 0px) * 0.3), var(--rise, -150px)) scale(0.5); }
+}
+.animate-gacha-aura-in { animation: gacha-aura-in 0.7s cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0s) both; }
+.animate-gacha-aura-breathe { animation: gacha-aura-breathe 2.4s ease-in-out infinite; }
+@keyframes gacha-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes gacha-spin-slow { to { transform: rotate(360deg); } }
+.animate-gacha-fade-in { animation: gacha-fade-in 0.6s ease-out var(--delay, 0s) both; }
+.animate-gacha-aura-spin-slow { animation: gacha-spin-slow 6s linear infinite; }
+/* แสงพุ่งออกจากโดม (วางกึ่งกลางโดมด้วย translate(-50%,-50%)) */
+@keyframes gacha-dome-rays {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.85) rotate(0deg); }
+  15% { opacity: 0.55; }
+  100% { opacity: 0.55; transform: translate(-50%, -50%) scale(0.95) rotate(60deg); }
+}
+@keyframes gacha-dome-burst {
+  0% { opacity: 0.55; transform: translate(-50%, -50%) scale(0.9) rotate(0deg); }
+  18% { opacity: 1; transform: translate(-50%, -50%) scale(1.2) rotate(14deg); }
+  70% { opacity: 0.85; transform: translate(-50%, -50%) scale(1.3) rotate(34deg); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.38) rotate(46deg); }
+}
+/* ลำแสงยาว: เริ่มจากขอบโดม (100px) ยืดออกตามมุม --a แล้วจาง */
+@keyframes gacha-streak {
+  0% { opacity: 0; transform: rotate(var(--a)) translateX(96px) scaleX(0); }
+  20% { opacity: 1; }
+  60% { opacity: 1; transform: rotate(var(--a)) translateX(104px) scaleX(1); }
+  100% { opacity: 0; transform: rotate(var(--a)) translateX(150px) scaleX(0.6); }
+}
+.animate-gacha-dome-rays { animation: gacha-dome-rays 6s linear var(--delay, 0s) both; }
+.animate-gacha-dome-burst { animation: gacha-dome-burst var(--open, 1.8s) cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-gacha-streak { transform-origin: 0 50%; margin-top: -1.5px; animation: gacha-streak 1s cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0s) both; }
+.animate-gacha-warm { animation: gacha-warm var(--open, 1.8s) cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-gacha-rainbow-bloom { animation: gacha-rainbow-bloom var(--open, 1.8s) cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-gacha-halo { animation: gacha-halo var(--open, 1.8s) cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-gacha-shockwave { animation: gacha-shockwave 1.1s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both; }
+.animate-gacha-bloom { animation: gacha-bloom var(--open, 1.8s) cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-gacha-ember { animation: gacha-ember var(--dur, 1.4s) cubic-bezier(0.25, 0.6, 0.35, 1) var(--delay, 0s) both; }
 .animate-gacha-shard { animation: gacha-shard var(--dur, 1s) cubic-bezier(0.15, 0.7, 0.3, 1) var(--delay, 0s) both; }
 .animate-gacha-spark { animation: gacha-spark var(--dur, 0.9s) ease-out var(--delay, 0s) infinite both; }
 .animate-gacha-glint { animation: gacha-glint 4.5s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
   .animate-gacha-tint { animation: none; opacity: 1; }
   .animate-gacha-aura-in { animation: none; transform: translate(-50%, -50%); }
-  .animate-gacha-aura-spin { animation: none; }
-  .animate-gacha-beam, .animate-gacha-rays, .animate-gacha-ring-burst, .animate-gacha-core, .animate-gacha-core-hold, .animate-gacha-shard { display: none; }
+  .animate-gacha-aura-breathe { animation: none; }
+  .animate-gacha-fade-in, .animate-gacha-aura-spin-slow { animation: none; }
+  .animate-gacha-dome-rays, .animate-gacha-dome-burst, .animate-gacha-streak { display: none; }
+  .animate-gacha-rainbow-bloom, .animate-gacha-warm, .animate-gacha-halo, .animate-gacha-shockwave, .animate-gacha-bloom, .animate-gacha-ember { display: none; }
   .animate-gacha-wobble, .animate-gacha-light, .animate-gacha-tell, .animate-gacha-shake, .animate-gacha-glow,
   .animate-gacha-spark, .animate-gacha-glint { animation: none; }
 }
 .animate-gacha-tumble { animation: gacha-tumble 0.45s ease-in-out infinite; }
 .animate-gacha-drop { animation: gacha-drop 0.7s cubic-bezier(0.3, 0.8, 0.4, 1) both; }
-.animate-gacha-open-top { animation: gacha-open-top 0.5s ease-out both; }
-.animate-gacha-open-bottom { animation: gacha-open-bottom 0.5s ease-out both; }
+.animate-gacha-open-top { animation: gacha-open-top 0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.animate-gacha-open-bottom { animation: gacha-open-bottom 0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
 .animate-gacha-flash { animation: gacha-flash 0.5s ease-out both; }
 .animate-gacha-rays { animation: gacha-rays 8s linear infinite; }
 .animate-gacha-pop-in { animation: gacha-pop-in 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.3) both; }

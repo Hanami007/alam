@@ -6,34 +6,33 @@ import { FIELD_LIMITS } from './field-limits';
  */
 type Result = { value: string | null; error?: string };
 
-const FACEBOOK_ERROR = `Facebook ต้องเป็นลิงก์ facebook.com หรือชื่อผู้ใช้ (ไม่เกิน ${FIELD_LIMITS.facebookUrl} ตัวอักษร)`;
+const FACEBOOK_ERROR = `Facebook ยาวได้ไม่เกิน ${FIELD_LIMITS.facebookUrl} ตัวอักษร`;
 const LINE_ERROR = `LINE ID ใช้ได้เฉพาะ a-z, 0-9, จุด, ขีด, ขีดล่าง ยาว 4–${FIELD_LIMITS.lineId} ตัว (บัญชีทางการขึ้นต้นด้วย @ ได้)`;
 
 /**
- * รับได้ 2 แบบ:
- *  - ลิงก์: facebook.com/..., www./m./web.facebook.com/..., fb.com/... (มี https:// หรือไม่ก็ได้)
- *  - ชื่อผู้ใช้: a-z 0-9 และจุด 5–50 ตัว (ตามกติกาชื่อผู้ใช้ของ Facebook)
+ * ใส่อะไรก็ได้ (ผู้ใช้สั่ง 15 ธ.ค. 2569 — เดิมบังคับลิงก์/ชื่อผู้ใช้ a-z จนกรอกชื่อจริงไม่ได้) จำกัดแค่ความยาว
+ *  - ลิงก์ facebook.com / fb.com (มี https:// หรือไม่ก็ได้) → เก็บเป็นลิงก์เต็ม https://...
+ *  - อย่างอื่น (ชื่อผู้ใช้, ชื่อจริงภาษาไทย/อังกฤษ มีเว้นวรรค ฯลฯ) → เก็บตามที่กรอก
+ * ตอนกดเปิดดู facebookProfileUrl ตัดสินว่าเปิดโปรไฟล์ตรง หรือค้นหาชื่อใน Facebook
  */
 export function normalizeFacebook(input: unknown): Result {
   if (input === undefined || input === null) return { value: null };
-  const raw = String(input).trim();
+  const raw = String(input).trim().replace(/\s+/g, ' ');
   if (!raw) return { value: null };
-  if (raw.length > FIELD_LIMITS.facebookUrl || /\s/.test(raw)) return { value: null, error: FACEBOOK_ERROR };
+  if (raw.length > FIELD_LIMITS.facebookUrl) return { value: null, error: FACEBOOK_ERROR };
 
-  if (/^[a-z0-9.]{5,50}$/i.test(raw)) return { value: raw };
-
-  const withScheme = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-  try {
-    const url = new URL(withScheme);
-    const hostOk = /^((www|m|web|mbasic)\.)?(facebook\.com|fb\.com)$/i.test(url.hostname);
-    if (hostOk && url.pathname.length > 1) {
-      const normalized = `https://${url.hostname.toLowerCase()}${url.pathname}${url.search}`;
-      if (normalized.length <= FIELD_LIMITS.facebookUrl) return { value: normalized };
+  if (!/\s/.test(raw) && /^(https?:\/\/)?((www|m|web|mbasic)\.)?(facebook\.com|fb\.com)\//i.test(raw)) {
+    try {
+      const url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+      if (url.pathname.length > 1) {
+        const normalized = `https://${url.hostname.toLowerCase()}${url.pathname}${url.search}`;
+        if (normalized.length <= FIELD_LIMITS.facebookUrl) return { value: normalized };
+      }
+    } catch {
+      // ลิงก์เพี้ยน → เก็บตามที่กรอก
     }
-  } catch {
-    // ตกลงไปคืน error ข้างล่าง
   }
-  return { value: null, error: FACEBOOK_ERROR };
+  return { value: raw };
 }
 
 export function normalizeLineId(input: unknown): Result {
@@ -46,8 +45,8 @@ export function normalizeLineId(input: unknown): Result {
 }
 
 /**
- * ค่าที่พร้อมแสดงให้คนอื่นเห็น — ค่าที่ไม่ผ่านกฎ (เช่นบันทึกไว้ก่อนมีการตรวจ: "Jakapat Jaroen", LINE ภาษาไทย,
- * อีเมลในช่อง LINE) คืน null แทน เพื่อไม่ให้แสดงช่องทางติดต่อที่ใช้ไม่ได้จริง
+ * ค่าที่พร้อมแสดงให้คนอื่นเห็น — Facebook รับทุกค่า (ยกเว้นยาวเกิน) · LINE ที่ไม่ผ่านกฎ (LINE ภาษาไทย,
+ * อีเมลในช่อง LINE ที่บันทึกไว้ก่อนมีการตรวจ) คืน null เพื่อไม่ให้ปุ่มเพิ่มเพื่อนที่ใช้ไม่ได้จริง
  */
 export function displayFacebook(input: unknown): string | null {
   const r = normalizeFacebook(input);
@@ -59,9 +58,14 @@ export function displayLineId(input: unknown): string | null {
   return r.error ? null : r.value;
 }
 
-/** ลิงก์เปิดโปรไฟล์ Facebook จากค่าที่ผ่าน normalizeFacebook แล้ว (ลิงก์เต็ม หรือชื่อผู้ใช้) */
+/**
+ * ลิงก์เปิด Facebook จากค่าที่ผ่าน normalizeFacebook แล้ว:
+ * ลิงก์เต็ม → เปิดตรง · ชื่อผู้ใช้ (a-z 0-9 จุด 5–50 ตัว) → facebook.com/ชื่อ · อย่างอื่น (ชื่อจริง) → ค้นหาชื่อนั้นใน Facebook
+ */
 export function facebookProfileUrl(value: string): string {
-  return /^https:\/\//i.test(value) ? value : `https://www.facebook.com/${value}`;
+  if (/^https:\/\//i.test(value)) return value;
+  if (/^[a-z0-9.]{5,50}$/i.test(value)) return `https://www.facebook.com/${value}`;
+  return `https://www.facebook.com/search/top?q=${encodeURIComponent(value)}`;
 }
 
 /** ลิงก์เพิ่มเพื่อนใน LINE: บัญชีทางการ (@xxx) ใช้ /@, บัญชีส่วนตัวใช้ /~ */
