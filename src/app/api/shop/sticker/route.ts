@@ -15,9 +15,9 @@ export async function GET() {
 
 /**
  * POST /api/shop/sticker
- *   { action: 'draw' }                     — สุ่ม 5 แต้ม (ได้ซ้ำคืน 1 แต้ม)
- *   { action: 'stick', stickerId, toUserId } — แปะบนคำคมของเพื่อน ไม่เสียแต้ม (แต่ละแบบแปะได้คนเดียว)
- *   { action: 'remove', placementId }        — เจ้าของคำคมลบสติกเกอร์ที่เพื่อนแปะ 5 แต้ม (คืนคนแปะ 1 แต้ม)
+ *   { action: 'draw' }                     — สุ่ม 5 แต้ม · ได้ซ้ำเก็บซ้อน +1 ชิ้นและคืน 1 แต้ม → { sticker, isDuplicate, refund, quantity }
+ *   { action: 'stick', stickerId, toUserId } — แปะในหนังสือรุ่นของเพื่อน ใช้ 1 ชิ้น (ไม่หักแต้ม) → { sticker, remaining }
+ *   { action: 'remove', placementId }        — ลบสติกเกอร์ที่เพื่อนแปะในหนังสือรุ่นของตัวเอง 5 แต้ม (คืนคนแปะ 1 แต้ม)
  */
 export async function POST(req: Request) {
   const { user, error } = await requireShopUser();

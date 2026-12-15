@@ -23,6 +23,8 @@ interface LocationPickerProps {
   placeholder?: string;
   /** dark = หน้าสมัคร (พื้นหลังเข้ม), light = ใช้ในกล่อง/ป๊อปอัปพื้นขาว เช่น แก้ไขโปรไฟล์ */
   theme?: 'dark' | 'light';
+  /** ความสูงช่อง: md = เท่าช่องเลือก py-2.5 (ค่าเริ่มต้น) · lg = เท่าช่องพิมพ์ py-3 ของหน้าสมัคร ให้วางคู่กันแล้วสูงเท่ากัน */
+  size?: 'md' | 'lg';
 }
 
 const THEMES = {
@@ -84,6 +86,7 @@ export function LocationPicker({
   accentColor = 'indigo',
   placeholder = 'เลือกจังหวัด หรือ ประเทศที่ทำงาน/ภูมิลำเนา',
   theme = 'dark',
+  size = 'md',
 }: LocationPickerProps) {
   const t = THEMES[theme];
   const [isOpen, setIsOpen] = useState(false);
@@ -181,7 +184,7 @@ export function LocationPicker({
         type="button"
         disabled={disabled}
         onClick={() => setIsOpen(!isOpen)}
-        className={`w-full flex items-center justify-between rounded-2xl border ${t.trigger} px-4 py-2.5 text-sm transition-all cursor-pointer select-none text-left ${
+        className={`w-full flex items-center justify-between rounded-2xl border ${t.trigger} px-4 ${size === 'lg' ? 'py-3' : 'py-2.5'} text-sm transition-all cursor-pointer select-none text-left ${
           isOpen
             ? accentColor === 'amber'
               ? 'border-amber-400 ring-4 ring-amber-500/20 shadow-lg shadow-amber-500/10'

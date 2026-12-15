@@ -27,7 +27,12 @@ async function validateCommentText(content: unknown) {
 /** ข้อความที่ service ตั้งใจให้ผู้ใช้อ่าน (ไม่พบ/ไม่มีสิทธิ์) = 400 ไม่ใช่ 500 */
 function errorResponse(err: unknown) {
   const message = publicErrorMessage(err, '');
-  return NextResponse.json({ error: message || 'เกิดข้อผิดพลาด กรุณาลองใหม่' }, { status: message ? 400 : 500 });
+  // กรณีที่หน้าเว็บจัดการเองได้ (เช่น ความคิดเห็นที่จะตอบถูกลบไปแล้ว → เอาออกจากจอ)
+  const feedCode = (err as { feedCode?: unknown } | null)?.feedCode;
+  return NextResponse.json(
+    { error: message || 'เกิดข้อผิดพลาด กรุณาลองใหม่', ...(feedCode === 'reply_target_missing' ? { code: feedCode } : {}) },
+    { status: message ? 400 : 500 }
+  );
 }
 
 /** แสดงความคิดเห็น / ตอบกลับ (parentCommentId) */

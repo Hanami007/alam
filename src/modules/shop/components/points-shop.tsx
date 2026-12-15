@@ -13,18 +13,18 @@ import {
   CircleHelp,
   Coins,
   Dices,
+  FastForward,
   Flame,
   Gift,
   GraduationCap,
   History,
   IdCard,
   Layers,
+  LayoutGrid,
   Loader2,
-  Lock,
   Mailbox,
   Medal,
   PenLine,
-  Pin,
   Play,
   RefreshCw,
   Sparkles,
@@ -36,6 +36,7 @@ import {
   Trash2,
   Trophy,
   Undo2,
+  UserRound,
   Wand2,
   X,
 } from 'lucide-react';
@@ -44,8 +45,27 @@ import { GachaIcon, MyCardIcon, TitleTagIcon } from './mode-icons';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/components/ui/content-warning-modal';
 import { RARITY_STYLE, type ShopOverview, type ShopQuote, type ShopSticker, type ShopTitle } from '../types';
-import { GachaMachine, GachaRevealDialog, type GachaPhase } from './gacha-machine';
-import { Avatar, Confetti, StickerScatter, TitleActivatedDialog, TitleTag, type StickerRemoval, FriendPicker, PointsHistoryDialog, RulesDialog, StickerFace, pointReasonMeta } from './shop-parts';
+import { GACHA_TIMING, GachaMachine, GachaRevealDialog, GachaSoundToggle, type GachaPhase } from './gacha-machine';
+import {
+  Avatar,
+  Confetti,
+  RarityFilter,
+  ScrollTray,
+  StickerAlbumDialog,
+  StickerScatter,
+  filterByRarity,
+  type RarityFilterValue,
+  TitleActivatedDialog,
+  TitleTag,
+  type StickerAlbumTab,
+  type StickerRemoval,
+  FriendPicker,
+  PointsHistoryDialog,
+  RulesDialog,
+  StickerFace,
+  albumProgress,
+  pointReasonMeta,
+} from './shop-parts';
 
 type Tab = 'mycard' | 'titles' | 'stickers';
 /** ข้อความแจ้งผล — แนบลิงก์ได้ (เช่น "ดูในหนังสือรุ่น") */
@@ -191,7 +211,7 @@ export function PointsShop() {
         notifyPointsUpdated(0);
       };
       // ตู้กาชา: รอให้แคปซูลเปิดก่อนค่อยโหลดข้อมูลใหม่ ไม่ให้อัลบั้มเฉลยผลก่อน
-      if (opts?.refreshDelayMs) setTimeout(refresh, opts.refreshDelayMs);
+      if (opts?.refreshAfter) void opts.refreshAfter.then(refresh);
       else await refresh();
       return res;
     } finally {
@@ -263,7 +283,7 @@ export function PointsShop() {
   const rules: Record<Tab, string[]> = {
     mycard: [
       'การ์ดหนังสือรุ่นของคุณ พร้อมดาว ฉายา และสติกเกอร์ที่เพื่อนให้',
-      `ส่งดาวให้เพื่อนที่หน้าหนังสือรุ่น ดวงละ ${prices.star} แต้ม (คนเดิมวันละ 1 ดวง) เจ้าของคำคมได้ +${prices.starReward} แต้ม`,
+      `ส่งดาวให้เพื่อนที่หน้าหนังสือรุ่น ดวงละ ${prices.star} แต้ม (คนเดิมวันละ 1 ดวง) เพื่อนที่ได้ดาวได้ +${prices.starReward} แต้ม`,
       'ตั้งฉายาที่ติดตัวแล้วเป็นฉายาหลักได้ · ลบฉายาจ่ายเท่ามูลค่าฉายา',
       `ลบสติกเกอร์ที่เพื่อนแปะ ${prices.stickerRemove} แต้ม (คืนให้คนแปะ ${prices.stickerRemoveRefund} แต้ม)`,
     ],
@@ -277,11 +297,13 @@ export function PointsShop() {
     stickers: [
       `สุ่ม 1 ครั้ง = ${prices.stickerDraw} แต้ม`,
       `R ${data.odds.common}% · SR ${data.odds.rare}% · SSR ${data.odds.legendary}%`,
-      'ได้สติกเกอร์แล้วเป็นของคุณถาวร ใช้ได้ไม่จำกัด',
-      `ได้ซ้ำคืน ${prices.stickerDuplicateRefund} แต้ม`,
-      'คอมเมนต์ในฟีดด้วยสติกเกอร์ได้ไม่จำกัด ไม่เสียแต้ม',
-      'แปะบนคำคม: สติกเกอร์แต่ละแบบแปะได้ที่คำคมของเพื่อนคนเดียว',
-      `เจ้าของคำคมลบสติกเกอร์ที่เพื่อนแปะได้ จ่าย ${prices.stickerRemove} แต้ม (คืนให้คนแปะ ${prices.stickerRemoveRefund} แต้ม)`,
+      // ไม่เขียนว่า "ไม่เสียแต้ม" — ตอนแปะ/คอมเมนต์ไม่หักแต้มก็จริง แต่ต้องจ่ายแต้มสุ่มมาก่อน ผู้ใช้จะเข้าใจผิดว่าฟรี
+      // ใช้แล้วหมดไป + ได้ซ้ำเก็บซ้อน (migration 053)
+      `ได้ซ้ำเก็บซ้อนเป็นจำนวนชิ้น และคืน ${prices.stickerDuplicateRefund} แต้ม`,
+      'ใช้ 1 ครั้ง = 1 ชิ้น ทั้งคอมเมนต์ในฟีดและแปะในหนังสือรุ่นเพื่อน ใช้แล้วหมดไป',
+      'ใช้จนหมดแล้วยังนับว่าสะสมแล้วในอัลบั้ม สุ่มได้อีกก็ใช้ต่อได้',
+      'แปะในหนังสือรุ่น: มีกี่ชิ้นแปะได้เท่านั้น แปะให้เพื่อนคนเดิมซ้ำได้',
+      `ลบสติกเกอร์ที่เพื่อนแปะในหนังสือรุ่นของคุณได้ จ่าย ${prices.stickerRemove} แต้ม (คืนให้คนแปะ ${prices.stickerRemoveRefund} แต้ม)`,
     ],
   };
 
@@ -470,7 +492,8 @@ export function PointsShop() {
   );
 }
 
-type RunOptions = { refreshDelayMs?: number };
+/** refreshAfter: โหลดข้อมูลใหม่หลัง promise นี้จบ (ตู้กาชารอเผยผลก่อน) — ไม่ใส่ = โหลดทันที */
+type RunOptions = { refreshAfter?: Promise<unknown> };
 type RunFn = (key: string, url: string, body: unknown, success: (d: any) => SuccessResult, opts?: RunOptions) => Promise<any>;
 interface SectionProps {
   data: ShopOverview;
@@ -1599,7 +1622,7 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 
 function StickersSection({ data, busy, run }: SectionProps) {
   const { prices, wallet, odds } = data;
-  const [result, setResult] = useState<{ sticker: ShopSticker; isDuplicate: boolean } | null>(null);
+  const [result, setResult] = useState<{ sticker: ShopSticker; isDuplicate: boolean; quantity: number } | null>(null);
   const [phase, setPhase] = useState<GachaPhase>('idle');
   const [dropRarity, setDropRarity] = useState<ShopSticker['rarity'] | null>(null);
   // เปลี่ยนทุกครั้งที่เผยผล → การ์ดผลเล่นแอนิเมชันใหม่แม้ได้สติกเกอร์เดิม
@@ -1612,75 +1635,135 @@ function StickersSection({ data, busy, run }: SectionProps) {
   const endConfetti = useCallback(() => setConfettiKey(null), []);
   const [stickerId, setStickerId] = useState<number | null>(null);
   const [friendId, setFriendId] = useState<number | null>(null);
+  // อัลบั้มอยู่ในป๊อปอัป — null = ปิด, ค่าอื่น = แท็บที่เปิดก่อน
+  const [albumTab, setAlbumTab] = useState<StickerAlbumTab | null>(null);
+  const closeAlbum = useCallback(() => {
+    setAlbumTab(null);
+    // เปิดดูแล้ว = เห็นแบบใหม่แล้ว ป้าย "ใหม่" บนปุ่มหายไป
+    setFreshIds(new Set());
+  }, []);
   const owned = data.album.filter((s) => s.owned);
-  const collected = owned.length;
-  // สติกเกอร์แต่ละแบบแปะบนคำคมได้คนเดียว — ที่แปะไปแล้วเลือกไม่ได้
-  const stickable = owned.filter((s) => !s.placedOn);
+  const progress = albumProgress(data.album);
+  // ใช้แล้วหมดไป (migration 053) — แปะได้เฉพาะแบบที่ยังเหลือชิ้น
+  const stickable = owned.filter((s) => s.quantity > 0);
+  // กล่องเลือก: กรองตามระดับ · ที่ยังเหลือชิ้นขึ้นก่อน ที่ใช้หมดแล้วไปท้ายแถว (ยังโชว์ให้รู้ว่าเคยมี)
+  const [rarity, setRarity] = useState<RarityFilterValue>('all');
+  const pickable = filterByRarity(
+    [...owned].sort((a, b) => Number(a.quantity === 0) - Number(b.quantity === 0)),
+    rarity
+  );
   const activeCount = data.album.filter((s) => s.active).length;
   const friend = data.quotes.find((q) => q.userId === friendId) ?? null;
   const chosen = stickable.find((s) => s.id === stickerId) ?? null;
-  const animating = phase === 'spinning' || phase === 'dropping' || phase === 'opening';
+  const animating = phase === 'spinning' || phase === 'dropping' || phase === 'shaking' || phase === 'opening';
   const canDraw = busy === null && !animating && wallet.balance >= prices.stickerDraw && activeCount > 0;
 
-  /** หมุนตู้: คันโยกหมุนอย่างน้อย 1.2 วิ → แคปซูลหล่น → แตก → เผยผล (ไม่บอกผลในข้อความแจ้งผลก่อน ให้ลุ้นที่ตู้) */
+  // ข้ามแอนิเมชัน: ทุกช่วงที่รออยู่จบทันที แล้วไปเผยผลเลย (ยังต้องรอ API ตอบก่อนเสมอ)
+  const skipper = useRef<{ on: boolean; wake: (() => void)[]; startedAt: number }>({ on: false, wake: [], startedAt: 0 });
+  function pause(ms: number) {
+    const s = skipper.current;
+    if (s.on) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        s.wake = s.wake.filter((f) => f !== done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      s.wake.push(done);
+    });
+  }
+  function skip() {
+    const s = skipper.current;
+    // กันดับเบิลคลิกปุ่มหมุนแล้วกลายเป็นข้ามทันที
+    if (Date.now() - s.startedAt < 400) return;
+    s.on = true;
+    s.wake.splice(0).forEach((f) => f());
+  }
+
+  /**
+   * หมุนตู้: คันโยกเร่ง+แคปซูลวน (อย่างน้อย 1.5 วิ ระหว่างรอ API) → แคปซูลหล่น (โดมเรืองใบ้ระดับ)
+   * → สั่นลุ้น (ของหายากนานกว่า) → แตก → เผยผล · ไม่บอกผลในข้อความแจ้งก่อน ให้ลุ้นที่ตู้
+   */
   async function draw() {
     if (!canDraw) return;
+    skipper.current = { on: false, wake: [], startedAt: Date.now() };
     setShowReveal(false);
     setResult(null);
     setDropRarity(null);
     setPhase('spinning');
     const started = Date.now();
-    // โหลดข้อมูลใหม่ (อัลบั้ม/แต้ม) หลังแคปซูลเปิด ≈ หมุน 1.2 วิ + หล่น 0.75 + เปิด 0.45
-    const res = await run('draw', '/api/shop/sticker', { action: 'draw' }, () => '', { refreshDelayMs: 2400 });
+    // โหลดข้อมูลใหม่ (อัลบั้ม/แต้ม) หลังเผยผลแล้วเท่านั้น — ไม่ให้อัลบั้มเฉลยก่อนแคปซูลเปิด
+    let revealed: () => void = () => {};
+    const afterReveal = new Promise<void>((resolve) => (revealed = resolve));
+    const res = await run('draw', '/api/shop/sticker', { action: 'draw' }, () => '', { refreshAfter: afterReveal });
     if (!res) {
       setPhase('idle');
       return;
     }
-    await wait(Math.max(0, 1200 - (Date.now() - started)));
-    setDropRarity(res.sticker.rarity);
+    const rarity: ShopSticker['rarity'] = res.sticker.rarity;
+    await pause(Math.max(0, GACHA_TIMING.minSpinMs - (Date.now() - started)));
+    setDropRarity(rarity);
     setPhase('dropping');
-    await wait(750);
+    await pause(GACHA_TIMING.dropMs);
+    setPhase('shaking');
+    await pause(GACHA_TIMING.shakeMs[rarity]);
     setPhase('opening');
-    await wait(450);
-    setResult({ sticker: res.sticker, isDuplicate: res.isDuplicate });
+    await pause(GACHA_TIMING.openMs);
+    revealed();
+    setResult({ sticker: res.sticker, isDuplicate: res.isDuplicate, quantity: res.quantity });
     setRevealKey((k) => k + 1);
     setPhase('reveal');
     setShowReveal(true);
     if (!res.isDuplicate) setFreshIds((prev) => new Set(prev).add(res.sticker.id));
-    if (res.sticker.rarity === 'legendary') setConfettiKey(Date.now());
+    if (res.sticker.rarity === 'legendary') {
+      setConfettiKey(Date.now());
+      // มือถือที่รองรับ: สั่นตามจังหวะกระแทก (iPhone ไม่รองรับ — ข้ามไปเฉยๆ)
+      navigator.vibrate?.([80, 50, 160]);
+    }
   }
 
   async function stick() {
     if (!chosen || !friend) return;
-    const res = await run('stick', '/api/shop/sticker', { action: 'stick', stickerId: chosen.id, toUserId: friend.userId }, () => ({
-      message: `แปะ ${chosen.name} บนคำคมของ ${friend.name} แล้ว เขาจะได้แจ้งเตือน ดูได้ใต้คำคมในหนังสือรุ่น`,
-      link: { href: `/search?user=${friend.userId}`, label: `ดูคำคมของ ${friend.name} ในหนังสือรุ่น` },
+    await run('stick', '/api/shop/sticker', { action: 'stick', stickerId: chosen.id, toUserId: friend.userId }, (d) => ({
+      message:
+        d.remaining > 0
+          ? `แปะ ${chosen.name} ในหนังสือรุ่นของ ${friend.name} แล้ว (เหลือ ${d.remaining} ชิ้น) เขาจะได้รับแจ้งเตือน`
+          : `แปะ ${chosen.name} ในหนังสือรุ่นของ ${friend.name} แล้ว (ชิ้นสุดท้าย) เขาจะได้รับแจ้งเตือน`,
+      link: { href: `/search?user=${friend.userId}`, label: `ดูหนังสือรุ่นของ ${friend.name}` },
     }));
-    // แต่ละแบบแปะบนคำคมได้คนเดียว — แปะแล้วเลือกแบบนี้ซ้ำไม่ได้ จึงล้างที่เลือกไว้เสมอ
-    if (res) setStickerId(null);
+    // ไม่ล้างที่เลือกไว้ — ยังเหลือชิ้นก็แปะซ้ำ/แปะให้คนอื่นต่อได้เลย · ใช้หมดแล้ว chosen กลายเป็น null เอง (stickable กรองออก)
   }
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[380px_minmax(0,1fr)] xl:items-start">
-      {confettiKey !== null && <Confetti key={confettiKey} onDone={endConfetti} />}
+    // จอใหญ่: ตู้กาชาสูง 2 แถวทางซ้าย · ขวาบน = แปะสติกเกอร์ · ขวาล่าง = อัลบั้ม (ยืดให้ขอบล่างตรงกับตู้ — 2 ฝั่งสมมาตร)
+    // จอเล็ก: เรียงตามลำดับใน DOM คือ ตู้ → อัลบั้ม → แปะสติกเกอร์ (หมุนเสร็จเปิดดูอัลบั้มได้เลย)
+    <div className="grid gap-5 xl:grid-cols-[380px_minmax(0,1fr)] xl:grid-rows-[auto_1fr]">
+      {/* ยิงเฉพาะตอนได้ SSR — แบบระเบิดออกรอบทิศ */}
+      {confettiKey !== null && <Confetti key={confettiKey} burst onDone={endConfetti} />}
       {/* ตู้กาชา */}
-      <section className="space-y-4 rounded-[28px] border-2 border-pink-200 bg-gradient-to-b from-pink-50 via-white to-sky-50/60 p-5 text-center xl:sticky xl:top-32">
-        <div>
+      <section className="space-y-4 rounded-[28px] border-2 border-pink-200 bg-gradient-to-b from-pink-50 via-white to-sky-50/60 p-5 text-center xl:row-span-2 xl:flex xl:flex-col xl:justify-center">
+        <div className="relative">
           <h2 className={`${cuteFont.className} flex items-center justify-center gap-1.5 text-xl font-bold text-pink-600`}>
             <Dices className="h-5 w-5" aria-hidden /> ตู้กาชาสติกเกอร์
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500" aria-live="polite">
             {phase === 'spinning'
               ? 'กำลังหมุน… ลุ้นๆ!'
-              : phase === 'dropping'
-                ? 'แคปซูลหล่นออกมาแล้ว!'
+              : phase === 'dropping' || phase === 'shaking'
+                ? dropRarity === 'legendary'
+                  ? 'แคปซูลสีทอง!? ✦ ✦ ✦'
+                  : dropRarity === 'rare'
+                    ? 'แคปซูลสีม่วง! ลุ้นๆ…'
+                    : 'แคปซูลหล่นออกมาแล้ว!'
                 : phase === 'opening'
                   ? 'เปิดแคปซูล…'
                   : 'หมุนคันโยกหรือกดปุ่มด้านล่างเพื่อลุ้น'}
           </p>
+          <GachaSoundToggle className="absolute -right-1 -top-1" />
         </div>
 
-        <GachaMachine phase={phase} dropRarity={dropRarity} canDraw={canDraw} price={prices.stickerDraw} onDraw={draw} />
+        <GachaMachine phase={phase} dropRarity={dropRarity} canDraw={canDraw} price={prices.stickerDraw} onDraw={draw} onSkip={skip} />
 
         {/* ผลสุ่ม: ป๊อปอัปกลางจอ (พลุตำนานอยู่ชั้นบนกว่า) */}
         {showReveal && result && (
@@ -1688,6 +1771,7 @@ function StickersSection({ data, busy, run }: SectionProps) {
             key={revealKey}
             sticker={result.sticker}
             isDuplicate={result.isDuplicate}
+            quantity={result.quantity}
             refund={prices.stickerDuplicateRefund}
             price={prices.stickerDraw}
             canDrawAgain={canDraw}
@@ -1707,10 +1791,16 @@ function StickersSection({ data, busy, run }: SectionProps) {
             </span>
           ))}
         </div>
-        <button onClick={draw} disabled={!canDraw} className={`${GAME_BTN} ${BTN.pink} w-full py-3 text-base`}>
+        {/* ระหว่างแอนิเมชัน ปุ่มนี้กลายเป็นปุ่มข้าม (สำหรับคนหมุนรัวๆ) */}
+        <button
+          onClick={animating ? skip : draw}
+          disabled={animating ? false : !canDraw}
+          className={`${GAME_BTN} ${BTN.pink} w-full py-3 text-base`}
+        >
           {animating ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> กำลังหมุน…
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> กำลังลุ้น… แตะเพื่อข้าม
+              <FastForward className="h-4 w-4" aria-hidden />
             </>
           ) : (
             <>
@@ -1729,73 +1819,49 @@ function StickersSection({ data, busy, run }: SectionProps) {
         )}
       </section>
 
-      <div className="space-y-5">
-        {/* อัลบั้ม */}
-        <section className={`${MODE.stickers.card} p-5`}>
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <h2 className={`${cuteFont.className} flex items-center gap-1.5 text-lg font-bold text-slate-900`}>
-                <Album className="h-5 w-5 text-pink-500" aria-hidden /> อัลบั้มสติกเกอร์
-              </h2>
-              <p className="text-xs text-slate-500">
-                สะสมแล้ว {collected} / {data.album.length} แบบ
-                {collected === data.album.length && data.album.length > 0 && ' · ครบอัลบั้มแล้ว'}
-              </p>
-            </div>
-            <div className="h-3 w-36 overflow-hidden rounded-full border-2 border-pink-100 bg-pink-50">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-pink-400 to-amber-300 transition-all"
-                style={{ width: `${data.album.length ? (collected / data.album.length) * 100 : 0}%` }}
-              />
-            </div>
-          </div>
-          {owned.length === 0 && (
-            <div className="mt-4 rounded-2xl bg-slate-50 py-6 text-center">
-              <Gift className="mx-auto mb-1 h-6 w-6 text-slate-300" strokeWidth={1.5} aria-hidden />
-              <p className="text-xs text-slate-400">ยังไม่มีสติกเกอร์ ลองหมุนตู้ก่อน</p>
-            </div>
-          )}
-          <div className="mt-4 grid grid-cols-3 gap-2.5 sm:grid-cols-5 lg:grid-cols-6">
-            {/* โชว์เฉพาะแบบที่มีแล้ว ไม่โชว์ช่อง ??? ของที่ยังไม่ได้ */}
-            {owned.map((s) => (
-              <div
-                key={s.id}
-                className={`relative flex flex-col items-center gap-1 rounded-2xl border-2 p-2.5 text-center transition-transform hover:-translate-y-1 hover:rotate-1 ${
-                  RARITY_STYLE[s.rarity].frame
-                } ${freshIds.has(s.id) ? 'animate-shop-pop' : ''}`}
-                title={s.placedOn ? `${s.name} · แปะให้ ${s.placedOn.name} แล้ว` : s.name}
-              >
-                <StickerFace sticker={s} size={44} />
-                <span className="w-full truncate text-xs font-bold text-slate-600">{s.name}</span>
-                <span className={`rounded-full px-1.5 text-xs font-bold ${RARITY_STYLE[s.rarity].badge}`}>{RARITY_STYLE[s.rarity].label}</span>
-                {freshIds.has(s.id) ? (
-                  <span className="absolute -right-1 -top-1 rounded-full bg-rose-500 px-1.5 text-xs font-extrabold text-white">ใหม่!</span>
-                ) : (
-                  s.placedOn && (
-                    <span className="absolute -right-1 -top-1 flex items-center gap-1 rounded-full bg-pink-500 px-1.5 text-xs font-extrabold text-white">
-                      <Pin className="h-3.5 w-3.5" aria-hidden /> แปะแล้ว
-                    </span>
-                  )
-                )}
-                {!s.active && <Lock className="absolute left-1.5 top-1.5 h-3 w-3 text-slate-300" aria-label="เลิกจำหน่ายแล้ว" />}
+      {/* อัลบั้ม: ตัวเต็มอยู่ในป๊อปอัป เปิดได้ 2 ทาง (ของที่มี / ทุกแบบในตู้) — การ์ดนี้บอกแค่ความคืบหน้า */}
+      <section className={`${MODE.stickers.card} flex min-w-0 flex-col justify-center p-5 xl:col-start-2 xl:row-start-2`}>
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <div className="min-w-[200px] flex-1">
+            <h2 className={`${cuteFont.className} flex items-center gap-1.5 text-lg font-bold text-slate-900`}>
+              <Album className="h-5 w-5 text-pink-500" aria-hidden /> อัลบั้มสติกเกอร์
+            </h2>
+            <div className="mt-1.5 flex items-center gap-2.5">
+              <div className="h-3 w-full max-w-[240px] overflow-hidden rounded-full border-2 border-pink-100 bg-pink-50">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-pink-400 to-amber-300 transition-all"
+                  style={{ width: `${progress.total ? (progress.owned / progress.total) * 100 : 0}%` }}
+                />
               </div>
-            ))}
+              <span className="shrink-0 text-xs font-bold text-slate-500">
+                สะสมแล้ว {progress.owned}/{progress.total} แบบ
+              </span>
+            </div>
           </div>
-        </section>
+          <div className="grid w-full grid-cols-2 gap-2 sm:w-auto">
+            <button type="button" onClick={() => setAlbumTab('mine')} className={`${GAME_BTN} ${BTN.white} relative px-3.5 py-2.5 text-xs`}>
+              <Album className="h-4 w-4 shrink-0 text-pink-500" aria-hidden /> อัลบั้มของฉัน
+              {freshIds.size > 0 && (
+                <span className="absolute -right-1.5 -top-2 rounded-full bg-rose-500 px-1.5 text-xs font-extrabold text-white">ใหม่ {freshIds.size}</span>
+              )}
+            </button>
+            <button type="button" onClick={() => setAlbumTab('machine')} className={`${GAME_BTN} ${BTN.white} px-3.5 py-2.5 text-xs`}>
+              <LayoutGrid className="h-4 w-4 shrink-0 text-pink-500" aria-hidden /> ดูสติกเกอร์ในตู้
+            </button>
+          </div>
+        </div>
+      </section>
 
-        {/* แปะบนคำคม */}
-        <section className={`${MODE.stickers.card} space-y-4 p-5`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className={`${cuteFont.className} flex items-center gap-1.5 text-lg font-bold text-slate-900`}>
-                <Sparkles className="h-5 w-5 text-pink-500" aria-hidden /> แปะสติกเกอร์บนคำคมเพื่อน
-              </h2>
-              <p className="text-xs text-slate-500">ไม่เสียแต้ม · สติกเกอร์แต่ละแบบแปะได้ที่คำคมของเพื่อนคนเดียว · คอมเมนต์ในหน้าฟีดได้ไม่จำกัด</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <StepBadge n={1} label="เลือกสติกเกอร์" done={Boolean(chosen)} />
-              <StepBadge n={2} label="เลือกเพื่อน" done={Boolean(friend)} />
-            </div>
+      {albumTab && <StickerAlbumDialog album={data.album} freshIds={freshIds} initialTab={albumTab} onClose={closeAlbum} />}
+
+      <div className="min-w-0 xl:col-start-2 xl:row-start-1">
+        {/* แปะบนคำคม: ซ้าย = 2 ขั้นตอน · ขวา = ตัวอย่างบนการ์ดเพื่อน (ถ่วงน้ำหนักกับตู้กาชาฝั่งซ้ายของหน้า) */}
+        <section className={`${MODE.stickers.card} min-w-0 space-y-5 p-5 sm:p-6`}>
+          <div>
+            <h2 className={`${cuteFont.className} flex items-center gap-1.5 text-lg font-bold text-slate-900`}>
+              <Sparkles className="h-5 w-5 text-pink-500" aria-hidden /> แปะสติกเกอร์ในหนังสือรุ่นเพื่อน
+            </h2>
+            <p className="text-xs text-slate-500">แปะ 1 ครั้งใช้ 1 ชิ้น · มีกี่ชิ้นแปะได้เท่านั้น แปะให้เพื่อนคนเดิมซ้ำได้</p>
           </div>
           {owned.length === 0 ? (
             <div className="rounded-2xl bg-slate-50 py-6 text-center">
@@ -1804,46 +1870,150 @@ function StickersSection({ data, busy, run }: SectionProps) {
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap gap-2">
-                {owned.map((s) => (
-                  <button
-                    key={s.id}
-                    onClick={() => setStickerId(s.id)}
-                    disabled={Boolean(s.placedOn)}
-                    title={s.placedOn ? `แปะให้ ${s.placedOn.name} แล้ว แต่ละแบบแปะได้คนเดียว` : `เลือก ${s.name}`}
-                    className={`flex items-center gap-1.5 rounded-2xl border-2 px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer disabled:cursor-not-allowed ${
-                      s.placedOn
-                        ? 'border-slate-100 bg-slate-50 text-slate-400'
-                        : stickerId === s.id
-                          ? 'border-pink-400 bg-pink-50 text-pink-700'
-                          : 'border-slate-200 bg-white text-slate-600 hover:-translate-y-0.5 hover:border-pink-200'
-                    }`}
-                  >
-                    <span className={s.placedOn ? 'opacity-50' : ''}>
-                      <StickerFace sticker={s} size={24} />
-                    </span>
-                    {s.name}
-                    {s.placedOn && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-white px-1.5 text-xs font-semibold text-slate-400">
-                        <Pin className="h-3.5 w-3.5" aria-hidden /> {s.placedOn.name}
-                      </span>
+              <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_200px] 2xl:grid-cols-[minmax(0,1fr)_240px]">
+                <div className="min-w-0 space-y-5">
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                      <StepHeading n={1} label="เลือกสติกเกอร์" done={Boolean(chosen)} />
+                      <RarityFilter items={owned} value={rarity} onChange={setRarity} />
+                    </div>
+                    {pickable.length === 0 ? (
+                      <p className="mt-2.5 rounded-2xl bg-slate-50 py-6 text-center text-xs text-slate-400">
+                        ไม่มีสติกเกอร์ระดับ {rarity === 'all' ? '' : RARITY_STYLE[rarity].label}
+                      </p>
+                    ) : (
+                      // แถวเดียวเลื่อนแนวนอน: มีสติกเกอร์มากแค่ไหนกล่องก็สูงเท่าเดิม (ไม่ดันหน้าจนเสียสมดุลกับตู้กาชา)
+                      <ScrollTray label="สติกเกอร์ของฉัน">
+                        {pickable.map((s) => {
+                          const selected = stickerId === s.id;
+                          const usedUp = s.quantity === 0;
+                          return (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onClick={() => setStickerId(s.id)}
+                              disabled={usedUp}
+                              aria-pressed={selected}
+                              aria-label={`${s.name} เหลือ ${s.quantity} ชิ้น`}
+                              title={usedUp ? `${s.name} ใช้หมดแล้ว สุ่มเพิ่มได้ที่ตู้` : `เลือก ${s.name} (เหลือ ${s.quantity} ชิ้น)`}
+                              className={`relative flex w-[84px] shrink-0 flex-col items-center gap-1 rounded-2xl border-2 px-2 py-2.5 text-center transition-all cursor-pointer disabled:cursor-not-allowed ${
+                                usedUp
+                                  ? 'border-slate-100 bg-slate-50'
+                                  : selected
+                                    ? 'border-pink-400 bg-pink-50 ring-4 ring-pink-100'
+                                    : 'border-slate-200 bg-white hover:-translate-y-0.5 hover:border-pink-200'
+                              }`}
+                            >
+                              <span className={usedUp ? 'opacity-40 grayscale' : ''}>
+                                <StickerFace sticker={s} size={40} />
+                              </span>
+                              <span className={`w-full truncate text-xs font-bold ${usedUp ? 'text-slate-400' : 'text-slate-700'}`}>{s.name}</span>
+                              {usedUp ? (
+                                <span className="text-xs font-semibold text-slate-400">หมดแล้ว</span>
+                              ) : (
+                                <span className={`rounded-full px-1.5 text-xs font-bold ${RARITY_STYLE[s.rarity].badge}`}>{RARITY_STYLE[s.rarity].label}</span>
+                              )}
+                              {/* จำนวนชิ้นที่เหลือ */}
+                              {!usedUp && (
+                                <span className="absolute -left-1.5 -top-1.5 min-w-6 rounded-full bg-slate-800 px-1.5 text-center text-xs font-extrabold leading-5 text-white">
+                                  ×{s.quantity}
+                                </span>
+                              )}
+                              {selected && (
+                                <span className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-pink-500 text-white">
+                                  <Check className="h-3 w-3" aria-hidden />
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </ScrollTray>
                     )}
-                  </button>
-                ))}
+                  </div>
+                  <div className="space-y-2.5">
+                    <StepHeading n={2} label="เลือกเพื่อน" done={Boolean(friend)} />
+                    <FriendPicker quotes={data.quotes} selectedId={friendId} onSelect={setFriendId} accent="pink" />
+                  </div>
+                </div>
+                <StickerPreview friend={friend} sticker={chosen} />
               </div>
-              <FriendPicker quotes={data.quotes} selectedId={friendId} onSelect={setFriendId} accent="pink" />
               <button
                 onClick={stick}
                 disabled={!chosen || !friend || busy !== null}
-                title={stickable.length === 0 ? 'สติกเกอร์ทุกแบบของคุณแปะไปแล้ว สุ่มแบบใหม่เพื่อแปะเพิ่ม' : undefined}
-                className={`${GAME_BTN} ${BTN.pink} w-full py-2.5 text-sm`}
+                title={stickable.length === 0 ? 'สติกเกอร์ใช้หมดทุกแบบแล้ว สุ่มเพิ่มที่ตู้เพื่อแปะต่อ' : undefined}
+                className={`${GAME_BTN} ${BTN.pink} w-full py-3 text-sm`}
               >
                 {chosen && <StickerFace sticker={chosen} size={22} />}
-                {chosen && friend ? `แปะให้ ${friend.name}` : stickable.length === 0 ? 'ทุกแบบแปะไปแล้ว สุ่มแบบใหม่เพื่อแปะเพิ่ม' : 'เลือกสติกเกอร์และเพื่อนก่อน'}
+                {chosen && friend
+                  ? `แปะในหนังสือรุ่นของ ${friend.name} · ใช้ 1 ชิ้น`
+                  : stickable.length === 0
+                    ? 'สติกเกอร์ใช้หมดแล้ว สุ่มเพิ่มที่ตู้'
+                    : 'เลือกสติกเกอร์และเพื่อนก่อน'}
               </button>
             </>
           )}
         </section>
+      </div>
+    </div>
+  );
+}
+
+/** หัวข้อขั้นตอนในกล่องแปะสติกเกอร์ — ทำขั้นนั้นแล้วเลขกลายเป็นเครื่องหมายถูก */
+function StepHeading({ n, label, done }: { n: number; label: string; done: boolean }) {
+  return (
+    <p className="flex items-center gap-2 text-sm font-extrabold text-slate-800">
+      <span
+        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
+          done ? 'bg-emerald-500 text-white' : 'bg-pink-100 text-pink-600'
+        }`}
+      >
+        {done ? <Check className="h-3.5 w-3.5" aria-hidden /> : n}
+      </span>
+      {label}
+    </p>
+  );
+}
+
+/** ตัวอย่างบนการ์ดเพื่อน: เห็นสติกเกอร์ที่เลือกแปะมุมคำคมของเพื่อนที่เลือก (ยังไม่เลือกเป็นกรอบว่าง) */
+function StickerPreview({ friend, sticker }: { friend: ShopQuote | null; sticker: ShopSticker | null }) {
+  return (
+    <div className="flex flex-col rounded-[24px] border-2 border-pink-100 bg-gradient-to-b from-pink-50 via-white to-sky-50/60 p-4 text-center">
+      <p className="text-xs font-bold text-pink-400">ตัวอย่างในหนังสือรุ่นเพื่อน</p>
+      <div className="flex flex-1 flex-col items-center justify-center">
+        {friend ? (
+          <>
+            <div className="mt-2">
+              <Avatar src={friend.avatarUrl} name={friend.name} size={64} />
+            </div>
+            <p className={`${cuteFont.className} mt-1.5 max-w-full truncate text-base font-bold text-slate-900`}>{friend.name}</p>
+            {friend.generation && <p className="text-xs text-slate-400">{friend.generation}</p>}
+          </>
+        ) : (
+          <>
+            <div className="mt-2 flex h-16 w-16 items-center justify-center rounded-full border-2 border-dashed border-pink-200 bg-white text-pink-300">
+              <UserRound className="h-7 w-7" aria-hidden />
+            </div>
+            <p className="mt-1.5 text-sm font-bold text-slate-400">ยังไม่ได้เลือกเพื่อน</p>
+          </>
+        )}
+        {/* pr-10: เว้นที่มุมขวาให้สติกเกอร์ ไม่ทับท้ายคำคม */}
+        <div className="relative mt-4 w-full rounded-2xl border border-amber-200/60 bg-amber-50/80 py-3 pl-3.5 pr-10">
+          <p className={`line-clamp-3 text-xs italic ${friend ? 'text-amber-950' : 'text-amber-900/40'}`}>
+            &ldquo;{friend ? friend.quote : 'ข้อความของเพื่อนจะขึ้นตรงนี้'}&rdquo;
+          </p>
+          {sticker ? (
+            <span key={`${sticker.id}-${friend?.userId ?? 0}`} className="absolute -right-3 -top-5 rotate-12 animate-shop-pop drop-shadow-md">
+              <StickerFace sticker={sticker} size={52} />
+            </span>
+          ) : (
+            <span
+              className="absolute -right-2 -top-4 flex h-10 w-10 rotate-12 items-center justify-center rounded-full border-2 border-dashed border-pink-300 bg-white text-sm font-extrabold text-pink-300"
+              aria-hidden
+            >
+              ?
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );

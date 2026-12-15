@@ -4,6 +4,7 @@ import { normalizeFacebook, normalizeLineId } from '@/lib/contact-fields';
 import { checkLength } from '@/lib/field-limits';
 import { deleteAvatarFile, normalizeAvatarInput } from '@/lib/upload-storage';
 import { leaderService } from '@/modules/member/services/leader.service';
+import { canSelfGraduate, selfGraduationOpensYearBE } from '@/lib/student-id';
 
 export interface UserProfileData {
   id: number;
@@ -17,6 +18,7 @@ export interface UserProfileData {
   status: string;
   studentStatus: string;
   expectedGraduationYear?: number | null;
+  generationEntryYear?: number | null;
   totalPoints: number;
   lifetimePoints: number;
   avatarUrl: string | null;
@@ -115,6 +117,7 @@ export class UserDbService {
         u.facebook_url, u.line_id, u.phone, u.show_contact_on_map,
         u.show_email, u.show_birth_date, u.show_student_id, u.show_facebook, u.show_line_id,
         gen.label as generation,
+        gen.entry_year_be as generation_entry_year,
         prov.label as province,
         work_prov.label as work_province,
         ct.label as career_type
@@ -139,6 +142,8 @@ export class UserDbService {
       status: r.status,
       studentStatus: r.student_status,
       expectedGraduationYear: r.expected_graduation_year,
+      // ปีที่รุ่นเข้าศึกษา — หน้าโปรไฟล์ใช้ตัดสินว่ากด "ฉันจบการศึกษาแล้ว" ได้หรือยัง (ปี 5 ขึ้นไป)
+      generationEntryYear: r.generation_entry_year ?? null,
       totalPoints: r.total_points,
       lifetimePoints: r.lifetime_points,
       avatarUrl: r.avatar_url,
@@ -389,6 +394,26 @@ export class UserDbService {
     if (data.studentStatus !== undefined) {
       if (data.studentStatus !== 'studying' && data.studentStatus !== 'alumni') {
         throw new Error('สถานะนักศึกษาไม่ถูกต้อง');
+      }
+      // กดจบการศึกษาเองได้เมื่อรุ่นขึ้นปี 5 แล้ว (ปี 5 ขึ้นไป) — ตรวจฝั่ง server ด้วย ไม่พึ่งปุ่มที่ปิดในหน้าเว็บอย่างเดียว
+      // เป็นศิษย์เก่าอยู่แล้ว (เช่นแก้ปีจบ) ไม่ต้องตรวจซ้ำ
+      // รุ่นที่ใช้ตัดสิน: รุ่นปัจจุบัน ถ้ายังว่างใช้รุ่นที่ส่งมาตั้งในคำขอเดียวกัน (รุ่นตั้งได้ครั้งเดียว เปลี่ยนเองไม่ได้ — ข้างบน)
+      if (data.studentStatus === 'alumni') {
+        const { rows: cur } = await pool.query(
+          `SELECT u.student_status, u.generation_id FROM ms_users u WHERE u.id = $1`,
+          [userId]
+        );
+        if (cur[0]?.student_status !== 'alumni') {
+          const generationId: number | null = cur[0]?.generation_id ?? requestedGenId;
+          const { rows: gen } = generationId
+            ? await pool.query(`SELECT entry_year_be FROM ms_generations WHERE id = $1`, [generationId])
+            : { rows: [] as { entry_year_be: number | null }[] };
+          const entryYear: number | null = gen[0]?.entry_year_be ?? null;
+          if (entryYear == null) throw new Error('กรุณาระบุรุ่นในโปรไฟล์ก่อน จึงจะยืนยันการจบการศึกษาได้');
+          if (!canSelfGraduate(entryYear)) {
+            throw new Error(`ยืนยันการจบการศึกษาได้เมื่อรุ่นของคุณขึ้นปี 5 (ตั้งแต่ พ.ศ. ${selfGraduationOpensYearBE(entryYear)})`);
+          }
+        }
       }
       updates.push(`student_status = $${idx++}`);
       values.push(data.studentStatus);

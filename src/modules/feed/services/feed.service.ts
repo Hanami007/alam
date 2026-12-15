@@ -25,9 +25,28 @@ export interface FeedComment {
   parentId: number | null;
   /** ชื่อคนที่ถูกตอบกลับ (แสดง @ชื่อ) */
   replyToName?: string;
+  /**
+   * คอมเมนต์ที่ตอบ (migration 054) — หน้าฟีดโชว์กล่องอ้างข้อความเมื่อตอบ "คำตอบ" (ไม่ใช่ความคิดเห็นหลักของเธรด)
+   * hidden = ข้อความนั้นถูกซ่อนโดยผู้ดูแล (ไม่ส่งเนื้อหา)
+   */
+  replyTo?: FeedReplyQuote;
   editedAt?: string;
   /** สติกเกอร์จากเมนูละลายแต้ม (มีแล้วใช้คอมเมนต์ได้ไม่จำกัด) */
   sticker?: { id: number; name: string; imageUrl: string | null; emoji: string | null };
+}
+
+export interface FeedReplyQuote {
+  commentId: number;
+  name: string;
+  snippet: string;
+  hidden: boolean;
+}
+
+/** ข้อความสั้นของคอมเมนต์ที่ถูกอ้าง — คอมเมนต์สติกเกอร์อย่างเดียวบอกชื่อสติกเกอร์แทน */
+function quoteSnippet(content: string | null, stickerName: string | null): string {
+  const text = (content ?? '').trim();
+  if (text) return text;
+  return stickerName ? `[สติกเกอร์ ${stickerName}]` : '';
 }
 
 export interface FeedPollOption {
@@ -184,11 +203,16 @@ export class FeedDbService {
         `SELECT pi.id, pi.post_id, pi.poll_id, pi.user_id, pi.content, pi.created_at, pi.parent_id, pi.edited_at,
                 u.name as user_name, u.avatar_url as user_avatar, u.is_available_for_mentorship,
                 ru.name as reply_to_name,
-                st.id AS sticker_id, st.name AS sticker_name, st.image_url AS sticker_image, st.emoji AS sticker_emoji
+                st.id AS sticker_id, st.name AS sticker_name, st.image_url AS sticker_image, st.emoji AS sticker_emoji,
+                pi.reply_to_comment_id, rcu.name AS quote_author, rc.is_hidden AS quote_hidden,
+                LEFT(rc.content, 80) AS quote_content, rcs.name AS quote_sticker
          FROM tr_post_interactions pi
          JOIN ms_users u ON u.id = pi.user_id
          LEFT JOIN ms_users ru ON ru.id = pi.reply_to_user_id
          LEFT JOIN ms_stickers st ON st.id = pi.sticker_id
+         LEFT JOIN tr_post_interactions rc ON rc.id = pi.reply_to_comment_id
+         LEFT JOIN ms_users rcu ON rcu.id = rc.user_id
+         LEFT JOIN ms_stickers rcs ON rcs.id = rc.sticker_id
          LEFT JOIN tr_post_interactions parent ON parent.id = pi.parent_id
          WHERE (pi.post_id = ANY($1::int[]) OR pi.poll_id = ANY($2::int[])) AND pi.type = 'comment' AND NOT pi.is_hidden
            AND (pi.parent_id IS NULL OR NOT parent.is_hidden)
@@ -285,6 +309,15 @@ export class FeedDbService {
             topEmoji: reactionsByComment.get(c.id)?.top_emoji ?? undefined,
             parentId: c.parent_id ?? null,
             replyToName: c.reply_to_name ?? undefined,
+            replyTo: c.reply_to_comment_id
+              ? {
+                  commentId: c.reply_to_comment_id,
+                  name: c.quote_author,
+                  // ข้อความที่ถูกผู้ดูแลซ่อน: ไม่ส่งเนื้อหาออกไป
+                  snippet: c.quote_hidden ? '' : quoteSnippet(c.quote_content, c.quote_sticker),
+                  hidden: Boolean(c.quote_hidden),
+                }
+              : undefined,
             editedAt: c.edited_at ?? undefined,
             sticker: c.sticker_id
               ? { id: c.sticker_id, name: c.sticker_name, imageUrl: c.sticker_image, emoji: c.sticker_emoji }
@@ -396,15 +429,29 @@ export class FeedDbService {
 
     let parentId: number | null = null;
     let replyToUserId: number | null = null;
+    // คอมเมนต์ที่ผู้ใช้กดตอบจริงๆ (อาจเป็นคำตอบในเธรด) — ซ้อนยังแค่ 2 ชั้น แต่จำไว้ว่าตอบข้อความไหน (migration 054)
+    let replyTo: FeedReplyQuote | undefined;
     if (parentCommentId) {
       const { rows: parent } = await pool.query(
-        `SELECT id, parent_id, user_id FROM tr_post_interactions
-         WHERE id = $1 AND ${t.fk} = $2 AND type = 'comment' AND NOT is_hidden`,
+        `SELECT pi.id, pi.parent_id, pi.user_id, LEFT(pi.content, 80) AS content, u.name AS author, s.name AS sticker_name
+         FROM tr_post_interactions pi
+         JOIN ms_users u ON u.id = pi.user_id
+         LEFT JOIN ms_stickers s ON s.id = pi.sticker_id
+         WHERE pi.id = $1 AND pi.${t.fk} = $2 AND pi.type = 'comment' AND NOT pi.is_hidden`,
         [parentCommentId, target.id]
       );
-      if (parent.length === 0) throw new Error('ไม่พบความคิดเห็นที่ต้องการตอบกลับ อาจถูกลบไปแล้ว');
+      if (parent.length === 0) {
+        // feedCode (ไม่ใช่ code — publicErrorMessage ซ่อน error ที่มี code) ให้หน้าเว็บเอาความคิดเห็นที่หายไปออกจากจอเอง
+        throw Object.assign(new Error('ไม่พบความคิดเห็นที่ต้องการตอบกลับ อาจถูกลบไปแล้ว'), { feedCode: 'reply_target_missing' });
+      }
       parentId = parent[0].parent_id ?? parent[0].id;
       replyToUserId = parent[0].user_id;
+      replyTo = {
+        commentId: parent[0].id,
+        name: parent[0].author,
+        snippet: quoteSnippet(parent[0].content, parent[0].sticker_name),
+        hidden: false,
+      };
     }
 
     const client = await pool.connect();
@@ -413,19 +460,20 @@ export class FeedDbService {
     let sticker: ShopSticker | null = null;
     try {
       await client.query('BEGIN');
-      // แนบสติกเกอร์ = ต้องมีสติกเกอร์นี้ในคลัง (ได้แล้วใช้คอมเมนต์ได้ไม่จำกัด ไม่เสียแต้ม)
+      // แนบสติกเกอร์ = ใช้ 1 ชิ้นจากคลัง (ใช้แล้วหมดไป — migration 053) · คอมเมนต์บันทึกไม่ผ่าน ROLLBACK ชิ้นคืนเอง
+      // ลบคอมเมนต์ทีหลัง ชิ้นไม่คืน (ใช้ไปแล้ว)
       if (stickerId) {
         try {
-          sticker = await shopService.requireOwnedSticker(client, userId, stickerId);
+          ({ sticker } = await shopService.consumeSticker(client, userId, stickerId));
         } catch (err) {
           throw err instanceof ShopError ? new Error(err.message) : err;
         }
       }
       ({ rows } = await client.query(
-        `INSERT INTO tr_post_interactions (${t.fk}, user_id, type, content, parent_id, reply_to_user_id, sticker_id)
-         VALUES ($1, $2, 'comment', $3, $4, $5, $6)
+        `INSERT INTO tr_post_interactions (${t.fk}, user_id, type, content, parent_id, reply_to_user_id, sticker_id, reply_to_comment_id)
+         VALUES ($1, $2, 'comment', $3, $4, $5, $6, $7)
          RETURNING id, content, created_at`,
-        [target.id, userId, content, parentId, replyToUserId, sticker?.id ?? null]
+        [target.id, userId, content, parentId, replyToUserId, sticker?.id ?? null, replyTo?.commentId ?? null]
       ));
       // แต้มเฉพาะความคิดเห็นแรกต่อโพสต์/โพล — unique index ใน DB กันส่งพร้อมกันได้แต้มซ้ำ (migration 042)
       const { rows: awarded } = await client.query(
@@ -489,6 +537,7 @@ export class FeedDbService {
       avatar_url: me?.avatar_url || null,
       parentId,
       replyToName,
+      replyTo,
       sticker,
       pointsAwarded,
     };

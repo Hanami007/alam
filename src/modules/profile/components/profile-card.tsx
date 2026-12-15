@@ -17,6 +17,7 @@ import { FIELD_LIMITS } from '@/lib/field-limits';
 import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/components/ui/content-warning-modal';
 import { formatPhone, formatPhoneInput, PHONE_INPUT_MAX_LENGTH } from '@/lib/phone';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
+import { canSelfGraduate, selfGraduationOpensYearBE, studyYearOf } from '@/lib/student-id';
 
 const PRESET_AVATARS = [
   'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
@@ -106,6 +107,11 @@ export function ProfileCard({
     isAvailableForMentorship: false, facebookUrl: '', lineId: '', phone: '', showContactOnMap: false,
   });
   const currentYearBE = new Date().getFullYear() + 543;
+  // ปุ่ม "ฉันจบการศึกษาแล้ว" กดได้เมื่อรุ่นขึ้นปี 5 แล้ว (ปี 5 ขึ้นไป) — server ตรวจซ้ำใน updateProfile
+  const entryYear: number | null = user?.generation_entry_year ?? null;
+  const graduationAllowed = canSelfGraduate(entryYear);
+  const graduationOpensYear = entryYear != null ? selfGraduationOpensYearBE(entryYear) : null;
+  const studyYear = entryYear != null ? studyYearOf(entryYear) : null;
   const [isConfirmingGraduation, setIsConfirmingGraduation] = useState<boolean>(false);
   const [graduationYear, setGraduationYear] = useState<number>(currentYearBE);
   const [isSavingStatus, setIsSavingStatus] = useState<boolean>(false);
@@ -471,18 +477,41 @@ export function ProfileCard({
                       {/* เจ้าของโปรไฟล์ยืนยันสถานะเอง — ระบบไม่เปลี่ยนให้อัตโนมัติ */}
                       {isOwner && onSaveProfile && user.student_status !== 'alumni' && !isConfirmingGraduation && (
                         <div className="mt-2">
-                          {user.expected_graduation_year && user.expected_graduation_year <= currentYearBE && (
-                            <p className="text-xs text-slate-500 mb-1.5">
-                              ถึงปีที่คาดว่าจะจบ ({user.expected_graduation_year}) แล้ว ถ้าสำเร็จการศึกษาแล้วกดยืนยันได้เลย
-                            </p>
+                          {graduationAllowed ? (
+                            <>
+                              {user.expected_graduation_year && user.expected_graduation_year <= currentYearBE && (
+                                <p className="text-xs text-slate-500 mb-1.5">
+                                  ถึงปีที่คาดว่าจะจบ ({user.expected_graduation_year}) แล้ว ถ้าสำเร็จการศึกษาแล้วกดยืนยันได้เลย
+                                </p>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setIsConfirmingGraduation(true)}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition-colors"
+                              >
+                                <GraduationCap className="h-3.5 w-3.5" /> ฉันจบการศึกษาแล้ว
+                              </button>
+                            </>
+                          ) : (
+                            // ยังไม่ถึงปี 5: โชว์ปุ่มแต่กดไม่ได้ พร้อมบอกว่ากดได้ตั้งแต่เมื่อไหร่
+                            <>
+                              <button
+                                type="button"
+                                disabled
+                                aria-describedby="graduation-locked-hint"
+                                className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-400"
+                              >
+                                <GraduationCap className="h-3.5 w-3.5" /> ฉันจบการศึกษาแล้ว
+                              </button>
+                              <p id="graduation-locked-hint" className="mt-1.5 text-[11px] text-slate-500">
+                                {graduationOpensYear == null
+                                  ? 'ระบุรุ่นในโปรไฟล์ก่อน จึงจะยืนยันการจบการศึกษาได้'
+                                  : `กดได้เมื่อรุ่นของคุณขึ้นปี 5 (ตั้งแต่ พ.ศ. ${graduationOpensYear})${
+                                      studyYear != null && studyYear >= 1 ? ` · ตอนนี้ปี ${studyYear}` : ''
+                                    }`}
+                              </p>
+                            </>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => setIsConfirmingGraduation(true)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition-colors"
-                          >
-                            <GraduationCap className="h-3.5 w-3.5" /> ฉันจบการศึกษาแล้ว
-                          </button>
                         </div>
                       )}
 
@@ -495,9 +524,12 @@ export function ProfileCard({
                               onChange={(e) => setGraduationYear(Number(e.target.value))}
                               className="ml-2 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-800"
                             >
-                              {Array.from({ length: 10 }, (_, i) => currentYearBE - i).map((y) => (
-                                <option key={y} value={y}>{y}</option>
-                              ))}
+                              {/* ปีที่จบเลือกได้ตั้งแต่ปีที่รุ่นขึ้นปี 5 ถึงปีนี้ (ย้อนไม่เกิน 10 ปี) */}
+                              {Array.from({ length: 10 }, (_, i) => currentYearBE - i)
+                                .filter((y) => graduationOpensYear == null || y >= graduationOpensYear)
+                                .map((y) => (
+                                  <option key={y} value={y}>{y}</option>
+                                ))}
                             </select>
                           </label>
                           <p className="text-[11px] text-slate-500">

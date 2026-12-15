@@ -1,16 +1,20 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Album,
   Archive,
   Cake,
   Check,
+  ChevronLeft,
+  ChevronRight,
   CircleHelp,
   Coins,
   Eraser,
   Gift,
   Handshake,
   History,
+  Lock,
   LockOpen,
   MessageCircle,
   Play,
@@ -30,7 +34,7 @@ import {
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 import { shortenTitle } from '@/lib/title-text';
-import type { PointHistoryItem, ShopQuote, ShopSticker } from '../types';
+import { RARITY_STYLE, type PointHistoryItem, type ShopOverview, type ShopQuote, type ShopSticker, type StickerRarity } from '../types';
 
 type PointReason = { Icon: LucideIcon; label: string };
 
@@ -50,8 +54,9 @@ const POINT_REASON_LABEL: Record<string, PointReason> = {
   shop_title_remove: { Icon: Trash2, label: 'ลบฉายา' },
   shop_sticker_draw: { Icon: Gift, label: 'สุ่มสติกเกอร์' },
   shop_sticker_refund: { Icon: RefreshCcw, label: 'ได้สติกเกอร์ซ้ำ คืนแต้ม' },
-  shop_sticker_remove: { Icon: Eraser, label: 'ลบสติกเกอร์ที่เพื่อนแปะ' },
-  shop_sticker_remove_refund: { Icon: Undo2, label: 'สติกเกอร์ที่คุณแปะถูกลบ คืนแต้ม' },
+  // ตรงกับ ms_point_reasons.label (migration 052) ที่หน้าโปรไฟล์ใช้
+  shop_sticker_remove: { Icon: Eraser, label: 'ลบสติกเกอร์ที่เพื่อนแปะในหนังสือรุ่น' },
+  shop_sticker_remove_refund: { Icon: Undo2, label: 'สติกเกอร์ที่คุณแปะในหนังสือรุ่นเพื่อนถูกลบ คืนแต้ม' },
   comment_poll: { Icon: MessageCircle, label: 'คอมเมนต์โพล' },
   legacy_balance: { Icon: Archive, label: 'ยอดแต้มสะสมจากระบบเดิม' },
   admin_grant: { Icon: Gift, label: 'แต้มพิเศษจากผู้ดูแลระบบ' },
@@ -75,27 +80,55 @@ function timeAgoTH(dateStr: string): string {
 const CONFETTI_COLORS = ['#FBBF24', '#F472B6', '#A78BFA', '#34D399', '#60A5FA', '#FB7185', '#FDE047'];
 const CONFETTI_PIECES = 70;
 
-/** พลุกระดาษเต็มจอ — เล่นครั้งเดียวแล้วหายเอง (เปลี่ยน key เพื่อยิงใหม่) */
-export function Confetti({ onDone }: { onDone?: () => void }) {
+// พลุ SSR: โทนทอง + ขาว แซมชมพู/ม่วงนิดหน่อย
+const BURST_COLORS = ['#FDE047', '#FACC15', '#F59E0B', '#FFFFFF', '#FBBF24', '#FEF3C7', '#F472B6', '#A78BFA'];
+const BURST_PIECES = 200;
+const STAR_SHAPE = 'polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%)';
+
+/**
+ * พลุกระดาษเต็มจอ — เล่นครั้งเดียวแล้วหายเอง (เปลี่ยน key เพื่อยิงใหม่)
+ * burst = แบบ SSR: ระเบิดออกจากกลางจอทุกทิศ 2 ระลอก พุ่งเลยขอบจอ มีดาวทองปน
+ */
+export function Confetti({ onDone, burst = false }: { onDone?: () => void; burst?: boolean }) {
   // สุ่มครั้งเดียวต่อการยิง ไม่ให้ชิ้นกระโดดไปมาตอน re-render
   const [pieces] = useState(() =>
-    Array.from({ length: CONFETTI_PIECES }, (_, i) => ({
-      id: i,
-      color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
-      dx: `${Math.round((Math.random() - 0.5) * 90)}vw`,
-      dy: `${-Math.round(25 + Math.random() * 30)}vh`,
-      rot: `${Math.round((Math.random() - 0.5) * 1440)}deg`,
-      dur: `${(1.8 + Math.random() * 1.4).toFixed(2)}s`,
-      delay: `${(Math.random() * 0.25).toFixed(2)}s`,
-      w: 6 + Math.round(Math.random() * 6),
-      round: Math.random() < 0.3,
-    }))
+    burst
+      ? Array.from({ length: BURST_PIECES }, (_, i) => {
+          const angle = Math.random() * Math.PI * 2;
+          const dist = 45 + Math.random() * 45; // vmax — ส่วนใหญ่พุ่งเลยขอบจอ
+          const secondWave = i >= BURST_PIECES * 0.6;
+          const shape = Math.random();
+          return {
+            id: i,
+            color: BURST_COLORS[i % BURST_COLORS.length],
+            dx: `${(Math.cos(angle) * dist).toFixed(1)}vmax`,
+            dy: `${(Math.sin(angle) * dist - 8).toFixed(1)}vmax`,
+            rot: `${Math.round((Math.random() - 0.5) * 1800)}deg`,
+            dur: `${(1.9 + Math.random() * 1.3).toFixed(2)}s`,
+            delay: `${((secondWave ? 0.55 : 0) + Math.random() * 0.2).toFixed(2)}s`,
+            w: 10 + Math.round(Math.random() * 12),
+            round: shape < 0.2,
+            star: shape > 0.62,
+          };
+        })
+      : Array.from({ length: CONFETTI_PIECES }, (_, i) => ({
+          id: i,
+          color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+          dx: `${Math.round((Math.random() - 0.5) * 90)}vw`,
+          dy: `${-Math.round(25 + Math.random() * 30)}vh`,
+          rot: `${Math.round((Math.random() - 0.5) * 1440)}deg`,
+          dur: `${(1.8 + Math.random() * 1.4).toFixed(2)}s`,
+          delay: `${(Math.random() * 0.25).toFixed(2)}s`,
+          w: 6 + Math.round(Math.random() * 6),
+          round: Math.random() < 0.3,
+          star: false,
+        }))
   );
 
   useEffect(() => {
-    const t = setTimeout(() => onDone?.(), 3600);
+    const t = setTimeout(() => onDone?.(), burst ? 4200 : 3600);
     return () => clearTimeout(t);
-  }, [onDone]);
+  }, [onDone, burst]);
 
   return (
     <ModalPortal>
@@ -103,12 +136,13 @@ export function Confetti({ onDone }: { onDone?: () => void }) {
         {pieces.map((p) => (
           <span
             key={p.id}
-            className="animate-shop-confetti absolute left-1/2 top-[55%]"
+            className={burst ? 'animate-ssr-burst-piece absolute left-1/2 top-1/2' : 'animate-shop-confetti absolute left-1/2 top-[55%]'}
             style={
               {
                 width: p.w,
-                height: p.round ? p.w : p.w * 1.6,
-                borderRadius: p.round ? '9999px' : '2px',
+                height: p.round || p.star ? p.w : p.w * 1.6,
+                borderRadius: p.round ? '9999px' : p.star ? undefined : '2px',
+                clipPath: p.star ? STAR_SHAPE : undefined,
                 background: p.color,
                 '--dx': p.dx,
                 '--dy': p.dy,
@@ -592,6 +626,258 @@ export function FriendPicker({
         </div>
       )}
     </div>
+  );
+}
+
+export type RarityFilterValue = 'all' | StickerRarity;
+const RARITIES = Object.keys(RARITY_STYLE) as StickerRarity[];
+
+export function filterByRarity<T extends Pick<ShopSticker, 'rarity'>>(items: T[], filter: RarityFilterValue): T[] {
+  return filter === 'all' ? items : items.filter((s) => s.rarity === filter);
+}
+
+/** ปุ่มกรองสติกเกอร์ตามระดับ (ทั้งหมด / R / SR / SSR) พร้อมจำนวน — ใช้ทั้งกล่องเลือกสติกเกอร์และอัลบั้ม */
+export function RarityFilter({
+  items,
+  value,
+  onChange,
+}: {
+  items: Pick<ShopSticker, 'rarity'>[];
+  value: RarityFilterValue;
+  onChange: (value: RarityFilterValue) => void;
+}) {
+  const options: RarityFilterValue[] = ['all', ...RARITIES];
+  return (
+    <div role="group" aria-label="กรองตามระดับสติกเกอร์" className="flex flex-wrap gap-1.5">
+      {options.map((r) => {
+        const on = value === r;
+        const n = filterByRarity(items, r).length;
+        return (
+          <button
+            key={r}
+            type="button"
+            aria-pressed={on}
+            disabled={n === 0 && !on}
+            onClick={() => onChange(r)}
+            className={`rounded-full border-2 px-2.5 py-0.5 text-xs font-extrabold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
+              on
+                ? r === 'all'
+                  ? 'border-slate-800 bg-slate-800 text-white'
+                  : `border-transparent ${RARITY_STYLE[r].badge}`
+                : 'border-slate-200 bg-white text-slate-500 hover:border-pink-200'
+            }`}
+          >
+            {r === 'all' ? 'ทั้งหมด' : RARITY_STYLE[r].label} <span className="opacity-70">{n}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * แถวเลื่อนแนวนอน — ของมากแค่ไหนกล่องก็สูงเท่าเดิม (มือถือปัดได้ · จอใหญ่มีปุ่มลูกศร)
+ * ขอบจาง + ลูกศรโผล่เฉพาะฝั่งที่ยังเลื่อนต่อได้
+ */
+export function ScrollTray({ label, children }: { label: string; children: React.ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const [edge, setEdge] = useState({ left: false, right: false });
+
+  const update = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const left = el.scrollLeft > 4;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setEdge((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  useEffect(() => {
+    // ดูทั้งกล่องนอก (จอเปลี่ยนขนาด) และแถวใน (จำนวนชิ้นเปลี่ยนตอนกรอง) — เรียก update ครั้งแรกตอนเริ่มสังเกตเอง
+    const ro = new ResizeObserver(update);
+    if (scroller.current) ro.observe(scroller.current);
+    if (content.current) ro.observe(content.current);
+    return () => ro.disconnect();
+  }, [update]);
+
+  const go = (dir: 1 | -1) => {
+    const el = scroller.current;
+    el?.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: 'smooth' });
+  };
+  const arrow = 'absolute top-1/2 z-[1] flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border-2 border-pink-200 bg-white text-pink-500 shadow-sm hover:bg-pink-50 cursor-pointer';
+
+  return (
+    <div className="relative">
+      <div ref={scroller} onScroll={update} role="region" aria-label={label} className="overflow-x-auto overscroll-x-contain [scrollbar-width:thin]">
+        {/* เผื่อที่บน/ข้างให้กรอบเลือก (ring) และป้ายติ๊กถูกที่ยื่นออกนอกการ์ด ไม่โดนตัด */}
+        <div ref={content} className="flex w-max gap-2 px-1.5 pb-2 pt-2">
+          {children}
+        </div>
+      </div>
+      {edge.left && (
+        <>
+          <span className="pointer-events-none absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-white to-transparent" aria-hidden />
+          <button type="button" onClick={() => go(-1)} aria-label="เลื่อนไปทางซ้าย" className={`${arrow} -left-1`}>
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+        </>
+      )}
+      {edge.right && (
+        <>
+          <span className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-white to-transparent" aria-hidden />
+          <button type="button" onClick={() => go(1)} aria-label="เลื่อนไปทางขวา" className={`${arrow} -right-1`}>
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+export type StickerAlbumTab = 'mine' | 'machine';
+type AlbumSticker = ShopOverview['album'][number];
+
+/** นับความคืบหน้าอัลบั้มจากแบบที่ยังอยู่ในตู้ (แบบที่เลิกจำหน่ายแล้วไม่นับ) — ใช้ทั้งปุ่มในหน้าและในป๊อปอัป */
+export function albumProgress(album: AlbumSticker[]) {
+  const machine = album.filter((s) => s.active);
+  return { owned: machine.filter((s) => s.owned).length, total: machine.length };
+}
+
+/**
+ * อัลบั้มสติกเกอร์แบบป๊อปอัป
+ * - ของฉัน: แบบที่สุ่มได้แล้ว (รวมแบบที่เลิกจำหน่ายแล้วแต่ยังมีอยู่)
+ * - ทั้งหมดในตู้: ทุกแบบที่ตู้เปิดให้สุ่ม แบบที่ยังไม่เคยได้เป็นเงาดำ ชื่อ ??? (บอกแค่ระดับ R/SR/SSR)
+ */
+export function StickerAlbumDialog({
+  album,
+  freshIds,
+  initialTab,
+  onClose,
+}: {
+  album: AlbumSticker[];
+  freshIds: Set<number>;
+  initialTab: StickerAlbumTab;
+  onClose: () => void;
+}) {
+  const [tab, setTab] = useState<StickerAlbumTab>(initialTab);
+  const [rarity, setRarity] = useState<RarityFilterValue>('all');
+  const owned = album.filter((s) => s.owned);
+  const machine = album.filter((s) => s.active);
+  const progress = albumProgress(album);
+  const tabItems = tab === 'mine' ? owned : machine;
+  const list = filterByRarity(tabItems, rarity);
+  const tabs: [StickerAlbumTab, string][] = [
+    ['mine', `ของฉัน · ${owned.length}`],
+    ['machine', `ทั้งหมดในตู้ · ${machine.length}`],
+  ];
+
+  return (
+    <GameDialog
+      titleId="sticker-album-title"
+      title={
+        <>
+          <Album className="h-5 w-5 text-pink-500" aria-hidden /> อัลบั้มสติกเกอร์
+        </>
+      }
+      onClose={onClose}
+    >
+      <div className="space-y-4">
+        <div role="tablist" aria-label="มุมมองอัลบั้ม" className="grid grid-cols-2 gap-1 rounded-2xl border-2 border-pink-100 bg-white p-1">
+          {tabs.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              onClick={() => setTab(key)}
+              className={`rounded-xl py-2 text-xs font-extrabold transition-colors cursor-pointer ${
+                tab === key ? 'bg-pink-500 text-white' : 'text-slate-500 hover:bg-pink-50'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div>
+          <p className="mb-1.5 text-xs font-bold text-slate-500">
+            สะสมแล้ว {progress.owned} / {progress.total} แบบในตู้
+            {progress.total > 0 && progress.owned === progress.total && ' · ครบทุกแบบแล้ว!'}
+          </p>
+          <div className="h-3 overflow-hidden rounded-full border-2 border-pink-100 bg-pink-50">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-pink-400 to-amber-300 transition-all"
+              style={{ width: `${progress.total ? (progress.owned / progress.total) * 100 : 0}%` }}
+            />
+          </div>
+        </div>
+
+        {tabItems.length > 0 && <RarityFilter items={tabItems} value={rarity} onChange={setRarity} />}
+
+        {list.length === 0 ? (
+          <div className="rounded-2xl bg-white py-8 text-center">
+            <Gift className="mx-auto mb-1 h-6 w-6 text-slate-300" strokeWidth={1.5} aria-hidden />
+            <p className="text-xs text-slate-400">
+              {tabItems.length > 0 && rarity !== 'all'
+                ? `ไม่มีสติกเกอร์ระดับ ${RARITY_STYLE[rarity].label} ในแท็บนี้`
+                : tab === 'mine'
+                  ? 'ยังไม่มีสติกเกอร์ ลองหมุนตู้ก่อน'
+                  : 'ตู้ยังไม่มีสติกเกอร์ รอแอดมินเติม'}
+            </p>
+          </div>
+        ) : (
+          <ul className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
+            {list.map((s) =>
+              s.owned ? (
+                <li
+                  key={s.id}
+                  className={`relative flex flex-col items-center gap-1 rounded-2xl border-2 p-2.5 text-center ${RARITY_STYLE[s.rarity].frame} ${
+                    freshIds.has(s.id) ? 'animate-shop-pop' : ''
+                  }`}
+                  title={s.quantity > 0 ? `${s.name} · เหลือ ${s.quantity} ชิ้น` : `${s.name} · ใช้หมดแล้ว (ยังนับว่าสะสมแล้ว)`}
+                >
+                  <StickerFace sticker={s} size={44} />
+                  <span className="w-full truncate text-xs font-bold text-slate-600">{s.name}</span>
+                  {/* การ์ดแคบ: ไม่ให้ป้ายบีบจนตัวอักษรตกบรรทัด — ล้นแล้วขึ้นบรรทัดใหม่ทั้งป้าย */}
+                  <span className="flex flex-wrap items-center justify-center gap-1 [&>span]:shrink-0 [&>span]:whitespace-nowrap">
+                    <span className={`rounded-full px-1.5 text-xs font-bold ${RARITY_STYLE[s.rarity].badge}`}>{RARITY_STYLE[s.rarity].label}</span>
+                    {/* ใช้หมดแล้วยังสะสมอยู่ (สีปกติ) แค่บอกว่าเหลือ 0 — ตัดสินใจโดยผู้ใช้ 15 ธ.ค. 2569 */}
+                    <span
+                      className={`rounded-full px-1.5 text-xs font-extrabold ${
+                        s.quantity > 0 ? 'bg-slate-800 text-white' : 'bg-white/70 text-slate-400'
+                      }`}
+                    >
+                      {s.quantity > 0 ? `×${s.quantity}` : 'เหลือ 0'}
+                    </span>
+                  </span>
+                  {freshIds.has(s.id) && (
+                    <span className="absolute -right-1 -top-1 rounded-full bg-rose-500 px-1.5 text-xs font-extrabold text-white">ใหม่!</span>
+                  )}
+                  {!s.active && <Lock className="absolute left-1.5 top-1.5 h-3 w-3 text-slate-300" aria-label="เลิกจำหน่ายแล้ว" />}
+                </li>
+              ) : (
+                // ยังไม่เคยสุ่มได้: เงาดำ + ??? — ไม่ใส่ชื่อจริงใน alt/title ด้วย
+                <li
+                  key={s.id}
+                  title="ยังไม่เคยสุ่มได้"
+                  className="flex flex-col items-center gap-1 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-100 p-2.5 text-center"
+                >
+                  <span className="brightness-0" aria-hidden>
+                    <StickerFace sticker={{ ...s, name: '???' }} size={44} />
+                  </span>
+                  <span className="w-full truncate text-xs font-extrabold tracking-widest text-slate-500">???</span>
+                  <span className={`rounded-full px-1.5 text-xs font-bold ${RARITY_STYLE[s.rarity].badge}`}>{RARITY_STYLE[s.rarity].label}</span>
+                </li>
+              )
+            )}
+          </ul>
+        )}
+
+        {tab === 'machine' && progress.owned < progress.total && (
+          <p className="text-center text-xs text-slate-400">ช่องสีดำคือแบบที่ยังไม่เคยสุ่มได้ — หมุนตู้เพื่อเปิดดู</p>
+        )}
+      </div>
+    </GameDialog>
   );
 }
 

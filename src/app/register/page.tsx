@@ -12,7 +12,7 @@ import { formatPhoneInput, normalizePhone, PHONE_INPUT_MAX_LENGTH } from '@/lib/
 import { normalizeFacebook, normalizeLineId } from '@/lib/contact-fields';
 import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/components/ui/content-warning-modal';
 import { resizeImageToDataUrl } from '@/lib/image-resize';
-import { isAlumniByEntryYear, parseStudentId } from '@/lib/student-id';
+import { canSelfGraduate, checkStudentId, parseStudentId, studyYearOf } from '@/lib/student-id';
 import {
   GraduationCap,
   Lock,
@@ -171,10 +171,9 @@ export default function RegisterPage() {
     loadOptions();
   }, []);
 
-  // เมื่อผู้ใช้พิมพ์รหัสนักศึกษาครบ 8 หลัก (ระบบเดิม) หรือ 10 หลัก: คำนวณรุ่นอัตโนมัติ
-  // สูตรต่างกันตามความยาว ดู src/lib/student-id.ts (10 หลัก: −37, 8 หลัก: −17)
-  // หมายเหตุ: ระหว่างพิมพ์รหัส 10 หลัก พอถึงหลักที่ 8 จะถูกตีความเป็นรหัสเดิมชั่วคราว แล้วคำนวณใหม่
-  // เมื่อพิมพ์ครบ 10 — ข้อความใต้ช่องบอกไว้แล้วว่าพิมพ์ต่อได้
+  // เมื่อผู้ใช้พิมพ์รหัสนักศึกษาครบ 8 หลัก (ระบบเดิม) หรือ 10 หลัก: ตรวจรูปแบบและคำนวณรุ่นอัตโนมัติ
+  // กติกาตรวจกับรายชื่อจริงของ มจ. แล้ว ดู src/lib/student-id.ts (รุ่น = 2 หลักแรก − 37 ทั้ง 2 แบบ)
+  // ระหว่างพิมพ์รหัส 10 หลักได้ 8 หลัก ปีเข้าจะใหม่เกินรหัส 8 หลัก ระบบจึงบอกให้พิมพ์ต่อ ไม่ตีความเป็นรหัสเดิม
   function handleStudentIdChange(val: string) {
     const cleaned = val.replace(/[^0-9]/g, '').slice(0, 10);
     setStudentId(cleaned);
@@ -187,8 +186,9 @@ export default function RegisterPage() {
 
       setAdmissionYear(String(yearBE));
 
-      // รหัส 8 หลักเป็นรหัสระบบเดิม = ศิษย์เก่าเสมอ / 10 หลักใช้กฎ 4 ปีเทียบกับปีปัจจุบัน
-      setStudentStatus(parsed.length === 8 || isAlumniByEntryYear(yearBE) ? 'alumni' : 'studying');
+      // ตรวจสถานะจากรหัสเอง ผู้ใช้ไม่ต้องเลือก: รหัส 8 หลัก (ระบบเดิม) = ศิษย์เก่าเสมอ
+      // 10 หลัก: รุ่นขึ้นปี 5 แล้ว = ศิษย์เก่า (กติกาเดียวกับปุ่ม "ฉันจบการศึกษาแล้ว") ปี 1–4 = ศิษย์ปัจจุบัน
+      setStudentStatus(parsed.length === 8 || canSelfGraduate(yearBE) ? 'alumni' : 'studying');
 
       // แสดงรหัสรูปแบบไหนให้ผู้ใช้เห็น (8 หลักกับ 10 หลักให้รุ่นต่างกันแม้ 2 หลักแรกเหมือนกัน)
       const idFormat = `${parsed.length} หลัก`;
@@ -236,17 +236,15 @@ export default function RegisterPage() {
   }
 
   // ข้อความใต้ช่องรหัสนักศึกษา (คำนวณจากสิ่งที่พิมพ์ ไม่ต้องเก็บ state)
-  const isOldStudentId = studentId.length === 8;
-  const studentIdHint: { tone: 'warn' | 'info'; text: string } | null =
-    studentId.length === 0
-      ? null
-      : studentId.length !== 8 && studentId.length !== 10
-        ? { tone: 'warn', text: `รหัสนักศึกษาต้องมี 8 หลัก (รหัสระบบเดิม) หรือ 10 หลัก — ตอนนี้ใส่ ${studentId.length} หลัก` }
-        : !parseStudentId(studentId)
-          ? { tone: 'warn', text: 'รหัสนักศึกษานี้คำนวณรุ่นไม่ได้ กรุณาตรวจสอบเลข 2 หลักแรก' }
-          : isOldStudentId
-            ? { tone: 'info', text: 'รหัส 8 หลัก = รหัสระบบเดิม ระบบจัดเป็นศิษย์เก่า (ถ้ารหัสของคุณมี 10 หลัก พิมพ์ต่อได้เลย)' }
-            : null;
+  const idCheck = studentId.length > 0 ? checkStudentId(studentId) : null;
+  const studentIdHint: { tone: 'warn' | 'info'; text: string } | null = !idCheck
+    ? null
+    : !idCheck.ok
+      ? // กำลังพิมพ์ไม่ครบ = คำแนะนำ (ไม่ใช่คำเตือนสีส้ม)
+        { tone: idCheck.typing ? 'info' : 'warn', text: idCheck.reason }
+      : idCheck.parsed.length === 8
+        ? { tone: 'info', text: 'รหัส 8 หลัก = รหัสระบบเดิม (ปีเข้า 2537–2548) ระบบจัดเป็นศิษย์เก่า' }
+        : null;
 
   // คำนวณรุ่นซ้ำอีกครั้งเมื่อรายชื่อรุ่นโหลดเสร็จ เผื่อผู้ใช้พิมพ์รหัสนักศึกษาเสร็จก่อนที่ข้อมูลรุ่นจะโหลดมาทัน
   useEffect(() => {
@@ -302,9 +300,12 @@ export default function RegisterPage() {
       setError('รหัสนักศึกษาต้องเป็นตัวเลข 8 หลัก (รหัสระบบเดิม) หรือ 10 หลัก');
       return;
     }
-    if (!parseStudentId(studentId)) {
-      setError('รหัสนักศึกษานี้คำนวณรุ่นไม่ได้ กรุณาตรวจสอบเลข 2 หลักแรกอีกครั้ง');
-      return;
+    {
+      const check = checkStudentId(studentId);
+      if (!check.ok) {
+        setError(check.reason);
+        return;
+      }
     }
 
     // ตรวจช่องทางติดต่อ/เบอร์โทรก่อนส่ง (ฝั่ง API ตรวจซ้ำด้วยกติกาเดียวกัน) — เบอร์โทรบังคับกรอก
@@ -497,48 +498,9 @@ export default function RegisterPage() {
               )}
 
               <form onSubmit={handleRegister} className="space-y-7">
-                {/* 1. Category Switcher */}
-                <div className="space-y-2.5">
-                  <label className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
-                    <GraduationCap className="h-4 w-4 text-indigo-400" />
-                    ประเภทผู้ใช้งาน (User Type)
-                  </label>
-                  <div className="grid grid-cols-2 gap-2.5 p-1.5 bg-slate-950/60 rounded-2xl border border-white/10">
-                    <button
-                      type="button"
-                      onClick={() => setStudentStatus('studying')}
-                      // รหัส 8 หลักเป็นศิษย์เก่าเสมอ (ศิษย์ปัจจุบันมีแต่รหัส 10 หลัก) — server ก็บังคับเหมือนกัน
-                      disabled={isOldStudentId}
-                      title={isOldStudentId ? 'รหัส 8 หลักเป็นรหัสระบบเดิม จัดเป็นศิษย์เก่าเท่านั้น' : undefined}
-                      className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
-                        studentStatus === 'studying'
-                          ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white shadow-lg shadow-indigo-600/30 border border-indigo-400/30'
-                          : 'text-slate-400 hover:text-white hover:bg-white/5'
-                      }`}
-                    >
-                      <GraduationCap className="h-4 w-4" aria-hidden />
-                      <span>ศิษย์ปัจจุบัน (Studying)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStudentStatus('alumni')}
-                      className={`flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-                        studentStatus === 'alumni'
-                          ? 'bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-lg shadow-amber-600/30 border border-amber-400/30'
-                          : 'text-slate-400 hover:text-white hover:bg-white/5'
-                      }`}
-                    >
-                      <Landmark className="h-4 w-4" aria-hidden />
-                      <span>ศิษย์เก่า (Alumni)</span>
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-slate-400">
-                    * เมื่อพิมพ์รหัสนักศึกษา ระบบจะคำนวณรุ่นและสลับสถานะให้อัตโนมัติ (เข้าศึกษาครบ 4 ปีนับเป็นศิษย์เก่า)
-                  </p>
-                </div>
-
-                {/* 2. Personal & Account Information */}
-                <div className="space-y-4 pt-1 border-t border-white/5">
+                {/* สถานะศิษย์ปัจจุบัน/ศิษย์เก่า ไม่ต้องเลือกเอง — ตรวจจากรหัสนักศึกษาให้ (ใต้ช่องรหัส) */}
+                {/* 1. Personal & Account Information */}
+                <div className="space-y-4">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
                     <User className="h-4 w-4 text-indigo-400" />
                     ข้อมูลส่วนบุคคลและบัญชีผู้ใช้
@@ -604,18 +566,51 @@ export default function RegisterPage() {
                           <span>{studentIdHint.text}</span>
                         </p>
                       )}
-                      {autoMatchedGen && !autoMatchedGen.isNew && (
-                        <div className="flex items-center gap-1.5 text-xs text-indigo-300 bg-indigo-500/15 border border-indigo-500/30 rounded-xl px-3 py-1.5 font-medium animate-slide-up">
-                          <Sparkles className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
-                          <span>เชื่อมโยง: <strong>{autoMatchedGen.label}</strong> (รหัส {autoMatchedGen.idFormat} ขึ้นต้น {autoMatchedGen.prefix} / เข้าปี {autoMatchedGen.yearBE})</span>
-                        </div>
-                      )}
-                      {autoMatchedGen && autoMatchedGen.isNew && (
-                        <div className="flex items-center gap-1.5 text-xs text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 rounded-xl px-3 py-1.5 font-medium animate-slide-up">
-                          <Sparkles className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                          <span>
-                            <strong>{autoMatchedGen.label}</strong> เป็นรุ่นใหม่ล่าสุดในระบบ (รหัส {autoMatchedGen.idFormat} ขึ้นต้น {autoMatchedGen.prefix} / เข้าปี {autoMatchedGen.yearBE}) — ระบบจะสร้างตัวเลือกรุ่นนี้ให้อัตโนมัติ
-                          </span>
+                      {autoMatchedGen && (
+                        // ผลตรวจรหัส: สถานะ (ศิษย์ปัจจุบัน/ศิษย์เก่า) + รุ่น — ใช้กติกาเดียวกับปุ่ม "ฉันจบการศึกษาแล้ว" (ปี 5 ขึ้นไป)
+                        <div
+                          id="register-status-detected"
+                          aria-live="polite"
+                          className={`space-y-1.5 rounded-xl border px-3 py-2 text-xs font-medium animate-slide-up ${
+                            studentStatus === 'alumni'
+                              ? 'border-amber-500/30 bg-amber-500/15 text-amber-200'
+                              : 'border-indigo-500/30 bg-indigo-500/15 text-indigo-200'
+                          }`}
+                        >
+                          <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                            {studentStatus === 'alumni' ? (
+                              <Landmark className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden />
+                            ) : (
+                              <GraduationCap className="h-3.5 w-3.5 shrink-0 text-indigo-400" aria-hidden />
+                            )}
+                            <strong className="text-white">{studentStatus === 'alumni' ? 'ศิษย์เก่า' : 'ศิษย์ปัจจุบัน'}</strong>
+                            <span>
+                              · {autoMatchedGen.label} · เข้าปี {autoMatchedGen.yearBE}
+                              {autoMatchedGen.idFormat === '8 หลัก'
+                                ? ' · รหัสระบบเดิม'
+                                : studentStatus === 'studying' && studyYearOf(autoMatchedGen.yearBE) >= 1
+                                  ? ` · ปี ${studyYearOf(autoMatchedGen.yearBE)}`
+                                  : ''}
+                            </span>
+                          </p>
+                          {/* ปี 5 ขึ้นไป (รหัส 10 หลัก) ส่วนใหญ่จบแล้ว แต่บางคนเรียนเกิน 4 ปี — ติ๊กได้ ไม่ต้องกรอกที่ทำงานแบบศิษย์เก่า */}
+                          {autoMatchedGen.idFormat === '10 หลัก' && canSelfGraduate(autoMatchedGen.yearBE) && (
+                            <label className="flex cursor-pointer items-center gap-2 text-slate-300">
+                              <input
+                                type="checkbox"
+                                checked={studentStatus === 'studying'}
+                                onChange={(e) => setStudentStatus(e.target.checked ? 'studying' : 'alumni')}
+                                className="h-3.5 w-3.5 accent-indigo-500"
+                              />
+                              ยังเรียนอยู่ ยังไม่จบการศึกษา
+                            </label>
+                          )}
+                          {autoMatchedGen.isNew && (
+                            <p className="flex items-center gap-1.5 text-emerald-300">
+                              <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden />
+                              {autoMatchedGen.label} เป็นรุ่นใหม่ล่าสุดในระบบ — ระบบจะสร้างตัวเลือกรุ่นนี้ให้อัตโนมัติ
+                            </p>
+                          )}
                         </div>
                       )}
                     </div>
@@ -624,7 +619,8 @@ export default function RegisterPage() {
                   {/* Email & Hometown Province */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
+                      {/* min-h-6 ทั้งคู่: แถวนี้มีปุ่ม "ซ่อน" สูงกว่าข้อความ — ให้แถวหัวข้อสูงเท่าฝั่งจังหวัด ช่องจะได้เริ่มระดับเดียวกัน */}
+                      <div className="flex min-h-6 items-center justify-between">
                         <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                           <Mail className="h-3.5 w-3.5 text-indigo-400" /> อีเมลติดต่อ <span className="text-rose-400">*</span>
                         </label>
@@ -646,12 +642,13 @@ export default function RegisterPage() {
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+                      <label className="flex min-h-6 items-center justify-between text-xs font-semibold text-slate-300">
                         <span className="flex items-center gap-1.5">
                           <MapPin className="h-3.5 w-3.5 text-indigo-400" /> จังหวัด / ประเทศภูมิลำเนา <span className="text-rose-400">*</span>
                         </span>
                         <span className="text-[10px] text-indigo-300">รองรับทั้งในไทยและต่างประเทศ</span>
                       </label>
+                      {/* size lg = สูงเท่าช่องอีเมลข้างๆ (ช่องพิมพ์ในหน้าสมัครใช้ py-3) */}
                       <LocationPicker
                         value={provinceOptionId}
                         onChange={(val) => setProvinceOptionId(val)}
@@ -659,6 +656,7 @@ export default function RegisterPage() {
                         disabled={loadingOptions}
                         accentColor="indigo"
                         placeholder="เลือกจังหวัด หรือ ประเทศภูมิลำเนา"
+                        size="lg"
                       />
                     </div>
                   </div>

@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 
 const TH_MONTHS = [
@@ -54,8 +55,8 @@ export function DatePicker({
   const [view, setView] = useState<'days' | 'years' | 'months'>('days');
   const [viewYear, setViewYear] = useState((selected ?? today).getFullYear());
   const [viewMonth, setViewMonth] = useState((selected ?? today).getMonth());
-  const [openUpward, setOpenUpward] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const yearListRef = useRef<HTMLDivElement>(null);
 
   const openPicker = () => {
@@ -63,18 +64,53 @@ export function DatePicker({
     setViewYear(base.getFullYear());
     setViewMonth(base.getMonth());
     setView('days');
-    const rect = rootRef.current?.getBoundingClientRect();
-    if (rect) {
-      const below = window.innerHeight - rect.bottom;
-      setOpenUpward(below < 380 && rect.top > below);
-    }
     setOpen(true);
   };
+
+  /**
+   * วางปฏิทินแบบ fixed ที่ document.body (ไม่อยู่ในกรอบที่ overflow-hidden เช่นการ์ดหน้าสมัคร — เดิมโดนตัดหัวปฏิทิน)
+   * เปิดลงถ้าข้างล่างพอ ไม่พอและข้างบนกว้างกว่าค่อยเปิดขึ้น แล้วบีบให้อยู่ในจอเสมอ
+   * แก้ style ตรงๆ ไม่ผ่าน state — เรียกถี่ตอนเลื่อนหน้า และไม่ต้อง render ใหม่
+   */
+  const place = useCallback(() => {
+    const root = rootRef.current;
+    const pop = popupRef.current;
+    if (!root || !pop) return;
+    const r = root.getBoundingClientRect();
+    const w = pop.offsetWidth;
+    const h = pop.offsetHeight;
+    const gap = 6;
+    const margin = 8;
+    const below = window.innerHeight - r.bottom - gap - margin;
+    const above = r.top - gap - margin;
+    const upward = h > below && above > below;
+    const top = Math.max(margin, Math.min(upward ? r.top - gap - h : r.bottom + gap, window.innerHeight - h - margin));
+    const left = Math.max(margin, Math.min(align === 'right' ? r.right - w : r.left, window.innerWidth - w - margin));
+    pop.style.top = `${top}px`;
+    pop.style.left = `${left}px`;
+    pop.style.visibility = 'visible';
+  }, [align]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    place();
+    // เลื่อนหน้า/กล่องที่เลื่อนได้ (capture) หรือย่อขยายจอ → ปฏิทินตามช่องไป
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+    };
+    // เปลี่ยนหน้าปฏิทิน (วัน/ปี/เดือน) ความสูงเปลี่ยน ต้องวางใหม่
+  }, [open, view, viewYear, viewMonth, place]);
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      // ปฏิทินอยู่ที่ document.body แล้ว ไม่ได้อยู่ใน rootRef — กดในปฏิทินต้องไม่ปิด
+      if (rootRef.current?.contains(target) || popupRef.current?.contains(target)) return;
+      setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
@@ -131,13 +167,14 @@ export function DatePicker({
         <CalendarDays className="h-4 w-4 shrink-0 opacity-60" />
       </button>
 
-      {open && (
+      {open && createPortal(
         <div
+          ref={popupRef}
           role="dialog"
           aria-label="เลือกวันที่"
-          className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} z-40 w-[296px] rounded-2xl border border-slate-100 bg-white p-3 text-slate-800 shadow-xl animate-fade-in ${
-            openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
-          }`}
+          // ตำแหน่งจริงตั้งใน place() — ซ่อนไว้จนวางเสร็จ จะได้ไม่กระพริบที่มุมซ้ายบน
+          style={{ position: 'fixed', top: 0, left: 0, visibility: 'hidden' }}
+          className="z-[95] w-[296px] max-w-[calc(100vw-16px)] rounded-2xl border border-slate-100 bg-white p-3 text-slate-800 shadow-xl animate-fade-in"
         >
           {/* Header */}
           <div className="mb-2 flex items-center justify-between">
@@ -272,7 +309,8 @@ export function DatePicker({
               </button>
             </div>
           )}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

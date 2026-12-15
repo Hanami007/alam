@@ -3,7 +3,7 @@ import { notificationDbService } from '@/modules/notifications/services/notifica
 import { hashPassword } from '@/lib/auth';
 import { publicErrorMessage } from '@/lib/api-error';
 import { checkLength } from '@/lib/field-limits';
-import { parseStudentId } from '@/lib/student-id';
+import { canSelfGraduate, checkStudentId } from '@/lib/student-id';
 import { normalizePhone } from '@/lib/phone';
 import { normalizeFacebook, normalizeLineId } from '@/lib/contact-fields';
 import { bannedWordsResponse, findBannedWords } from '@/lib/content-filter';
@@ -20,7 +20,8 @@ export async function POST(req: Request) {
       password,
       // generationOptionId / admissionYear จาก client ไม่ใช้แล้ว — คำนวณจากรหัสนักศึกษาฝั่ง server เสมอ
       provinceOptionId,
-      studentStatus = 'studying',
+      // ใช้แค่กรณีปี 5 ขึ้นไปที่ติ๊ก "ยังเรียนอยู่" — นอกนั้นตัดสินจากรหัสนักศึกษา (ดู actualStatus)
+      studentStatus,
       showHometownOnMap = true,
       company,
       position,
@@ -62,14 +63,12 @@ export async function POST(req: Request) {
     const trimmedStudentId = String(studentId).trim();
     const trimmedEmail = String(email).trim().toLowerCase();
 
-    // รับรหัสนักศึกษาได้ทั้ง 8 หลัก (ระบบเดิม) และ 10 หลัก — สูตรคำนวณรุ่นต่างกัน ดู src/lib/student-id.ts
-    const parsedId = parseStudentId(trimmedStudentId);
-    if (!parsedId) {
-      return NextResponse.json(
-        { error: 'รหัสนักศึกษาต้องเป็นตัวเลข 8 หรือ 10 หลัก' },
-        { status: 400 }
-      );
+    // รับรหัสนักศึกษาได้ทั้ง 8 หลัก (ระบบเดิม ปีเข้า 2537–2548) และ 10 หลัก (YY04101xxx) — กติกาดู src/lib/student-id.ts
+    const idCheck = checkStudentId(trimmedStudentId);
+    if (!idCheck.ok) {
+      return NextResponse.json({ error: idCheck.reason }, { status: 400 });
     }
+    const parsedId = idCheck.parsed;
 
     const lengthError =
       checkLength(name, 'name', 'ชื่อ-นามสกุล') ||
@@ -162,9 +161,18 @@ export async function POST(req: Request) {
     // ปีเข้าศึกษา/ปีจบ คำนวณจากรุ่น (ไม่ใช่ 2500 + 2 หลักแรก ซึ่งผิดกับรหัส 8 หลัก) — ใช้แสดงผลเท่านั้น
     const parsedAdmissionYear = parsedId.entryYearBE;
     const expectedGradYear = parsedId.expectedGraduationYearBE;
-    // สถานะใช้ตามที่ผู้ใช้เลือกเอง (บางคนเรียนเกิน 4 ปี — เปลี่ยนภายหลังได้ที่หน้าโปรไฟล์ "ฉันจบการศึกษาแล้ว")
-    // ยกเว้นรหัส 8 หลัก (ระบบเดิม) เป็นศิษย์เก่าเสมอ — ปัจจุบันออกรหัสแค่ 10 หลัก
-    const actualStatus = parsedId.length === 8 || studentStatus === 'alumni' ? 'alumni' : 'studying';
+    // สถานะตัดสินจากรหัสนักศึกษา ไม่เชื่อค่าที่หน้าเว็บส่งมา (ผู้ใช้ไม่ต้องเลือกเอง — ตัดสินใจ 15 ธ.ค. 2569)
+    //   - รหัส 8 หลัก (ระบบเดิม) = ศิษย์เก่าเสมอ
+    //   - 10 หลัก ปี 1–4 = ศิษย์ปัจจุบัน (เป็นศิษย์เก่าไม่ได้)
+    //   - 10 หลัก ปี 5 ขึ้นไป = ศิษย์เก่า เว้นแต่ติ๊ก "ยังเรียนอยู่" (เรียนเกิน 4 ปี) — กติกาเดียวกับปุ่ม "ฉันจบการศึกษาแล้ว"
+    const actualStatus =
+      parsedId.length === 8
+        ? 'alumni'
+        : !canSelfGraduate(parsedId.entryYearBE)
+          ? 'studying'
+          : studentStatus === 'studying'
+            ? 'studying'
+            : 'alumni';
 
     // ที่ทำงาน — ศิษย์เก่าต้องกรอก ศิษย์ปัจจุบันกรอกได้ถ้ามี (ฝึกงาน/พาร์ทไทม์)
     // ไม่ได้กรอกที่ทำงาน = ไม่มีจังหวัดที่ทำงาน (เดิมใส่จังหวัดภูมิลำเนาแทน ทำให้ไปโผล่บนแผนที่ที่ทำงาน)

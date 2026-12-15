@@ -135,7 +135,8 @@ async function assertQuoteOwner(client: PoolClient, userId: number): Promise<str
      WHERE id = $1 AND status = 'approved' AND yearbook_published AND COALESCE(TRIM(bio), '') <> ''`,
     [userId]
   );
-  if (rows.length === 0) throw new ShopError('ไม่พบคำคมของเพื่อนคนนี้ในหนังสือรุ่น');
+  // ใช้ร่วมกันทั้งให้ดาว ตั้งฉายา และแปะสติกเกอร์ — บอกเป็น "หนังสือรุ่น" ให้ตรงกับหน้าเว็บ
+  if (rows.length === 0) throw new ShopError('ไม่พบหนังสือรุ่นของเพื่อนคนนี้ หรือเพื่อนยังไม่ได้เผยแพร่');
   return rows[0].name;
 }
 
@@ -146,7 +147,7 @@ function mapSticker(r: { id: number; name: string; image_url: string | null; emo
 export class ShopService {
   /** ข้อมูลทั้งหน้าละลายแต้มในครั้งเดียว */
   async getOverview(viewerId: number) {
-    const [wallet, quotes, stars, myStarsToday, titles, votes, quoteStickers, ranking, catalog, myStickers, myPlacements, history] =
+    const [wallet, quotes, stars, myStarsToday, titles, votes, quoteStickers, ranking, catalog, myStickers, history] =
       await Promise.all([
       pool.query(`SELECT total_points, lifetime_points FROM ms_users WHERE id = $1`, [viewerId]),
       pool.query(
@@ -193,14 +194,8 @@ export class ShopService {
          LIMIT 10`
       ),
       pool.query(`SELECT id, name, image_url, emoji, rarity FROM ms_stickers WHERE is_active ORDER BY id`),
-      pool.query(`SELECT us.sticker_id FROM tr_user_stickers us WHERE us.user_id = $1`, [viewerId]),
-      // สติกเกอร์แต่ละแบบแปะบนคำคมได้คนเดียว — เก็บว่าแปะให้ใครไปแล้ว
-      pool.query(
-        `SELECT qs.sticker_id, u.id AS user_id, u.name
-         FROM tr_quote_stickers qs JOIN ms_users u ON u.id = qs.to_user_id
-         WHERE qs.from_user_id = $1`,
-        [viewerId]
-      ),
+      // แถวอยู่ = เคยสุ่มได้ (นับว่าสะสมแล้วในอัลบั้ม) · quantity = ชิ้นที่เหลือใช้ได้ (migration 053)
+      pool.query(`SELECT us.sticker_id, us.quantity FROM tr_user_stickers us WHERE us.user_id = $1`, [viewerId]),
       // ประวัติแต้มล่าสุดของผู้ใช้ (ให้เห็นว่าแต้มมาจากไหน/ใช้ไปกับอะไร)
       pool.query(
         `SELECT id, points, reason, created_at FROM tr_point_transactions
@@ -252,8 +247,7 @@ export class ShopService {
       };
     });
 
-    const owned = new Set(myStickers.rows.map((r) => r.sticker_id));
-    const placedOn = new Map(myPlacements.rows.map((r) => [r.sticker_id, { userId: r.user_id, name: r.name }]));
+    const quantityOf = new Map<number, number>(myStickers.rows.map((r) => [r.sticker_id, r.quantity]));
     // สติกเกอร์ที่ปิดไปแล้วแต่ยังมีในคลัง ยังต้องแสดงในคลังให้ใช้ได้
     const inactiveOwnedIds = myStickers.rows.map((r) => r.sticker_id).filter((id) => !catalog.rows.some((c) => c.id === id));
     const inactiveOwned = inactiveOwnedIds.length
@@ -282,22 +276,22 @@ export class ShopService {
       album: [...catalog.rows.map((s) => ({ ...s, active: true })), ...inactiveOwned.map((s) => ({ ...s, active: false }))].map((s) => ({
         ...mapSticker(s),
         active: s.active,
-        owned: owned.has(s.id),
-        placedOn: placedOn.get(s.id) ?? null,
+        owned: quantityOf.has(s.id),
+        quantity: quantityOf.get(s.id) ?? 0,
       })),
     };
   }
 
-  /** สติกเกอร์ทั้งหมดที่มี (ได้แล้วใช้ได้ไม่จำกัด) — ใช้ในกล่องเลือกสติกเกอร์ตอนคอมเมนต์หน้าฟีด */
+  /** สติกเกอร์ที่ยังเหลือใช้ได้ (quantity > 0) พร้อมจำนวนชิ้น — กล่องเลือกสติกเกอร์ตอนคอมเมนต์หน้าฟีด */
   async getMyUsableStickers(userId: number) {
     const { rows } = await pool.query(
-      `SELECT s.id, s.name, s.image_url, s.emoji, s.rarity
+      `SELECT s.id, s.name, s.image_url, s.emoji, s.rarity, us.quantity
        FROM tr_user_stickers us JOIN ms_stickers s ON s.id = us.sticker_id
-       WHERE us.user_id = $1
+       WHERE us.user_id = $1 AND us.quantity > 0
        ORDER BY s.id`,
       [userId]
     );
-    return rows.map(mapSticker);
+    return rows.map((r) => ({ ...mapSticker(r), quantity: r.quantity as number }));
   }
 
   // ─── ส่วนที่ 1 · ดาวให้คำคม ────────────────────────────────────────
@@ -494,30 +488,55 @@ export class ShopService {
         `INSERT INTO tr_sticker_draws (user_id, sticker_id, is_duplicate) VALUES ($1, $2, $3) RETURNING id`,
         [userId, sticker.id, isDuplicate]
       );
-      await client.query(
-        `INSERT INTO tr_user_stickers (user_id, sticker_id, total_obtained) VALUES ($1, $2, 1)
+      // ได้ซ้ำเก็บซ้อนเป็นจำนวนชิ้น (migration 053) — ใช้จนหมดแล้วสุ่มได้อีกก็กลับมามีชิ้นใช้
+      const { rows: stack } = await client.query(
+        `INSERT INTO tr_user_stickers (user_id, sticker_id, total_obtained, quantity) VALUES ($1, $2, 1, 1)
          ON CONFLICT (user_id, sticker_id)
-         DO UPDATE SET total_obtained = tr_user_stickers.total_obtained + 1, last_obtained_at = now()`,
+         DO UPDATE SET total_obtained = tr_user_stickers.total_obtained + 1,
+                       quantity = tr_user_stickers.quantity + 1,
+                       last_obtained_at = now()
+         RETURNING quantity`,
         [userId, sticker.id]
       );
       await addLedger(client, userId, -SHOP_PRICES.stickerDraw, 'shop_sticker_draw', draw[0].id);
-      // ได้ซ้ำ (มีแบบนี้อยู่แล้ว ใช้ได้ไม่จำกัดอยู่แล้ว) คืน 1 แต้ม
+      // ได้ซ้ำ (เคยสุ่มได้แบบนี้แล้ว) ได้ทั้งชิ้นเพิ่มและคืน 1 แต้ม — ผู้ใช้เลือกให้คงการคืนแต้มไว้ (15 ธ.ค. 2569)
       if (isDuplicate) {
         await addLedger(client, userId, SHOP_PRICES.stickerDuplicateRefund, 'shop_sticker_refund', draw[0].id);
       }
-      return { sticker: mapSticker(sticker), isDuplicate, refund: isDuplicate ? SHOP_PRICES.stickerDuplicateRefund : 0 };
+      return {
+        sticker: mapSticker(sticker),
+        isDuplicate,
+        refund: isDuplicate ? SHOP_PRICES.stickerDuplicateRefund : 0,
+        quantity: stack[0].quantity as number,
+      };
     });
   }
 
-  /** ตรวจว่ามีสติกเกอร์แบบนี้ (ได้แล้วใช้ได้ไม่จำกัด ไม่หักชิ้น) — ใช้ตอนคอมเมนต์และแปะคำคม */
-  async requireOwnedSticker(client: PoolClient, userId: number, stickerId: number) {
+  /**
+   * ใช้สติกเกอร์ 1 ชิ้น (คอมเมนต์ในฟีด / แปะในหนังสือรุ่นเพื่อน) — ใช้แล้วหมดไป (migration 053)
+   * ต้องเรียกใน transaction เดียวกับการบันทึก: บันทึกไม่สำเร็จ → ROLLBACK ชิ้นก็คืนเอง
+   * หักแบบมีเงื่อนไข quantity > 0 ในคำสั่งเดียว — กดใช้ชิ้นสุดท้ายพร้อมกัน 2 ที่ได้แค่ที่เดียว
+   */
+  async consumeSticker(client: PoolClient, userId: number, stickerId: number) {
     const { rows } = await client.query(
-      `SELECT 1 FROM tr_user_stickers WHERE user_id = $1 AND sticker_id = $2`,
+      `UPDATE tr_user_stickers SET quantity = quantity - 1
+       WHERE user_id = $1 AND sticker_id = $2 AND quantity > 0
+       RETURNING quantity`,
       [userId, stickerId]
     );
-    if (rows.length === 0) throw new ShopError('คุณยังไม่มีสติกเกอร์นี้ ลองสุ่มที่เมนูละลายแต้ม');
+    if (rows.length === 0) {
+      const { rows: everOwned } = await client.query(
+        `SELECT 1 FROM tr_user_stickers WHERE user_id = $1 AND sticker_id = $2`,
+        [userId, stickerId]
+      );
+      throw new ShopError(
+        everOwned.length > 0
+          ? 'สติกเกอร์นี้ใช้หมดแล้ว สุ่มเพิ่มได้ที่เมนูละลายแต้ม'
+          : 'คุณยังไม่มีสติกเกอร์นี้ ลองสุ่มที่เมนูละลายแต้ม'
+      );
+    }
     const { rows: sticker } = await client.query(`SELECT id, name, image_url, emoji, rarity FROM ms_stickers WHERE id = $1`, [stickerId]);
-    return mapSticker(sticker[0]);
+    return { sticker: mapSticker(sticker[0]), remaining: rows[0].quantity as number };
   }
 
   /**
@@ -534,7 +553,7 @@ export class ShopService {
         [placementId]
       );
       if (rows.length === 0) throw new ShopError('ไม่พบสติกเกอร์นี้ อาจถูกลบไปแล้ว');
-      if (rows[0].to_user_id !== ownerId) throw new ShopError('ลบได้เฉพาะสติกเกอร์บนคำคมของตัวเองเท่านั้น');
+      if (rows[0].to_user_id !== ownerId) throw new ShopError('ลบได้เฉพาะสติกเกอร์ในหนังสือรุ่นของตัวเองเท่านั้น');
       assertAfford(owner.balance, SHOP_PRICES.stickerRemove);
 
       await client.query(`DELETE FROM tr_quote_stickers WHERE id = $1`, [placementId]);
@@ -550,38 +569,28 @@ export class ShopService {
   }
 
   async stickOnQuote(fromUserId: number, toUserId: number, stickerId: number) {
-    if (fromUserId === toUserId) throw new ShopError('แปะสติกเกอร์บนคำคมของเพื่อนเท่านั้น');
+    if (fromUserId === toUserId) throw new ShopError('แปะสติกเกอร์ได้เฉพาะในหนังสือรุ่นของเพื่อน');
     const result = await inTransaction(async (client) => {
       const from = await lockBalance(client, fromUserId);
       await assertQuoteOwner(client, toUserId);
-      const sticker = await this.requireOwnedSticker(client, fromUserId, stickerId);
-      // สติกเกอร์แต่ละแบบแปะบนคำคมได้คนเดียว (UNIQUE from_user_id + sticker_id)
+      // ใช้ 1 ชิ้นต่อการแปะ 1 ครั้ง — แปะได้ตามจำนวนชิ้น แบบเดิมให้เพื่อนคนเดิมซ้ำได้ (migration 053 ยกเลิก UNIQUE เดิม)
+      const { sticker, remaining } = await this.consumeSticker(client, fromUserId, stickerId);
       const { rows } = await client.query(
-        `INSERT INTO tr_quote_stickers (sticker_id, from_user_id, to_user_id) VALUES ($1, $2, $3)
-         ON CONFLICT ON CONSTRAINT tr_quote_stickers_one_per_sticker_uq DO NOTHING
-         RETURNING id`,
+        `INSERT INTO tr_quote_stickers (sticker_id, from_user_id, to_user_id) VALUES ($1, $2, $3) RETURNING id`,
         [stickerId, fromUserId, toUserId]
       );
-      if (rows.length === 0) {
-        const { rows: placed } = await client.query(
-          `SELECT u.name FROM tr_quote_stickers qs JOIN ms_users u ON u.id = qs.to_user_id
-           WHERE qs.from_user_id = $1 AND qs.sticker_id = $2`,
-          [fromUserId, stickerId]
-        );
-        throw new ShopError(`สติกเกอร์นี้แปะให้ ${placed[0]?.name ?? 'เพื่อน'} ไปแล้ว แต่ละแบบแปะบนคำคมได้คนเดียว (คอมเมนต์ในฟีดได้ไม่จำกัด)`);
-      }
-      return { id: rows[0].id as number, fromName: from.name, sticker };
+      return { id: rows[0].id as number, fromName: from.name, sticker, remaining };
     });
     // กดแจ้งเตือน → เปิดป๊อปอัปคำคมของตัวเองในหนังสือรุ่น (เห็นสติกเกอร์ที่ถูกแปะทันที)
     await notify(
       toUserId,
       'shop_sticker',
-      'มีคนแปะสติกเกอร์บนคำคมของคุณ',
-      `${result.fromName} แปะสติกเกอร์ ${result.sticker.emoji ?? ''} ${result.sticker.name} บนคำคมของคุณ · กดเพื่อดูในหนังสือรุ่น`.replace(/\s+/g, ' '),
+      'มีคนแปะสติกเกอร์ในหนังสือรุ่นของคุณ',
+      `${result.fromName} แปะสติกเกอร์ ${result.sticker.emoji ?? ''} ${result.sticker.name} ในหนังสือรุ่นของคุณ · กดเพื่อดู`.replace(/\s+/g, ' '),
       result.id,
       `/search?user=${toUserId}`
     );
-    return { sticker: result.sticker };
+    return { sticker: result.sticker, remaining: result.remaining };
   }
 }
 

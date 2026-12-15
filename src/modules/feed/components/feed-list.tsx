@@ -62,6 +62,7 @@ import {
   Edit3,
   Flag,
   ChevronDown,
+  ChevronUp,
   Reply
 } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
@@ -82,6 +83,8 @@ interface Comment {
   /** ความคิดเห็นหลักที่คำตอบนี้อยู่ใต้ (ไม่มี = ความคิดเห็นหลัก) */
   parentId?: number | null;
   replyToName?: string;
+  /** คอมเมนต์ที่ตอบ — โชว์กล่องอ้างข้อความเมื่อตอบ "คำตอบ" ในเธรด (ไม่ใช่ความคิดเห็นหลัก) */
+  replyTo?: { commentId: number; name: string; snippet: string; hidden?: boolean };
   editedAt?: string;
   /** ความคิดเห็นชั่วคราวที่กำลังส่ง ยังไม่มี id จริงใน DB */
   pending?: boolean;
@@ -98,6 +101,8 @@ interface FeedSticker {
   name: string;
   imageUrl: string | null;
   emoji: string | null;
+  /** ชิ้นที่เหลือใช้ได้ (ใช้แล้วหมดไป — มีเฉพาะในรายการกล่องเลือก) */
+  quantity?: number;
 }
 
 interface CommentLikeState {
@@ -161,6 +166,10 @@ interface Post {
 
 /** ตัวระบุรายการในฟีดที่ไม่ซ้ำ (post-12 / poll-12) — ใช้เป็น key ของ state, element id และลิงก์ #post-N / #poll-N */
 const uidOf = (p: Pick<Post, 'kind' | 'id'>) => `${p.kind ?? 'post'}-${p.id}`;
+
+/** ข้อความสั้นของคอมเมนต์ไว้อ้างตอนตอบกลับ — คอมเมนต์สติกเกอร์อย่างเดียวบอกชื่อสติกเกอร์ */
+const commentSnippet = (c: Pick<Comment, 'content' | 'sticker'>) =>
+  c.content?.trim() || (c.sticker ? `[สติกเกอร์ ${c.sticker.name}]` : '');
 /** body ของ API ฟีด: { postId } หรือ { pollId } ตามชนิด */
 const targetBody = (p: Pick<Post, 'kind' | 'id'>) => (p.kind === 'poll' ? { pollId: p.id } : { postId: p.id });
 
@@ -328,8 +337,11 @@ export function FeedList({
   const [commentLikes, setCommentLikes] = useState<Record<number, CommentLikeState>>({});
   const [activeCommentReactionPicker, setActiveCommentReactionPicker] = useState<number | null>(null);
   const [replyTargets, setReplyTargets] = useState<
-    Record<string, { commentId: number; threadId: number; authorName: string } | null>
+    Record<string, { commentId: number; threadId: number; authorName: string; snippet: string } | null>
   >({});
+  // เธรดที่กางคำตอบอยู่ (ค่าเริ่มต้นพับทุกเธรด โชว์แค่ความคิดเห็นหลัก) และคอมเมนต์ที่กำลังกระพริบหลังกดกล่องอ้างข้อความ
+  const [expandedThreads, setExpandedThreads] = useState<Record<number, boolean>>({});
+  const [flashCommentId, setFlashCommentId] = useState<number | null>(null);
   const commentInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   // id ชั่วคราวของความคิดเห็นที่กำลังส่ง — ติดลบไว้ ไม่ชนกับ id จริงใน DB
   const nextTempCommentId = useRef(-1);
@@ -955,9 +967,14 @@ export function FeedList({
       // ตอบกลับ → แสดงใต้ความคิดเห็นหลักของเธรดทันที (server คำนวณ parent จริงอีกครั้ง)
       parentId: replyTarget?.threadId ?? null,
       replyToName: replyTarget?.authorName,
+      replyTo: replyTarget
+        ? { commentId: replyTarget.commentId, name: replyTarget.authorName, snippet: replyTarget.snippet }
+        : undefined,
       sticker: sticker ?? undefined,
       pending: true,
     };
+    // ตอบในเธรดที่พับอยู่ → กางให้เห็นคำตอบของตัวเองทันที (คำตอบใหม่อยู่ท้ายเธรด)
+    if (replyTarget) setExpandedThreads((prev) => ({ ...prev, [replyTarget.threadId]: true }));
 
     setFeedPosts((prev) =>
       prev.map((post) => {
@@ -994,6 +1011,7 @@ export function FeedList({
                     userAvatar: saved.avatar_url || undefined,
                     parentId: saved.parentId ?? null,
                     replyToName: saved.replyToName ?? undefined,
+                    replyTo: saved.replyTo ?? undefined,
                     sticker: saved.sticker ?? undefined,
                     pending: false,
                   }
@@ -1002,6 +1020,16 @@ export function FeedList({
             return { ...post, commentsList: updatedList };
           })
         );
+        // ส่งพร้อมสติกเกอร์ = ใช้ไป 1 ชิ้น — หักในกล่องเลือกด้วย หมดแล้วเอาออกจากรายการ (server หักจริงแล้ว)
+        if (sticker) {
+          setMyStickers((prev) =>
+            prev
+              ? prev
+                  .map((st) => (st.id === sticker.id ? { ...st, quantity: (st.quantity ?? 1) - 1 } : st))
+                  .filter((st) => (st.quantity ?? 1) > 0)
+              : prev
+          );
+        }
         // แต้มได้เฉพาะความคิดเห็นแรกของโพสต์ — เดิมขึ้น "+1 แต้ม" ทุกครั้งทั้งที่ไม่ได้จริง
         if (data.pointsAwarded > 0) {
           notifyPointsUpdated(data.pointsAwarded);
@@ -1014,6 +1042,16 @@ export function FeedList({
         const warning = toContentWarning(data);
         if (warning) {
           setContentWarning(warning);
+        } else if (data?.code === 'reply_target_missing' && replyTarget) {
+          // ความคิดเห็นที่จะตอบถูกลบไประหว่างที่เปิดหน้าค้างไว้ — เอาออกจากจอให้ตรงกับ server
+          // (ถ้าเป็นความคิดเห็นหลัก คำตอบในเธรดถูกลบตามไปด้วย) ข้อความที่พิมพ์ยังอยู่ในช่อง ส่งเป็นความคิดเห็นใหม่ได้
+          const gone = replyTarget.commentId;
+          const goneIsRoot = replyTarget.threadId === gone;
+          const removeIds = (feedPosts.find((p) => uidOf(p) === uid)?.commentsList ?? [])
+            .filter((c) => !c.pending && (c.id === gone || (goneIsRoot && c.parentId === gone)))
+            .map((c) => c.id);
+          patchComments(uid, (list) => list.filter((c) => !removeIds.includes(c.id)), -removeIds.length);
+          showFeedToast('ความคิดเห็นที่จะตอบถูกลบไปแล้ว เอาออกจากหน้าจอให้แล้ว (ข้อความของคุณยังอยู่ในช่องพิมพ์)', 'error');
         } else {
           setDeleteToast({ message: data?.error || 'ส่งความคิดเห็นไม่สำเร็จ', type: 'error' });
           setTimeout(() => setDeleteToast(null), 3500);
@@ -1082,7 +1120,15 @@ export function FeedList({
       const data = await res.json().catch(() => null);
       if (data?.success) {
         const removed: number[] = data.removedIds ?? [commentId];
-        patchComments(uid, (list) => list.filter((c) => !removed.includes(c.id)), -removed.length);
+        // คำตอบที่อ้างข้อความที่ถูกลบ: เอากล่องอ้างออก เหลือ @ชื่อ (ตรงกับ DB ที่ตั้ง reply_to_comment_id เป็น NULL)
+        patchComments(
+          uid,
+          (list) =>
+            list
+              .filter((c) => !removed.includes(c.id))
+              .map((c) => (c.replyTo && removed.includes(c.replyTo.commentId) ? { ...c, replyTo: undefined } : c)),
+          -removed.length
+        );
         showFeedToast('ลบความคิดเห็นแล้ว', 'success');
       } else {
         showFeedToast(data?.error || 'ลบความคิดเห็นไม่สำเร็จ', 'error');
@@ -1106,9 +1152,12 @@ export function FeedList({
     const canDelete = isMine || post.authorId === currentUserId || activeRole === 'admin';
     const isEditing = editingComment?.id === comment.id;
     const avatarSize = isReply ? 'h-6 w-6 text-[10px]' : 'h-8 w-8 text-xs';
+    // ตอบ "คำตอบ" ในเธรด (ไม่ใช่ความคิดเห็นหลักที่อยู่ข้างบนอยู่แล้ว) → โชว์กล่องอ้างข้อความแทน @ชื่อ
+    const quote = isReply && comment.replyTo && comment.replyTo.commentId !== comment.parentId ? comment.replyTo : null;
+    const flashing = flashCommentId === comment.id;
 
     return (
-      <div key={comment.id} className="flex items-start gap-2.5">
+      <div key={comment.id} data-comment-id={comment.id} className="flex scroll-mt-24 items-start gap-2.5">
         {comment.userAvatar ? (
           <img
             src={comment.userAvatar}
@@ -1142,7 +1191,11 @@ export function FeedList({
                 ))}
               </div>
             )}
-            <div className="rounded-2xl rounded-tl-xs bg-white px-4 py-2.5 shadow-sm border border-slate-100">
+            <div
+              className={`rounded-2xl rounded-tl-xs px-4 py-2.5 shadow-sm border transition-colors duration-500 ${
+                flashing ? 'border-indigo-300 bg-indigo-50 ring-2 ring-indigo-200' : 'border-slate-100 bg-white'
+              }`}
+            >
               <div className="flex items-center gap-1.5 flex-wrap">
                 <p className="text-xs font-bold text-indigo-700">{comment.author}</p>
                 {comment.isAvailableForMentorship && (
@@ -1183,12 +1236,27 @@ export function FeedList({
                   </div>
                 </div>
               ) : (
-                <p className="text-xs sm:text-sm text-slate-700 mt-0.5 whitespace-pre-line break-words">
-                  {isReply && comment.replyToName && (
-                    <span className="mr-1 font-semibold text-indigo-600">@{comment.replyToName}</span>
+                <>
+                  {quote && (
+                    // กล่องอ้างข้อความที่ตอบ — แตะแล้วเลื่อนไปหา (กางเธรดให้ถ้าพับอยู่)
+                    <button
+                      type="button"
+                      onClick={() => jumpToComment(post, quote.commentId)}
+                      title="ไปที่ข้อความที่ตอบ"
+                      className="mt-1 flex w-fit max-w-[min(20rem,100%)] items-center gap-1.5 rounded-lg border-l-2 border-indigo-300 bg-indigo-50/70 px-2 py-1 text-left text-[11px] text-slate-500 transition-colors hover:bg-indigo-100/80"
+                    >
+                      <Reply className="h-3 w-3 shrink-0 text-indigo-400" aria-hidden />
+                      <span className="shrink-0 font-bold text-indigo-600">{quote.name}</span>
+                      <span className="min-w-0 truncate">{quote.hidden ? 'ข้อความนี้ถูกซ่อนแล้ว' : quote.snippet}</span>
+                    </button>
                   )}
-                  {comment.content}
-                </p>
+                  <p className="text-xs sm:text-sm text-slate-700 mt-0.5 whitespace-pre-line break-words">
+                    {isReply && !quote && comment.replyToName && (
+                      <span className="mr-1 font-semibold text-indigo-600">@{comment.replyToName}</span>
+                    )}
+                    {comment.content}
+                  </p>
+                </>
               )}
               {comment.sticker && !isEditing && (
                 <div className="mt-1" title={comment.sticker.name}>
@@ -1235,7 +1303,12 @@ export function FeedList({
                 onClick={() => {
                   setReplyTargets((prev) => ({
                     ...prev,
-                    [uidOf(post)]: { commentId: comment.id, threadId: comment.parentId ?? comment.id, authorName: comment.author },
+                    [uidOf(post)]: {
+                      commentId: comment.id,
+                      threadId: comment.parentId ?? comment.id,
+                      authorName: comment.author,
+                      snippet: commentSnippet(comment),
+                    },
                   }));
                   commentInputRefs.current[uidOf(post)]?.focus();
                 }}
@@ -1315,17 +1388,73 @@ export function FeedList({
     const roots = list.filter((c) => !c.parentId || !ids.has(c.parentId));
     return roots.map((root) => {
       const replies = list.filter((c) => c.parentId === root.id);
+      // ค่าเริ่มต้นโชว์แค่ความคิดเห็นหลัก คำตอบพับไว้ทั้งหมด (ผู้ใช้เลือก 15 ธ.ค. 2569)
+      // กดดู / ตอบในเธรดนี้ / กดกล่องอ้างข้อความ จะกางให้เอง
+      const expanded = expandedThreads[root.id] ?? false;
+      // คนที่ตอบในเธรด (ไม่ซ้ำ สูงสุด 3) โชว์รูปเล็กบนปุ่ม ให้รู้ว่าใครคุยอยู่
+      const repliers = [...new Map(replies.map((r) => [r.userId ?? r.author, r])).values()].slice(0, 3);
       return (
         <div key={root.id} className="space-y-2">
           {renderCommentItem(post, root, false)}
-          {replies.length > 0 && (
-            <div className="ml-10 space-y-2 border-l-2 border-indigo-100/70 pl-3">
-              {replies.map((reply) => renderCommentItem(post, reply, true))}
-            </div>
-          )}
+          {replies.length > 0 &&
+            (expanded ? (
+              <div className="ml-10 space-y-2 border-l-2 border-indigo-100/70 pl-3">
+                {replies.map((reply) => renderCommentItem(post, reply, true))}
+                <button
+                  type="button"
+                  onClick={() => setExpandedThreads((prev) => ({ ...prev, [root.id]: false }))}
+                  className="inline-flex items-center gap-1 pl-1 text-xs font-semibold text-slate-400 hover:text-indigo-600"
+                >
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden /> ซ่อนการตอบกลับ
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setExpandedThreads((prev) => ({ ...prev, [root.id]: true }))}
+                aria-expanded={false}
+                className="ml-10 inline-flex items-center gap-2 rounded-full py-0.5 pr-2 text-xs font-bold text-indigo-600 hover:bg-indigo-50"
+              >
+                <span className="flex -space-x-1.5" aria-hidden>
+                  {repliers.map((r) =>
+                    r.userAvatar ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img key={r.id} src={r.userAvatar} alt="" className="h-5 w-5 rounded-full object-cover ring-2 ring-white" />
+                    ) : (
+                      <span
+                        key={r.id}
+                        className="flex h-5 w-5 items-center justify-center rounded-full bg-gradient-to-tr from-indigo-300 to-purple-300 text-[9px] font-bold text-white ring-2 ring-white"
+                      >
+                        {(r.author || 'CS').substring(0, 1)}
+                      </span>
+                    )
+                  )}
+                </span>
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden /> ดูการตอบกลับ {replies.length} รายการ
+              </button>
+            ))}
         </div>
       );
     });
+  }
+
+  /** กดกล่องอ้างข้อความ → กางเธรดที่ข้อความนั้นอยู่ เลื่อนไปหา แล้วกระพริบให้เห็นว่าอันไหน */
+  function jumpToComment(post: Post, targetId: number) {
+    const target = (post.commentsList || []).find((c) => c.id === targetId);
+    if (!target) {
+      showFeedToast('ไม่พบข้อความนี้แล้ว อาจถูกลบไป', 'error');
+      return;
+    }
+    const threadId = target.parentId ?? target.id;
+    setExpandedThreads((prev) => ({ ...prev, [threadId]: true }));
+    setFlashCommentId(targetId);
+    // รอเธรดกางเสร็จ (เฟรมถัดไป) ค่อยเลื่อน
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() =>
+        document.querySelector(`[data-comment-id="${targetId}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      )
+    );
+    setTimeout(() => setFlashCommentId((cur) => (cur === targetId ? null : cur)), 1800);
   }
 
   async function handlePostEdited(uid: string, result: PostEditResult) {
@@ -2139,8 +2268,12 @@ export function FeedList({
                       {/* Reply Target Banner */}
                       {replyTargets[uidOf(post)] && (
                         <div className="flex items-center justify-between rounded-xl bg-indigo-50 border border-indigo-100 px-3 py-1.5">
-                          <span className="inline-flex items-center gap-1 text-xs text-indigo-600 font-medium">
-                            <Reply className="h-3.5 w-3.5" aria-hidden /> กำลังตอบกลับ <span className="font-bold">{replyTargets[uidOf(post)]?.authorName}</span>
+                          <span className="flex min-w-0 items-center gap-1 text-xs text-indigo-600 font-medium">
+                            <Reply className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="shrink-0">กำลังตอบกลับ</span>
+                            <span className="shrink-0 font-bold">{replyTargets[uidOf(post)]?.authorName}</span>
+                            {replyTargets[uidOf(post)]?.snippet && (
+                              <span className="min-w-0 truncate font-normal text-slate-500">: {replyTargets[uidOf(post)]?.snippet}</span>
+                            )}
                           </span>
                           <button
                             onClick={() => setReplyTargets((prev) => ({ ...prev, [uidOf(post)]: null }))}
@@ -2189,7 +2322,7 @@ export function FeedList({
                                   {myStickers.map((st) => (
                                     <button
                                       key={st.id}
-                                      title={st.name}
+                                      title={`${st.name} · เหลือ ${st.quantity ?? 0} ชิ้น`}
                                       onClick={() => {
                                         setPendingStickers((prev) => ({ ...prev, [uidOf(post)]: st }));
                                         setStickerPickerPostId(null);
@@ -2198,11 +2331,14 @@ export function FeedList({
                                       className="relative flex items-center justify-center rounded-xl p-1 hover:bg-indigo-50"
                                     >
                                       <StickerFace sticker={st} size={48} />
+                                      <span className="absolute bottom-0 right-0 rounded-full bg-slate-800 px-1 text-[10px] font-extrabold leading-4 text-white">
+                                        ×{st.quantity ?? 0}
+                                      </span>
                                     </button>
                                   ))}
                                 </div>
                               )}
-                              <p className="mt-2 text-[10px] text-slate-400">ใช้ได้ไม่จำกัด ไม่เสียแต้ม</p>
+                              <p className="mt-2 text-[10px] text-slate-400">ส่ง 1 ครั้งใช้ 1 ชิ้น ใช้แล้วหมดไป</p>
                             </div>
                           )}
                           <input
