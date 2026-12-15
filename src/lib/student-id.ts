@@ -103,14 +103,34 @@ export function currentYearBE(now = new Date()): number {
   return Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Bangkok', year: 'numeric' }).format(now)) + 543;
 }
 
-/** ชั้นปีของรุ่นในปีนี้ (ปีที่เข้า = ปี 1) */
-export function studyYearOf(entryYearBE: number, now = new Date()): number {
-  return currentYearBE(now) - entryYearBE + 1;
+/**
+ * วันขึ้นชั้นปีใหม่ = 1 เมษายน (ผู้ใช้เลือก 15 ธ.ค. 2569) — ปี 4 เรียนจบเทอม 2 ราว มี.ค.
+ * จึงนับ ม.ค.–มี.ค. เป็นปีเดิม แล้วขึ้นปีใหม่ 1 เม.ย. (เดิมนับ 1 ม.ค. ทำให้ปี 4 กดยืนยันจบได้ก่อนเรียนจบ)
+ */
+export const STUDY_YEAR_ROLLOVER_MONTH = 4;
+const ROLLOVER_LABEL = '1 เม.ย.';
+
+/** ปี พ.ศ. ของ "ปีชั้นเรียน" ตามเวลาไทย: ก่อน 1 เม.ย. ยังนับเป็นปีก่อนหน้า */
+export function studyCycleYearBE(now = new Date()): number {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Bangkok', year: 'numeric', month: 'numeric' }).formatToParts(now);
+  const year = Number(parts.find((p) => p.type === 'year')?.value) + 543;
+  const month = Number(parts.find((p) => p.type === 'month')?.value);
+  return month >= STUDY_YEAR_ROLLOVER_MONTH ? year : year - 1;
 }
 
-/** ปี พ.ศ. ที่รุ่นนี้ขึ้นปี 5 = เริ่มกด "ฉันจบการศึกษาแล้ว" เองได้ */
+/** ชั้นปีของรุ่นตอนนี้ (ปีที่เข้า = ปี 1 · ขึ้นปีใหม่ทุก 1 เม.ย.) */
+export function studyYearOf(entryYearBE: number, now = new Date()): number {
+  return Math.max(1, studyCycleYearBE(now) - entryYearBE + 1);
+}
+
+/** ปี พ.ศ. ที่รุ่นนี้ขึ้นปี 5 = เริ่มกด "ฉันจบการศึกษาแล้ว" เองได้ (ตั้งแต่ 1 เม.ย. ของปีนั้น) */
 export function selfGraduationOpensYearBE(entryYearBE: number): number {
   return entryYearBE + STUDY_DURATION_YEARS;
+}
+
+/** ข้อความวันเริ่มกดยืนยันจบได้ เช่น "1 เม.ย. 2570" */
+export function selfGraduationOpensLabel(entryYearBE: number): string {
+  return `${ROLLOVER_LABEL} ${selfGraduationOpensYearBE(entryYearBE)}`;
 }
 
 /**

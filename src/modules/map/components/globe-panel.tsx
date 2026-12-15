@@ -49,6 +49,13 @@ const ReactGlobe = dynamic(() => import('react-globe.gl').then((m) => m.default 
 
 export type MapMode = 'hometown' | 'workplace';
 type StatusFilter = 'all' | 'alumni' | 'studying';
+
+// คำเรียกคนบนแผนที่ตามตัวกรองสถานะ — "ทั้งหมด" มีศิษย์เก่ากับศิษย์ปัจจุบันปนกัน
+// จึงเรียก "สมาชิก" (ตรงกับช่องสถิติหัวหน้า) ไม่เขียนตายตัวว่า "ศิษย์เก่า" ทุกที่
+function memberNoun(filter: StatusFilter): string {
+  return filter === 'studying' ? 'ศิษย์ปัจจุบัน' : filter === 'alumni' ? 'ศิษย์เก่า' : 'สมาชิก';
+}
+
 export type GlobeTheme = 'satellite' | 'night' | 'clean';
 
 export interface MapPoint {
@@ -306,6 +313,7 @@ function World2DMap({
   containerAspect,
   onClickThaiProvince,
   onClickCountry,
+  noun,
 }: {
   polygons: any[];
   activeClusters: GlobeCountryCluster[];
@@ -316,6 +324,8 @@ function World2DMap({
   containerAspect: number;
   onClickThaiProvince: (provinceName: string) => void;
   onClickCountry: (cluster: GlobeCountryCluster) => void;
+  /** คำเรียกคนตามตัวกรองสถานะ (memberNoun) */
+  noun: string;
 }) {
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
   const [hoverInfo, setHoverInfo] = useState<{ label: string; count: number; flag: string } | null>(null);
@@ -676,8 +686,8 @@ function World2DMap({
             <span className="whitespace-nowrap">{hoverInfo.label}</span>
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-300">
               {hoverInfo.count > 0 ? (
-                <><Users className="h-3.5 w-3.5" aria-hidden />{hoverInfo.count} คน • คลิกเพื่อดู</>
-              ) : 'ยังไม่มีศิษย์เก่า'}
+                <><Users className="h-3.5 w-3.5" aria-hidden />{noun} {hoverInfo.count} คน • คลิกเพื่อดู</>
+              ) : `ยังไม่มี${noun}`}
             </span>
           </div>
         </div>
@@ -695,8 +705,8 @@ function World2DMap({
               <span>{selectedPopup.label}</span>
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-pink-300">
                 {selectedPopup.count > 0 ? (
-                  <><Users className="h-3.5 w-3.5" aria-hidden />{selectedPopup.count} คน</>
-                ) : 'ยังไม่มีศิษย์เก่า'}
+                  <><Users className="h-3.5 w-3.5" aria-hidden />{noun} {selectedPopup.count} คน</>
+                ) : `ยังไม่มี${noun}`}
               </span>
             </div>
           </div>
@@ -706,6 +716,96 @@ function World2DMap({
       )}
     </div>
   );
+}
+
+// ─── อวกาศรอบลูกโลก 3D: พื้นสีเข้ม + ดาว ────────────────────────────────────
+/** พื้นหลังอวกาศ (โชว์เฉพาะมุมมอง 3D) — น้ำเงินเข้มเกือบดำ สว่างขึ้นนิดตรงกลางให้ลูกโลกเด่น */
+const SPACE_BACKGROUND = 'radial-gradient(ellipse at 50% 45%, #0b1430 0%, #050a1c 55%, #02040c 100%)';
+const STARFIELD_NAME = 'csmju-starfield';
+
+/** จุดดาวกลมขอบนุ่ม (ใช้เป็น texture ของ Points) */
+function makeStarTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.35, 'rgba(255,255,255,0.75)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 32, 32);
+  return new THREE.CanvasTexture(c);
+}
+
+/**
+ * ดาวเป็นจุดในฉาก 3D จริง (ไม่ใช่รูปพื้นหลัง) — หมุน/ลากลูกโลกแล้วดาวเลื่อนตามมุมกล้อง ดูมีมิติ
+ * 3 ชั้น: ดาวเล็กจำนวนมาก · กลาง · ดวงสว่างไม่กี่ดวง ขนาดคงที่ตามพิกเซล (ไม่เล็กลงตามระยะ)
+ */
+function addStarfield(scene: THREE.Scene) {
+  if (scene.getObjectByName(STARFIELD_NAME)) return;
+  const group = new THREE.Group();
+  group.name = STARFIELD_NAME;
+  const texture = makeStarTexture();
+  const layers = [
+    { count: 2600, size: 2.2, opacity: 0.75 },
+    { count: 600, size: 3.2, opacity: 0.9 },
+    { count: 90, size: 5, opacity: 1 },
+  ];
+  const tints = [new THREE.Color('#ffffff'), new THREE.Color('#cfe0ff'), new THREE.Color('#fff4d6')];
+  for (const layer of layers) {
+    const pos = new Float32Array(layer.count * 3);
+    const col = new Float32Array(layer.count * 3);
+    for (let i = 0; i < layer.count; i++) {
+      // กระจายสม่ำเสมอบนทรงกลมรัศมีไกล (ลูกโลกรัศมี 100 · กล้องมองได้ไกลหลายหมื่น)
+      const u = Math.random() * 2 - 1;
+      const t = Math.random() * Math.PI * 2;
+      const r = 9000 + Math.random() * 3000;
+      const k = Math.sqrt(1 - u * u);
+      pos.set([r * k * Math.cos(t), r * u, r * k * Math.sin(t)], i * 3);
+      const tint = tints[Math.floor(Math.random() * tints.length)];
+      col.set([tint.r, tint.g, tint.b], i * 3);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const mat = new THREE.PointsMaterial({
+      size: layer.size,
+      sizeAttenuation: false,
+      map: texture,
+      vertexColors: true,
+      transparent: true,
+      opacity: layer.opacity,
+      depthWrite: false,
+    });
+    group.add(new THREE.Points(geo, mat));
+  }
+  scene.add(group);
+}
+
+// ─── ป้ายหมุดบนลูกโลก 3D ─────────────────────────────────────────────────────
+/** พื้นป้ายหมุดสีเข้ม — ทึบ (ไม่โปร่ง) เพื่อให้ลูกศรที่ซ้อนขอบกรอบกลืนเป็นชิ้นเดียวกัน */
+const PIN_DARK = '#0f172a';
+
+/** กล่องจัดกรอบกับลูกศรให้อยู่กึ่งกลางกัน */
+function wrapPin(inner: string): string {
+  return `<div style="display:flex;flex-direction:column;align-items:center;">${inner}</div>`;
+}
+
+/**
+ * ลูกศรใต้ป้าย = สี่เหลี่ยมหมุน 45° สีพื้นเดียวกับกรอบ มีเส้นขอบแค่ 2 ด้านล่าง
+ * ครึ่งบนซ้อนทับขอบล่างของกรอบ → เส้นขอบไหลต่อเป็นรูปลูกศรเหมือนกรอบคำพูดชิ้นเดียว
+ */
+function pinArrowHtml(bg: string, border: string, borderWidth: number, size: number): string {
+  const total = size + borderWidth;
+  return `<div style="
+    width:${size}px;height:${size}px;
+    margin-top:-${(total / 2).toFixed(1)}px;
+    background:${bg};
+    border-right:${borderWidth}px solid ${border};
+    border-bottom:${borderWidth}px solid ${border};
+    border-bottom-right-radius:2px;
+    transform:rotate(45deg);
+  "></div>`;
 }
 
 // ─── Regional Colors ─────────────────────────────────────────────────────────
@@ -761,6 +861,8 @@ function getClusterForFeature(feature: any, clusters: GlobeCountryCluster[]): Gl
 
 // ─── การ์ดศิษย์เก่า ──────────────────────────────────────────────────────────
 function AlumniCard({ alumni, onClick }: { alumni: GlobeAlumni; onClick?: () => void }) {
+  const isStudent = alumni.student_status === 'student';
+  const StatusIcon = isStudent ? BookOpen : GraduationCap;
   return (
     <div
       onClick={onClick}
@@ -778,8 +880,13 @@ function AlumniCard({ alumni, onClick }: { alumni: GlobeAlumni; onClick?: () => 
             {alumni.name.charAt(0)}
           </div>
         )}
-        <div className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white flex items-center justify-center shadow-xs">
-          <GraduationCap className="w-2.5 h-2.5 text-white" />
+        <div
+          title={isStudent ? 'ศิษย์ปัจจุบัน' : 'ศิษย์เก่า'}
+          className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center shadow-xs ${
+            isStudent ? 'bg-sky-500' : 'bg-emerald-500'
+          }`}
+        >
+          <StatusIcon className="w-2.5 h-2.5 text-white" aria-hidden />
         </div>
       </div>
       <div className="flex-1 min-w-0">
@@ -794,7 +901,9 @@ function AlumniCard({ alumni, onClick }: { alumni: GlobeAlumni; onClick?: () => 
             </span>
           )}
         </div>
-        <p className="text-slate-600 text-xs truncate mt-0.5 font-medium">{alumni.position || 'ศิษย์เก่า CSMJU'}</p>
+        <p className="text-slate-600 text-xs truncate mt-0.5 font-medium">
+          {alumni.position || (isStudent ? 'ศิษย์ปัจจุบัน CSMJU' : 'ศิษย์เก่า CSMJU')}
+        </p>
         {alumni.company && (
           <div className="flex items-center gap-1.5 mt-1">
             <Building2 className="w-3 h-3 text-slate-400 shrink-0" />
@@ -862,9 +971,15 @@ function AlumniProfileModal({
                   {alumni.name.charAt(0)}
                 </div>
               )}
-              <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap bg-emerald-500 text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-full shadow-sm flex items-center gap-1 border-2 border-white">
-                <GraduationCap className="h-3 w-3" /> ศิษย์เก่า CSMJU
-              </span>
+              {alumni.student_status === 'student' ? (
+                <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap bg-sky-500 text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-full shadow-sm flex items-center gap-1 border-2 border-white">
+                  <BookOpen className="h-3 w-3" aria-hidden /> ศิษย์ปัจจุบัน CSMJU
+                </span>
+              ) : (
+                <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap bg-emerald-500 text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-full shadow-sm flex items-center gap-1 border-2 border-white">
+                  <GraduationCap className="h-3 w-3" aria-hidden /> ศิษย์เก่า CSMJU
+                </span>
+              )}
             </div>
 
             <div className="pt-1">
@@ -889,7 +1004,8 @@ function AlumniProfileModal({
             </div>
           </div>
 
-          {/* Job & Location Details */}
+          {/* Job & Location Details — ไม่มีข้อมูลงานเลย (เช่น ศิษย์ปัจจุบันที่ยังไม่ทำงาน) ไม่ต้องโชว์กล่องว่าง */}
+          {(alumni.position || alumni.company || alumni.career_type) && (
           <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 space-y-3 text-left">
             {alumni.position && (
               <div className="flex items-start gap-3">
@@ -927,6 +1043,7 @@ function AlumniProfileModal({
               </div>
             )}
           </div>
+          )}
 
           {/* ช่องทางติดต่อ — server ส่งมาเฉพาะค่าที่เจ้าตัวเปิดให้เห็น และผ่านกฎรูปแบบแล้ว (map.service) */}
           {(alumni.facebook_url || alumni.line_id) && (
@@ -998,12 +1115,14 @@ export function GlobePanel({
   const [autoRotate, setAutoRotate] = useState(true);
   const [globeReady, setGlobeReady] = useState(false);
   const [allPolygons, setAllPolygons] = useState<any[]>([]);
-
+  const noun = memberNoun(statusFilter);
 
   // ─── Fetch GeoJSON: World Countries + Thailand 77 Provinces ─────────────────
   useEffect(() => {
     Promise.all([
-      fetch('https://raw.githubusercontent.com/vasturiano/react-globe.gl/master/example/datasets/ne_110m_admin_0_countries.geojson')
+      // ขอบประเทศ Natural Earth 10m ชุดเดียวกับไฟล์จังหวัด — พรมแดนไทยกับเพื่อนบ้านตรงกันเป๊ะ
+      // (เดิมโหลด 110m จาก GitHub เส้นหยาบทับเข้ามาในไทย) สร้างใหม่ได้ด้วย scripts/build-world-map.mjs
+      fetch('/world-countries.geojson')
         .then((r) => r.json())
         .catch(() => ({ features: [] })),
       fetch('/thailand-provinces.geojson')
@@ -1225,6 +1344,9 @@ export function GlobePanel({
   // Globe ready callback
   const handleGlobeReady = useCallback(() => {
     setGlobeReady(true);
+    if (globeRef.current?.scene) addStarfield(globeRef.current.scene());
+    // จอความละเอียดสูง (มือถือ/โน้ตบุ๊ก DPR 2–3) วาดเกิน 1.5 เท่าแทบไม่ต่างตาแต่หนักขึ้นหลายเท่า
+    globeRef.current?.renderer?.()?.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     if (globeRef.current) {
       globeRef.current.pointOfView({ lat: 14, lng: 101, altitude: 2.0 }, 0);
     }
@@ -1511,9 +1633,6 @@ export function GlobePanel({
                 </p>
               </div>
             </div>
-            <p className="text-xs sm:text-sm text-slate-300 max-w-xl">
-              สำรวจศิษย์เก่าแม่โจ้ที่กำลังทำงานและสร้างชื่อเสียงในนานาประเทศทั่วทุกมุมโลก
-            </p>
           </div>
 
           {/* Quick Stats Grid */}
@@ -1538,7 +1657,7 @@ export function GlobePanel({
               <div className="flex items-center justify-center gap-1 text-amber-400 mb-0.5">
                 <Users className="w-3.5 h-3.5" />
                 <span className="text-[10px] font-bold uppercase tracking-wider">
-                  {statusFilter === 'studying' ? 'ศิษย์ปัจจุบัน' : statusFilter === 'alumni' ? 'ศิษย์เก่า' : 'สมาชิก'}
+                  {noun}
                 </span>
               </div>
               <p className="text-lg sm:text-xl font-black text-white">{totalAlumniInMode}</p>
@@ -1634,9 +1753,9 @@ export function GlobePanel({
         <div
           ref={containerRef}
           className={`relative rounded-[32px] overflow-hidden shadow-hero w-full border ${
-            isDarkCanvas ? 'bg-[#020617] border-slate-800' : 'bg-gradient-to-b from-[#F8FAFF] to-[#EEF2FF] border-indigo-100'
+            mapView === '3d' ? 'border-slate-800' : 'bg-gradient-to-b from-[#F8FAFF] to-[#EEF2FF] border-indigo-100'
           }`}
-          style={{ height: dimensions.height }}
+          style={{ height: dimensions.height, background: mapView === '3d' ? SPACE_BACKGROUND : undefined }}
         >
           {/* Active Zoom Spotlight Banner */}
           {selectedCluster && isZoomedIn && (
@@ -1688,6 +1807,7 @@ export function GlobePanel({
                 containerAspect={dimensions.width / dimensions.height}
                 onClickThaiProvince={handleClickThaiProvince}
                 onClickCountry={handleZoomCountry}
+                noun={noun}
               />
             ) : (
             <ReactGlobe
@@ -1709,9 +1829,9 @@ export function GlobePanel({
               showGlobe={true}
               globeMaterial={globeTheme === 'clean' ? globeMaterial : undefined}
               showGraticules={globeTheme === 'clean'}
-              showAtmosphere={isDarkCanvas}
+              showAtmosphere
               atmosphereColor={globeTheme === 'night' ? '#6366f1' : '#38bdf8'}
-              atmosphereAltitude={0.16}
+              atmosphereAltitude={0.12}
 
               // ─── Polygons (แสดงเขตแดนทุกประเทศ + ฟ้าไล่เฉด + รูปทรง 3D แยกขยาย กทม. และปริมณฑล) ───────
               polygonsData={activePolygons}
@@ -1758,7 +1878,7 @@ export function GlobePanel({
                 const p = d.properties || {};
                 if (p.isMetro3D) {
                   const isAreaSel = selectedArea?.city === p.name_th;
-                  return isAreaSel ? '#ec4899' : '#0284c7';
+                  return isAreaSel ? '#ec4899' : '#7dd3fc';
                 }
                 if (p.isProvince) {
                   const isAreaSel = selectedArea?.city === p.name_th;
@@ -1800,7 +1920,8 @@ export function GlobePanel({
               polygonAltitude={(d: any) => {
                 const p = d.properties || {};
                 if (p.isMetro3D) {
-                  return selectedArea?.city === p.name_th ? 0.024 : 0.014;
+                  // ยกสูงกว่าจังหวัดปกติ (0.005) นิดเดียวพอให้รู้ว่าเป็นส่วนขยาย — เดิม 0.014 ดูพุ่งเกินจังหวัดอื่น
+                  return selectedArea?.city === p.name_th ? 0.011 : 0.007;
                 }
                 return selectedArea?.city === p.name_th ? 0.008 : 0.005;
               }}
@@ -1827,7 +1948,7 @@ export function GlobePanel({
                           <span>${p.name_th} (3D แยกขยาย)</span>
                         </div>
                         <div style="font-size: 11px; color: #38bdf8; margin-top: 3px; font-weight: 700;">
-                          ${count > 0 ? `ศิษย์เก่า ${count} ท่าน • แตะเพื่อดูรายชื่อ` : 'เขตแดน 3D ขยาย'}
+                          ${count > 0 ? `${noun} ${count} ท่าน • แตะเพื่อดูรายชื่อ` : 'เขตแดน 3D ขยาย'}
                         </div>
                       </div>
                     `;
@@ -1851,7 +1972,7 @@ export function GlobePanel({
                           <span>เขตจังหวัด${p.name_th}</span>
                         </div>
                         <div style="font-size: 11px; color: #38bdf8; margin-top: 3px; font-weight: 700;">
-                          ${count > 0 ? `ศิษย์เก่า ${count} ท่าน • แตะเพื่อดูรายชื่อ` : 'เขตแดนจังหวัด'}
+                          ${count > 0 ? `${noun} ${count} ท่าน • แตะเพื่อดูรายชื่อ` : 'เขตแดนจังหวัด'}
                         </div>
                       </div>
                     `;
@@ -1874,7 +1995,7 @@ export function GlobePanel({
                         <span>ประเทศไทย (Thailand)</span>
                       </div>
                       <div style="font-size: 11px; color: #38bdf8; margin-top: 3px; font-weight: 700;">
-                        ศิษย์เก่ารวม ${thaiTotal} ท่าน • คลิกเพื่อซูมดูรายจังหวัด
+                        ${noun}รวม ${thaiTotal} ท่าน • คลิกเพื่อซูมดูรายจังหวัด
                       </div>
                     </div>
                   `;
@@ -1897,12 +2018,13 @@ export function GlobePanel({
                       ${c ? c.flag + ' ' : ''}${c ? c.country_name : name}
                     </div>
                     <div style="font-size: 11px; color: #818cf8; margin-top: 3px; font-weight: 700;">
-                      ${count > 0 ? `ศิษย์เก่า ${count} ท่าน • แตะเพื่อดู` : 'คลิกเพื่อซูม'}
+                      ${count > 0 ? `${noun} ${count} ท่าน • แตะเพื่อดู` : 'คลิกเพื่อซูม'}
                     </div>
                   </div>
                 `;
               }}
-              polygonsTransitionDuration={300}
+              // 0 = เปลี่ยนสี/ความสูงขอบเขตทันที — ค่าเดิม 300ms ไล่แอนิเมชันกว่า 300 ชิ้นพร้อมกันทุกครั้งที่เลือก/ซูม (กระตุก)
+              polygonsTransitionDuration={0}
               onPolygonClick={(d: any) => {
                 const p = d.properties || {};
                 if (p.isProvince && p.name_th) {
@@ -1931,11 +2053,10 @@ export function GlobePanel({
                 const isCountrySel = isCountryLevel && selectedCluster && selectedCluster.country_code === d.country_code;
                 const color = REGION_COLORS[d.region as GlobeCountryCluster['region']]?.ring ?? '#06B6D4';
 
+                // ไม่ตั้ง display ที่ตัว el — ลูกโลกสั่ง el.style.display = '' ตอนซ่อน/แสดงป้าย ทำให้ flex หาย
+                // (ลูกศรเคยหลุดไปชิดซ้าย) จึงจัดกลางด้วยกล่องข้างใน (wrapPin) แทน
                 el.style.cssText = `
                   cursor: pointer;
-                  display: flex;
-                  flex-direction: column;
-                  align-items: center;
                   user-select: none;
                   filter: drop-shadow(0 4px 10px rgba(0,0,0,0.45));
                   transform: ${isAreaSel ? 'scale(1.28) translateY(-8px)' : isCountrySel ? 'scale(1.15) translateY(-6px)' : isCountryLevel ? 'scale(1.08) translateY(-4px)' : 'scale(1) translateY(-2px)'};
@@ -1973,6 +2094,7 @@ export function GlobePanel({
                       ">${d.count} คน</span>
                     </div>
                   `;
+                  el.innerHTML = wrapPin(el.innerHTML);
                   return el;
                 }
 
@@ -1983,7 +2105,7 @@ export function GlobePanel({
                       display: flex;
                       align-items: center;
                       gap: 6px;
-                      background: ${isCountrySel ? '#0369a1' : 'rgba(15, 23, 42, 0.92)'};
+                      background: ${isCountrySel ? '#0369a1' : PIN_DARK};
                       color: #ffffff;
                       border: ${isCountrySel ? '2px solid #38bdf8' : `1.8px solid ${color}`};
                       border-radius: 9999px;
@@ -2005,14 +2127,7 @@ export function GlobePanel({
                         line-height: 1.3;
                       ">${d.count}</span>
                     </div>
-                    <div style="
-                      width: 0;
-                      height: 0;
-                      border-left: 6px solid transparent;
-                      border-right: 6px solid transparent;
-                      border-top: 7px solid ${isCountrySel ? '#0e7490' : 'rgba(15, 23, 42, 0.92)'};
-                      margin-top: -1px;
-                    "></div>
+                    ${pinArrowHtml(isCountrySel ? '#0369a1' : PIN_DARK, isCountrySel ? '#38bdf8' : color, isCountrySel ? 2 : 1.8, 9)}
                   `;
                 } else {
                   // หมุดระดับจังหวัด/พื้นที่ (ตอนซูมเข้า และบนโซน 3D Inset)
@@ -2021,7 +2136,7 @@ export function GlobePanel({
                       display: flex;
                       align-items: center;
                       gap: 5px;
-                      background: ${isAreaSel ? '#ec4899' : isMetro3D ? 'rgba(15, 23, 42, 0.95)' : isCountrySel ? '#0e7490' : 'rgba(15, 23, 42, 0.9)'};
+                      background: ${isAreaSel ? '#ec4899' : isMetro3D ? PIN_DARK : isCountrySel ? '#0e7490' : PIN_DARK};
                       color: #ffffff;
                       border: ${isAreaSel ? '2px solid #ffffff' : isMetro3D ? '1.8px solid #38bdf8' : isCountrySel ? '2px solid #38bdf8' : `1.5px solid ${color}`};
                       border-radius: 9999px;
@@ -2043,16 +2158,16 @@ export function GlobePanel({
                         line-height:1.3;
                       ">${d.count}</span>
                     </div>
-                    <div style="
-                      width: 0;
-                      height: 0;
-                      border-left: 5px solid transparent;
-                      border-right: 5px solid transparent;
-                      border-top: 6px solid ${isAreaSel ? '#ec4899' : isMetro3D ? '#0369a1' : isCountrySel ? '#0e7490' : color};
-                      margin-top: -1px;
-                    "></div>
+                    ${pinArrowHtml(
+                      isAreaSel ? '#ec4899' : isMetro3D ? PIN_DARK : isCountrySel ? '#0e7490' : PIN_DARK,
+                      isAreaSel ? '#ffffff' : isMetro3D ? '#38bdf8' : isCountrySel ? '#38bdf8' : color,
+                      isAreaSel || isCountrySel ? 2 : isMetro3D ? 1.8 : 1.5,
+                      8
+                    )}
                   `;
                 }
+
+                el.innerHTML = wrapPin(el.innerHTML);
 
                 el.onclick = (e) => {
                   e.stopPropagation();
@@ -2100,8 +2215,8 @@ export function GlobePanel({
               <span className="inline-flex items-center gap-1 text-xs font-semibold">
                 <MapIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
                 {mapView === '3d'
-                  ? 'แตะที่เขตแดนหรือหมุดจังหวัดเพื่อดูศิษย์เก่า'
-                  : 'แตะประเทศ/จังหวัดบนแผนที่ทั่วโลกเพื่อดูศิษย์เก่า'}
+                  ? `แตะที่เขตแดนหรือหมุดจังหวัดเพื่อดู${noun}`
+                  : `แตะประเทศ/จังหวัดบนแผนที่ทั่วโลกเพื่อดู${noun}`}
               </span>
             </div>
           )}
@@ -2201,9 +2316,9 @@ export function GlobePanel({
                     <Users className="h-4 w-4 text-cyan-600 shrink-0" />
                     <span className="text-slate-900 font-extrabold text-xs sm:text-sm truncate">
                       {selectedArea ? (
-                        <>ศิษย์เก่าในเขต <span className="text-pink-600 font-black">{selectedArea.city}</span> ({displayedAlumni.length} คน)</>
+                        <>{noun}ในเขต <span className="text-pink-600 font-black">{selectedArea.city}</span> ({displayedAlumni.length} คน)</>
                       ) : (
-                        <>ศิษย์เก่าใน {selectedCluster.country_name} ({displayedAlumni.length} คน)</>
+                        <>{noun}ใน {selectedCluster.country_name} ({displayedAlumni.length} คน)</>
                       )}
                     </span>
                   </div>
@@ -2221,7 +2336,7 @@ export function GlobePanel({
                 <div className="space-y-2 max-h-80 overflow-y-auto pr-1 scrollbar-thin">
                   {displayedAlumni.length === 0 && (
                     <div className="p-6 text-center text-slate-400 text-xs font-medium">
-                      ยังไม่มีศิษย์เก่าปักหมุดในพื้นที่นี้
+                      ยังไม่มี{noun}ปักหมุดในพื้นที่นี้
                     </div>
                   )}
                   {displayedAlumni.map((a) => (
@@ -2263,7 +2378,7 @@ export function GlobePanel({
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <MapPin className="h-4 w-4 text-cyan-600" />
-                  <h2 className="font-extrabold text-slate-800 text-sm sm:text-base">พื้นที่และจังหวัดที่มีศิษย์เก่า</h2>
+                  <h2 className="font-extrabold text-slate-800 text-sm sm:text-base">พื้นที่และจังหวัดที่มี{noun}</h2>
                 </div>
                 <span className="text-xs font-bold text-slate-600 bg-white border border-slate-200 px-2.5 py-1 rounded-full shadow-xs">
                   {totalPinsCount} พื้นที่
@@ -2321,7 +2436,7 @@ export function GlobePanel({
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-3.5 h-1 rounded-full bg-cyan-400" />
-                <span className="text-slate-700 font-semibold">จังหวัดที่มีศิษย์เก่า</span>
+                <span className="text-slate-700 font-semibold">จังหวัดที่มี{noun}</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-3 h-3 rounded-full bg-pink-500" />

@@ -17,7 +17,7 @@ import { FIELD_LIMITS } from '@/lib/field-limits';
 import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/components/ui/content-warning-modal';
 import { formatPhone, formatPhoneInput, PHONE_INPUT_MAX_LENGTH } from '@/lib/phone';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
-import { canSelfGraduate, selfGraduationOpensYearBE, studyYearOf } from '@/lib/student-id';
+import { canSelfGraduate, selfGraduationOpensLabel, selfGraduationOpensYearBE, studyYearOf } from '@/lib/student-id';
 
 const PRESET_AVATARS = [
   'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
@@ -506,7 +506,7 @@ export function ProfileCard({
                               <p id="graduation-locked-hint" className="mt-1.5 text-[11px] text-slate-500">
                                 {graduationOpensYear == null
                                   ? 'ระบุรุ่นในโปรไฟล์ก่อน จึงจะยืนยันการจบการศึกษาได้'
-                                  : `กดได้เมื่อรุ่นของคุณขึ้นปี 5 (ตั้งแต่ พ.ศ. ${graduationOpensYear})${
+                                  : `กดได้เมื่อรุ่นของคุณขึ้นปี 5 (ตั้งแต่ ${selfGraduationOpensLabel(entryYear!)})${
                                       studyYear != null && studyYear >= 1 ? ` · ตอนนี้ปี ${studyYear}` : ''
                                     }`}
                               </p>

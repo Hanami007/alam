@@ -4,7 +4,7 @@ import { normalizeFacebook, normalizeLineId } from '@/lib/contact-fields';
 import { checkLength } from '@/lib/field-limits';
 import { deleteAvatarFile, normalizeAvatarInput } from '@/lib/upload-storage';
 import { leaderService } from '@/modules/member/services/leader.service';
-import { canSelfGraduate, selfGraduationOpensYearBE } from '@/lib/student-id';
+import { canSelfGraduate, selfGraduationOpensLabel } from '@/lib/student-id';
 
 export interface UserProfileData {
   id: number;
@@ -411,7 +411,7 @@ export class UserDbService {
           const entryYear: number | null = gen[0]?.entry_year_be ?? null;
           if (entryYear == null) throw new Error('กรุณาระบุรุ่นในโปรไฟล์ก่อน จึงจะยืนยันการจบการศึกษาได้');
           if (!canSelfGraduate(entryYear)) {
-            throw new Error(`ยืนยันการจบการศึกษาได้เมื่อรุ่นของคุณขึ้นปี 5 (ตั้งแต่ พ.ศ. ${selfGraduationOpensYearBE(entryYear)})`);
+            throw new Error(`ยืนยันการจบการศึกษาได้เมื่อรุ่นของคุณขึ้นปี 5 (ตั้งแต่ ${selfGraduationOpensLabel(entryYear)})`);
           }
         }
       }
