@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ============================================================
-   DESIGN TOKENS — AlumniConnect (Soft Minimal Indigo)
+   DESIGN TOKENS — CSMJUConnect (Soft Minimal Indigo)
    ทุก token ในนี้จะกลายเป็น utility class อัตโนมัติของ Tailwind v4
    เช่น --color-primary -> bg-primary / text-primary / border-primary
    ============================================================ */

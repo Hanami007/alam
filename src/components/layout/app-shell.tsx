@@ -396,7 +396,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <GraduationCap className="h-5 w-5" />
           </div>
           <div>
-            <span className="text-base font-black text-gradient-primary">AlumniConnect</span>
+            <span className="text-base font-black text-gradient-primary">CSMJUConnect</span>
           </div>
         </div>
 
@@ -570,7 +570,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="flex h-10 w-10 shrink-0 aspect-square items-center justify-center rounded-2xl gradient-primary text-white shadow-blue-glow">
               <GraduationCap className="h-5 w-5" />
             </div>
-            {!collapsed && <span className="text-base font-bold text-gradient-primary">AlumniConnect</span>}
+            {!collapsed && <span className="text-base font-bold text-gradient-primary">CSMJUConnect</span>}
           </div>
           <button aria-label="ปิดเมนู" onClick={() => setMobileOpen(false)} className="text-muted-foreground lg:hidden">
             <X className="h-5 w-5" />

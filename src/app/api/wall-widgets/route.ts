@@ -28,7 +28,7 @@ export async function GET() {
       name: c.name,
       generation: c.generation || null,
       points: c.hofPoints,
-      avatar: c.name ? c.name.trim().slice(0, 2) : null,
+      avatar: c.avatarUrl || null,
     }));
 
     return NextResponse.json({

@@ -2,12 +2,14 @@
 
 import Link from 'next/link';
 import { Medal, Trophy } from 'lucide-react';
+import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 
 export interface LeaderboardEntry {
   id: number;
   name: string;
   generation: string | null;
   points: number;
+  /** URL รูปโปรไฟล์ (ไม่มี = รูปเริ่มต้น) */
   avatar: string | null;
 }
 
@@ -49,9 +51,12 @@ export function LeaderboardWidget({ entries }: LeaderboardWidgetProps) {
             >
               <div className="flex items-center gap-2">
                 <Medal className={`h-4 w-4 shrink-0 ${RANK_MEDAL_CLASS[idx]}`} aria-hidden />
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-800 font-bold text-white text-xs">
-                  {item.avatar || item.name.slice(0, 2)}
-                </div>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={item.avatar || DEFAULT_AVATAR}
+                  alt=""
+                  className="h-7 w-7 shrink-0 rounded-full border border-white object-cover shadow-xs"
+                />
                 <div>
                   <p className="text-xs font-bold text-slate-800">{item.name}</p>
                   <p className="text-xs text-slate-400">{item.generation || 'ไม่ระบุรุ่น'}</p>

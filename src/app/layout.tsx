@@ -16,7 +16,7 @@ const interFont = Inter({
 });
 
 export const metadata: Metadata = {
-  title: 'AlumniConnect | ระบบศิษย์เก่า',
+  title: 'CSMJUConnect | ระบบศิษย์เก่า',
   description: 'แพลตฟอร์มเชื่อมต่อศิษย์เก่ามหาวิทยาลัย วอลล์ข่าวสาร ศิษย์เก่าดีเด่น แผนที่ศิษย์เก่า และคลังภาพเก่า',
 };
 

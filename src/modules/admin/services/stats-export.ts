@@ -195,7 +195,7 @@ function setupSheet(wb: ExcelJS.Workbook, name: string, widths: number[], frozen
       horizontalCentered: true,
       margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.6, header: 0.3, footer: 0.3 },
     },
-    headerFooter: { oddFooter: `&L&"${FONT},Regular"&8รายงานสถิติระบบ AlumniConnect · ${name}&R&"${FONT},Regular"&8หน้า &P / &N` },
+    headerFooter: { oddFooter: `&L&"${FONT},Regular"&8รายงานสถิติระบบ CSMJUConnect · ${name}&R&"${FONT},Regular"&8หน้า &P / &N` },
   });
   widths.forEach((w, i) => (ws.getColumn(i + 1).width = w));
   return ws;
@@ -211,7 +211,7 @@ export async function buildStatsWorkbook(stats: AdminStats, opts: StatsExportOpt
   const nameOf = (c: AdminStats['topContributors'][number]) => (opts.hideNames && opts.codeFor ? opts.codeFor(c.id) : c.name);
 
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'CS MJU AlumniConnect';
+  wb.creator = 'CSMJUConnect';
   wb.created = new Date(stats.generatedAt);
   wb.calcProperties = { fullCalcOnLoad: true };
 
@@ -436,7 +436,7 @@ export async function buildStatsWorkbook(stats: AdminStats, opts: StatsExportOpt
 
   // ── สรุปภาพรวม ──
   const sw = wsSummary;
-  sw.getCell('B2').value = 'รายงานสถิติระบบ AlumniConnect';
+  sw.getCell('B2').value = 'รายงานสถิติระบบ CSMJUConnect';
   sw.getCell('B2').font = font({ bold: true, size: 18 });
   sw.getRow(2).height = 30;
   sw.getCell('B3').value = `สาขาวิทยาการคอมพิวเตอร์ มหาวิทยาลัยแม่โจ้ · ${SUB}`;

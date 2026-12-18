@@ -46,14 +46,14 @@ export async function buildResearchWorkbook(from: string, to: string) {
   }
 
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'CS MJU AlumniConnect';
+  wb.creator = 'CSMJUConnect';
   wb.created = new Date();
 
   // ── คำอธิบาย ──
   const info = wb.addWorksheet('คำอธิบาย');
   info.columns = [{ width: 26 }, { width: 90 }];
   const lines: [string, string][] = [
-    ['ข้อมูลการใช้งานเพื่อการวิจัย', 'CS MJU AlumniConnect — ข้อมูลไม่ระบุตัวตน'],
+    ['ข้อมูลการใช้งานเพื่อการวิจัย', 'CSMJUConnect — ข้อมูลไม่ระบุตัวตน'],
     ['ช่วงข้อมูลในไฟล์นี้', `${from} ถึง ${to} (เวลาประเทศไทย UTC+7)`],
     ['ช่วงเก็บข้อมูลของงานวิจัย', `${RESEARCH_PERIOD.start} ถึง ${RESEARCH_PERIOD.end}`],
     ['ส่งออกเมื่อ', new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' })],
