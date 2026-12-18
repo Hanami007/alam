@@ -38,7 +38,9 @@ body {
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   line-height: 1.55;
-  word-break: break-word;
+  /* overflow-wrap ไม่ทำให้ขนาดขั้นต่ำของกล่องหด (word-break: break-word ทำ → ปุ่ม/ป้ายใน flex หดจนคำไทยหักกลางคำ เช่น "ปฏิเส|ธ")
+     ยังตัดข้อความยาวไม่มีช่องว่าง (ลิงก์) เมื่อล้นบรรทัดเหมือนเดิม */
+  overflow-wrap: break-word;
 }
 
 @keyframes fade-in {

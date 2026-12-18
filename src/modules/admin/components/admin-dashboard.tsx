@@ -20,12 +20,12 @@ import {
   History,
   BarChart3,
   LayoutDashboard,
-  Mail,
-  MapPin,
   CalendarDays,
   GraduationCap,
   ChevronRight,
   Smile,
+  FileUp,
+  Gift,
   type LucideIcon,
 } from 'lucide-react';
 import { AdminAnnouncementForm } from './admin-announcement-form';
@@ -37,6 +37,8 @@ import { AuditLog } from './audit-log';
 import { ContentReportQueue } from './content-report-queue';
 import { AdminStats } from './admin-stats';
 import { StickerManager } from './sticker-manager';
+import { RosterImport } from './roster-import';
+import { PointCampaigns } from './point-campaigns';
 import { AdminFeedbackProvider, useAdminFeedback } from './admin-feedback';
 import { api } from '@/lib/api-client';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
@@ -52,6 +54,8 @@ type AdminTab =
   | 'keywords'
   | 'hof'
   | 'stickers'
+  | 'roster'
+  | 'points'
   | 'audit';
 
 interface NavItem {
@@ -89,7 +93,9 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: 'สมาชิกและกิจกรรม',
     items: [
       { id: 'members', label: 'รายชื่อสมาชิก', description: 'ค้นหา แก้สถานะ แต่งตั้ง Head', icon: Users },
+      { id: 'roster', label: 'นำเข้ารายชื่อนักศึกษา', description: 'อัปโหลด PDF รายชื่อจากสำนักทะเบียน แยกศิษย์เก่า/ศิษย์ปัจจุบันอัตโนมัติ', icon: FileUp },
       { id: 'hof', label: 'HOF ศิษย์เก่าดีเด่น', description: 'สร้างรอบโหวต ประกาศผล และดูประวัติ', icon: Vote },
+      { id: 'points', label: 'แจกแต้ม', description: 'แจกแต้มให้สมาชิกทุกคน เช่น ฉลองเปิดเว็บ', icon: Gift },
       { id: 'stickers', label: 'สติกเกอร์ละลายแต้ม', description: 'รูปสติกเกอร์ในตู้สุ่มของเมนูละลายแต้ม', icon: Smile },
     ],
   },
@@ -382,6 +388,10 @@ function AdminConsole() {
 
           {activeTab === 'widgets' && <WallWidgetManager />}
 
+          {activeTab === 'roster' && <RosterImport />}
+
+          {activeTab === 'points' && <PointCampaigns />}
+
           {activeTab === 'audit' && <AuditLog />}
 
           {activeTab === 'users' && (
@@ -593,6 +603,9 @@ function AdminHome({
 
 /* ───────────────────────── คิวอนุมัติสมาชิก ───────────────────────── */
 
+// คอลัมน์ตารางคิวอนุมัติ (จอกว้าง) — ใช้ร่วมกันระหว่างหัวคอลัมน์กับแต่ละแถวให้ตรงกัน
+const QUEUE_COLS = 'lg:grid-cols-[minmax(11rem,1.3fr)_minmax(8.75rem,1fr)_minmax(7rem,1fr)_minmax(4.5rem,0.7fr)_9.25rem]';
+
 function VerificationQueue({
   users,
   loaded,
@@ -629,83 +642,109 @@ function VerificationQueue({
           <p className="text-xs text-slate-400">ผู้สมัครใหม่จะมาแสดงที่นี่โดยอัตโนมัติ</p>
         </div>
       ) : (
-        <ul className="space-y-3">
-          {users.map((u) => {
-            const status = u.studentStatus || u.student_status;
-            const busy = actionLoadingId === u.id;
-            return (
-              <li
-                key={u.id}
-                className="flex flex-col gap-4 rounded-2xl border border-slate-100 bg-slate-50/60 p-4 transition-colors hover:bg-white sm:flex-row sm:items-center"
-              >
-                <div className="flex min-w-0 flex-1 items-start gap-3.5">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={u.avatarUrl || DEFAULT_AVATAR}
-                    alt=""
-                    className="h-12 w-12 shrink-0 rounded-2xl border border-white object-cover shadow-xs"
-                  />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-bold text-slate-900">{u.name}</p>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          status === 'alumni' ? 'bg-amber-100 text-amber-800' : 'bg-teal-100 text-teal-800'
-                        }`}
-                      >
-                        {status === 'alumni' ? 'ศิษย์เก่า' : 'นักศึกษาปัจจุบัน'}
-                      </span>
+        <div className="overflow-hidden rounded-2xl border border-slate-200">
+          {/* หัวคอลัมน์ (จอกว้าง) — จอแคบแต่ละแถวเรียงเป็นการ์ดแทน */}
+          <div className={`hidden ${QUEUE_COLS} gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2 text-[11px] font-bold text-slate-500 lg:grid`}>
+            <span>ผู้สมัคร</span>
+            <span>สถานะ · รายชื่อทางการ</span>
+            <span>รหัส · รุ่น · จังหวัด</span>
+            <span>สมัครเมื่อ</span>
+            <span className="text-right">ตัดสินใจ</span>
+          </div>
+          <ul className="divide-y divide-slate-100">
+            {users.map((u) => {
+              const status = u.studentStatus || u.student_status;
+              const busy = actionLoadingId === u.id;
+              // ป้ายรายชื่อทางการมีเสมอทุกแถว (3 แบบ) ให้ทุกแถวสูงเท่ากันและป้ายเรียงตรงกัน
+              const roster = u.inRoster
+                ? {
+                    text: '✓ อยู่ในรายชื่อทางการ',
+                    cls: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+                    title: u.rosterStatusText ? `สถานะในรายชื่อ: ${u.rosterStatusText}` : 'สถานะในรายชื่อ: กำลังเรียน',
+                  }
+                : u.rosterNotFound
+                  ? {
+                      text: '⚠ ไม่พบในรายชื่อทางการ',
+                      cls: 'border-rose-200 bg-rose-50 text-rose-700',
+                      title: 'ปีเข้าของรุ่นนี้นำเข้ารายชื่อแล้ว แต่ไม่พบรหัสนี้ — ตรวจให้แน่ใจว่าเป็นนักศึกษาสาขานี้จริง',
+                    }
+                  : {
+                      text: '– ยังไม่มีรายชื่อปีนี้',
+                      cls: 'border-slate-200 bg-white text-slate-400',
+                      title: 'ยังไม่ได้นำเข้ารายชื่อทางการของปีเข้านี้ (เมนู "นำเข้ารายชื่อนักศึกษา")',
+                    };
+              const genProvince = [u.generation ?? 'ยังไม่ระบุรุ่น', u.province].filter(Boolean).join(' · ');
+              return (
+                <li
+                  key={u.id}
+                  className={`grid grid-cols-1 gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-slate-50/80 lg:items-center ${QUEUE_COLS}`}
+                >
+                  {/* ผู้สมัคร: ชื่อ + อีเมล */}
+                  <div className="flex min-w-0 items-center gap-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={u.avatarUrl || DEFAULT_AVATAR}
+                      alt=""
+                      className="h-10 w-10 shrink-0 rounded-xl border border-white object-cover shadow-xs"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-slate-900">{u.name}</p>
+                      <p className="truncate text-[11px] text-slate-400" title={u.email}>{u.email}</p>
                     </div>
-                    <dl className="mt-1.5 grid gap-x-4 gap-y-1 text-xs text-slate-500 sm:grid-cols-2">
-                      <div className="flex items-center gap-1.5">
-                        <GraduationCap className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        <dt className="sr-only">รหัสนักศึกษา / รุ่น</dt>
-                        <dd className="truncate">
-                          <span className="font-semibold text-slate-700">{u.studentId || u.student_id || 'ไม่ระบุรหัส'}</span>
-                          {' · '}
-                          {u.generation ?? 'ยังไม่ระบุรุ่น'}
-                        </dd>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Mail className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        <dt className="sr-only">อีเมล</dt>
-                        <dd className="truncate">{u.email}</dd>
-                      </div>
-                      {u.province && (
-                        <div className="flex items-center gap-1.5">
-                          <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                          <dt className="sr-only">จังหวัด</dt>
-                          <dd className="truncate">{u.province}</dd>
-                        </div>
-                      )}
-                      <div className="flex items-center gap-1.5">
-                        <CalendarDays className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        <dt className="sr-only">วันที่สมัคร</dt>
-                        <dd>สมัครเมื่อ {formatThaiDate(u.createdAt || u.created_at)}</dd>
-                      </div>
-                    </dl>
                   </div>
-                </div>
-                <div className="flex shrink-0 gap-2 sm:flex-col lg:flex-row">
-                  <button
-                    disabled={busy}
-                    onClick={() => onDecide(u, 'approved')}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-all hover:bg-emerald-700 active:scale-95 disabled:opacity-50 cursor-pointer"
-                  >
-                    {busy ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} อนุมัติ
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => onDecide(u, 'rejected')}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-white px-4 py-2.5 text-xs font-bold text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
-                  >
-                    <XCircle className="h-3.5 w-3.5" /> ปฏิเสธ
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+
+                  {/* สถานะ + รายชื่อทางการ: ป้ายกว้างเท่ากัน ซ้อน 2 บรรทัด */}
+                  <div className="flex flex-wrap gap-1 pl-[52px] lg:flex-col lg:flex-nowrap lg:pl-0">
+                    <span
+                      className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold lg:w-[8.75rem] ${
+                        status === 'alumni'
+                          ? 'border-amber-200 bg-amber-50 text-amber-800'
+                          : 'border-teal-200 bg-teal-50 text-teal-800'
+                      }`}
+                    >
+                      {status === 'alumni' ? 'ศิษย์เก่า' : 'นักศึกษาปัจจุบัน'}
+                    </span>
+                    <span title={roster.title} className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold lg:w-[8.75rem] ${roster.cls}`}>
+                      {roster.text}
+                    </span>
+                  </div>
+
+                  {/* รหัส / รุ่น · จังหวัด */}
+                  <div className="flex min-w-0 items-center gap-1.5 pl-[52px] text-xs lg:block lg:pl-0">
+                    <GraduationCap className="h-3.5 w-3.5 shrink-0 text-slate-400 lg:hidden" />
+                    <p className="font-semibold tabular-nums text-slate-800">{u.studentId || u.student_id || 'ไม่ระบุรหัส'}</p>
+                    <p className="truncate text-slate-500 lg:text-[11px] lg:text-slate-400" title={genProvince}>
+                      <span className="lg:hidden">· </span>
+                      {genProvince}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 whitespace-nowrap pl-[52px] text-xs text-slate-500 lg:pl-0">
+                    <CalendarDays className="h-3.5 w-3.5 shrink-0 text-slate-400 lg:hidden" />
+                    <span className="lg:hidden">สมัครเมื่อ</span> {formatThaiDate(u.createdAt || u.created_at)}
+                  </div>
+
+                  <div className="flex gap-1.5 pl-[52px] lg:justify-end lg:pl-0">
+                    <button
+                      disabled={busy}
+                      onClick={() => onDecide(u, 'approved')}
+                      className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-xs transition-all hover:bg-emerald-700 active:scale-95 disabled:opacity-50 cursor-pointer"
+                    >
+                      {busy ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} อนุมัติ
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => onDecide(u, 'rejected')}
+                      className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-bold text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
+                    >
+                      <XCircle className="h-3.5 w-3.5" /> ปฏิเสธ
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
     </section>
   );

@@ -20,6 +20,11 @@ export interface PendingUserVerification {
   avatarUrl: string | null;
   status: string;
   createdAt: string;
+  /** รหัสอยู่ในรายชื่อนักศึกษาทางการที่นำเข้า (ms_student_roster) */
+  inRoster: boolean;
+  /** ปีเข้านี้นำเข้ารายชื่อแล้ว แต่ไม่พบรหัสนี้ */
+  rosterNotFound: boolean;
+  rosterStatusText: string | null;
 }
 
 export interface AdminMemberSummary {
@@ -97,10 +102,16 @@ export class AdminDbService {
       const { rows } = await pool.query(`
         SELECT 
           u.id, u.student_id, u.name, u.email, u.status, u.created_at, u.student_status, u.avatar_url,
-          gen.label as generation, prov.label as province
+          gen.label as generation, prov.label as province,
+          ros.status_text AS roster_status_text, (ros.student_id IS NOT NULL) AS in_roster,
+          -- ปีเข้าของรุ่นนี้นำเข้ารายชื่อทางการแล้ว แต่ไม่พบรหัส → ให้แอดมินตรวจ (ปีที่ยังไม่นำเข้า = ไม่รู้)
+          (ros.student_id IS NULL AND EXISTS (
+            SELECT 1 FROM ms_student_roster r2 WHERE r2.entry_year_be = gen.entry_year_be
+          )) AS roster_not_found
         FROM ms_users u
         LEFT JOIN ms_generations gen ON gen.id = u.generation_id
         LEFT JOIN ms_locations prov ON prov.id = u.hometown_location_id
+        LEFT JOIN ms_student_roster ros ON ros.student_id = u.student_id
         WHERE u.status = 'pending'
         ORDER BY u.created_at ASC
       `);
@@ -116,6 +127,9 @@ export class AdminDbService {
         avatarUrl: r.avatar_url,
         status: r.status,
         createdAt: r.created_at,
+        inRoster: Boolean(r.in_roster),
+        rosterNotFound: Boolean(r.roster_not_found),
+        rosterStatusText: r.roster_status_text ?? null,
       }));
     } catch (err) {
       console.error('[AdminDbService] getPendingVerifications error:', err);

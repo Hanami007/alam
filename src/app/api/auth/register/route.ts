@@ -8,6 +8,7 @@ import { normalizePhone } from '@/lib/phone';
 import { normalizeFacebook, normalizeLineId } from '@/lib/contact-fields';
 import { bannedWordsResponse, findBannedWords } from '@/lib/content-filter';
 import { normalizeAvatarInput } from '@/lib/upload-storage';
+import { rosterService } from '@/modules/admin/services/roster.service';
 import { NextResponse } from 'next/server';
 
 export async function POST(req: Request) {
@@ -165,7 +166,8 @@ export async function POST(req: Request) {
     //   - รหัส 8 หลัก (ระบบเดิม) = ศิษย์เก่าเสมอ
     //   - 10 หลัก ปี 1–4 = ศิษย์ปัจจุบัน (เป็นศิษย์เก่าไม่ได้)
     //   - 10 หลัก ปี 5 ขึ้นไป = ศิษย์เก่า เว้นแต่ติ๊ก "ยังเรียนอยู่" (เรียนเกิน 4 ปี) — กติกาเดียวกับปุ่ม "ฉันจบการศึกษาแล้ว"
-    const actualStatus =
+    //   - มีรายชื่อทางการ (แอดมินนำเข้าจาก PDF edu.mju.ac.th) → ใช้สถานะตามรายชื่อแทนการเดาจากปี (ดู roster.service.ts)
+    const guessedStatus =
       parsedId.length === 8
         ? 'alumni'
         : !canSelfGraduate(parsedId.entryYearBE)
@@ -173,6 +175,8 @@ export async function POST(req: Request) {
           : studentStatus === 'studying'
             ? 'studying'
             : 'alumni';
+    const roster = await rosterService.lookup(parsedId.studentId, parsedId.entryYearBE);
+    const actualStatus = roster.status ?? guessedStatus;
 
     // ที่ทำงาน — ศิษย์เก่าต้องกรอก ศิษย์ปัจจุบันกรอกได้ถ้ามี (ฝึกงาน/พาร์ทไทม์)
     // ไม่ได้กรอกที่ทำงาน = ไม่มีจังหวัดที่ทำงาน (เดิมใส่จังหวัดภูมิลำเนาแทน ทำให้ไปโผล่บนแผนที่ที่ทำงาน)

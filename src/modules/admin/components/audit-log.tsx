@@ -13,6 +13,7 @@ import {
   Vote,
   ShieldCheck,
   Activity,
+  Gift,
 } from 'lucide-react';
 import { api } from '@/lib/api-client';
 
@@ -43,6 +44,8 @@ const ACTION_INFO: Record<string, { label: string; icon: any; color: string }> =
   hof_create_cycle: { label: 'เปิดรอบโหวต HOF ใหม่', icon: Vote, color: 'text-purple-600 bg-purple-50' },
   register_consent: { label: 'ยืนยันความยินยอมสมัครสมาชิก', icon: ShieldCheck, color: 'text-indigo-600 bg-indigo-50' },
   // ไม่มีโค้ดบันทึกแล้ว (SSO ใช้กับอาจารย์เท่านั้น) แต่ DB ที่เคยรันโค้ด SSO ชุดแรกอาจมีบันทึกเก่าอยู่
+  create_point_campaign: { label: 'แจกแต้มให้สมาชิก', icon: Gift, color: 'text-amber-600 bg-amber-50' },
+  cancel_point_campaign: { label: 'หยุดรอบแจกแต้ม', icon: Gift, color: 'text-slate-600 bg-slate-100' },
   sso_verified: { label: 'ยืนยันตัวตนผ่าน MJU SSO', icon: ShieldCheck, color: 'text-emerald-600 bg-emerald-50' },
 };
 const DEFAULT_ACTION_INFO = { label: '', icon: Activity, color: 'text-slate-600 bg-slate-50' };
@@ -54,6 +57,10 @@ function getTargetLabel(log: AuditLogRow): string | null {
   // สมาชิกที่ถูกลบไปแล้ว (ลบ หรือ ปฏิเสธผู้สมัคร = ลบบัญชี) join หาชื่อจาก users ไม่เจออีกต่อไป
   // — ใช้ชื่อที่บันทึกสำรองไว้ตอนลบแทน
   if ((log.action === 'delete_user' || log.action === 'reject_user') && log.metadata?.name) return log.metadata.name;
+  // รอบแจกแต้ม ไม่มีเป้าหมายเดียว (target_type NULL) — ใช้ชื่อรอบ + แต้มจาก metadata
+  if ((log.action === 'create_point_campaign' || log.action === 'cancel_point_campaign') && log.metadata?.title) {
+    return log.metadata.points ? `"${log.metadata.title}" ${log.metadata.points} แต้ม/คน` : `"${log.metadata.title}"`;
+  }
   return log.target_id ? `#${log.target_id}` : null;
 }
 
