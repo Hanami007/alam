@@ -20,15 +20,6 @@ import { formatPhone, formatPhoneInput, PHONE_INPUT_MAX_LENGTH } from '@/lib/pho
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 import { canSelfGraduate, selfGraduationOpensLabel, selfGraduationOpensYearBE, studyYearOf } from '@/lib/student-id';
 
-const PRESET_AVATARS = [
-  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=200&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=200&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200&auto=format&fit=crop&q=80',
-];
-
 interface ActivityItem {
   description: string;
   points: number;
@@ -1056,39 +1047,17 @@ export function ProfileCard({
                     alt="ตัวอย่างรูปโปรไฟล์"
                     className="h-16 w-16 rounded-2xl object-cover border-2 border-indigo-200 shadow-xs shrink-0 bg-slate-200"
                   />
+                  {/* อัปโหลดรูปตัวเองได้อย่างเดียว — เลิกรูปตัวเลือก/วางลิงก์ (src/lib/avatar-policy.ts) */}
                   <div className="flex-1 w-full space-y-2.5">
-                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                      {PRESET_AVATARS.map((url, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => setEditForm((prev) => ({ ...prev, avatarUrl: url }))}
-                          className={`relative rounded-xl overflow-hidden h-9 w-9 border-2 transition-all cursor-pointer shrink-0 ${
-                            editForm.avatarUrl === url
-                              ? 'border-indigo-500 ring-2 ring-indigo-300 scale-105'
-                              : 'border-slate-200 opacity-70 hover:opacity-100'
-                          }`}
-                        >
-                          <img src={url} alt={`ตัวเลือก ${idx + 1}`} className="h-full w-full object-cover" />
-                        </button>
-                      ))}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs text-slate-600 cursor-pointer transition-all">
-                        <Upload className="h-3.5 w-3.5 text-indigo-500" />
-                        <span>อัปโหลดจากเครื่อง</span>
-                        <input type="file" accept="image/*" onChange={handleAvatarFileUpload} className="hidden" />
-                      </label>
-                      <div className="flex-1 min-w-[180px]">
-                        <input
-                          type="url"
-                          value={/^(data:|\/api\/uploads\/)/.test(editForm.avatarUrl) ? '' : editForm.avatarUrl}
-                          onChange={(e) => setEditForm((prev) => ({ ...prev, avatarUrl: e.target.value }))}
-                          placeholder="หรือวาง URL รูปภาพ..."
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100 transition-all"
-                        />
-                      </div>
-                    </div>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      ใช้รูปของคุณเองที่เห็นหน้าชัด เพื่อนในรุ่นจะได้จำได้
+                    </p>
+                    {/* input เป็น sr-only (ไม่ใช่ hidden) เพื่อให้กด Tab มาโฟกัสแล้วเลือกไฟล์ได้ด้วยคีย์บอร์ด */}
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs text-slate-600 cursor-pointer transition-all focus-within:ring-2 focus-within:ring-indigo-300">
+                      <Upload className="h-3.5 w-3.5 text-indigo-500" />
+                      <span>เปลี่ยนรูป (อัปโหลดจากเครื่อง)</span>
+                      <input type="file" accept="image/*" onChange={handleAvatarFileUpload} className="sr-only" />
+                    </label>
                   </div>
                 </div>
               </div>
