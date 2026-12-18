@@ -56,16 +56,8 @@ import {
 } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
+import { AVATAR_REQUIRED_MESSAGE } from '@/lib/avatar-policy';
 import { RESEARCH_NOTICE_TEXT } from '@/modules/research/research-notice';
-
-const PRESET_AVATARS = [
-  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=200&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=200&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&auto=format&fit=crop&q=80',
-  'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200&auto=format&fit=crop&q=80',
-];
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -104,9 +96,8 @@ export default function RegisterPage() {
   const [phone, setPhone] = useState('');
 
   // Profile & Mentorship (ข้อมูลจำเป็นสำหรับแสดงในหน้าเว็บ)
-  // ไม่เลือกรูปให้ล่วงหน้า — เดิมตั้งรูปสต็อกของคนแปลกหน้าไว้ สมัครโดยไม่ได้เปลี่ยนก็ได้รูปคนอื่นเป็นรูปโปรไฟล์
+  // รูปโปรไฟล์บังคับ และต้องอัปโหลดรูปตัวเองจากเครื่องเท่านั้น (เลิกรูปตัวเลือก/วางลิงก์ — src/lib/avatar-policy.ts)
   const [avatarUrl, setAvatarUrl] = useState<string>('');
-  const [customAvatarInput, setCustomAvatarInput] = useState<string>('');
   const [isAvailableForMentorship, setIsAvailableForMentorship] = useState<boolean>(true);
 
   // การแสดงข้อมูลส่วนตัวรายฟิลด์ (ไอคอนเขียว = สมาชิกคนอื่นเห็น, แดง = ซ่อน)
@@ -295,6 +286,11 @@ export default function RegisterPage() {
 
     if (!name.trim() || !studentId.trim() || !email.trim() || !password) {
       setError('กรุณากรอกข้อมูลที่จำเป็นให้ครบถ้วน');
+      return;
+    }
+
+    if (!avatarUrl) {
+      setError(AVATAR_REQUIRED_MESSAGE);
       return;
     }
 
@@ -729,13 +725,13 @@ export default function RegisterPage() {
                     </div>
                   </div>
 
-                  {/* Avatar Picker & Profile Display */}
+                  {/* รูปโปรไฟล์ — บังคับอัปโหลดรูปตัวเอง (ไม่มีรูปตัวเลือก/วางลิงก์แล้ว ดู src/lib/avatar-policy.ts) */}
                   <div className="rounded-2xl border border-indigo-500/20 bg-slate-950/50 p-4 space-y-3">
                     <div className="flex items-center justify-between">
-                      <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                      <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                         <Camera className="h-4 w-4 text-indigo-400" />
-                        <span>รูปภาพโปรไฟล์ (Avatar)</span>
-                      </label>
+                        <span>รูปโปรไฟล์ของคุณ <span className="text-rose-400">*</span></span>
+                      </span>
                       <span className="text-[11px] text-slate-400">แสดงบนทำเนียบรุ่น, ฟีด และหน้าโปรไฟล์</span>
                     </div>
 
@@ -744,7 +740,7 @@ export default function RegisterPage() {
                       <div className="relative shrink-0">
                         <img
                           src={avatarUrl || DEFAULT_AVATAR}
-                          alt="Avatar Preview"
+                          alt={avatarUrl ? 'รูปโปรไฟล์ที่เลือก' : 'ยังไม่ได้เลือกรูปโปรไฟล์'}
                           className="h-16 w-16 sm:h-18 sm:w-18 rounded-2xl object-cover border-2 border-indigo-500/60 shadow-md shadow-indigo-500/20 bg-slate-800"
                         />
                         <div className="absolute -bottom-1 -right-1 bg-indigo-600 text-white rounded-full p-1 shadow">
@@ -752,50 +748,21 @@ export default function RegisterPage() {
                         </div>
                       </div>
 
-                      {/* Presets & Custom Upload */}
                       <div className="flex-1 w-full space-y-2.5">
-                        <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                          <span className="text-[11px] text-slate-400 shrink-0">เลือกรูปแนะนำ:</span>
-                          <div className="flex items-center gap-1.5">
-                            {PRESET_AVATARS.map((url, idx) => (
-                              <button
-                                key={idx}
-                                type="button"
-                                onClick={() => setAvatarUrl(url)}
-                                className={`relative rounded-xl overflow-hidden h-9 w-9 border-2 transition-all cursor-pointer shrink-0 ${
-                                  avatarUrl === url
-                                    ? 'border-indigo-400 ring-2 ring-indigo-400/40 scale-105'
-                                    : 'border-white/15 opacity-70 hover:opacity-100 hover:border-white/40'
-                                }`}
-                              >
-                                <img src={url} alt={`Preset ${idx + 1}`} className="h-full w-full object-cover" />
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs text-slate-200 cursor-pointer transition-all">
-                            <Upload className="h-3.5 w-3.5 text-indigo-400" />
-                            <span>อัปโหลดจากเครื่อง</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              onChange={handleAvatarFileUpload}
-                              className="hidden"
-                            />
-                          </label>
-
-                          <div className="flex-1 min-w-[200px]">
-                            <input
-                              type="url"
-                              value={avatarUrl.startsWith('data:') ? '' : avatarUrl}
-                              onChange={(e) => setAvatarUrl(e.target.value)}
-                              placeholder="หรือวาง URL รูปภาพ..."
-                              className="w-full rounded-xl border border-white/10 bg-slate-950/80 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none transition-all"
-                            />
-                          </div>
-                        </div>
+                        <p className="text-xs text-slate-300 leading-relaxed">
+                          ใช้รูปของคุณเองที่เห็นหน้าชัด เพื่อนในรุ่นจะได้จำได้และยืนยันตัวตนให้ได้ง่าย
+                        </p>
+                        {/* input เป็น sr-only (ไม่ใช่ hidden) เพื่อให้กด Tab มาโฟกัสแล้วเลือกไฟล์ได้ด้วยคีย์บอร์ด */}
+                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs text-slate-200 cursor-pointer transition-all focus-within:ring-2 focus-within:ring-indigo-400">
+                          <Upload className="h-3.5 w-3.5 text-indigo-400" />
+                          <span>{avatarUrl ? 'เปลี่ยนรูป' : 'อัปโหลดรูปจากเครื่อง'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handleAvatarFileUpload}
+                            className="sr-only"
+                          />
+                        </label>
                       </div>
                     </div>
                   </div>

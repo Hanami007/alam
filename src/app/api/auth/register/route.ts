@@ -7,7 +7,8 @@ import { canSelfGraduate, checkStudentId } from '@/lib/student-id';
 import { normalizePhone } from '@/lib/phone';
 import { normalizeFacebook, normalizeLineId } from '@/lib/contact-fields';
 import { bannedWordsResponse, findBannedWords } from '@/lib/content-filter';
-import { normalizeAvatarInput } from '@/lib/upload-storage';
+import { saveOwnAvatar } from '@/lib/upload-storage';
+import { avatarUploadError } from '@/lib/avatar-policy';
 import { rosterService } from '@/modules/admin/services/roster.service';
 import { NextResponse } from 'next/server';
 
@@ -52,6 +53,13 @@ export async function POST(req: Request) {
         { error: 'กรุณากรอกข้อมูลที่จำเป็นให้ครบถ้วน' },
         { status: 400 }
       );
+    }
+
+    // รูปโปรไฟล์บังคับ (อัปโหลดเองเท่านั้น) — ตรวจเร็วตรงนี้ก่อนขั้นที่เขียน DB (สร้างรุ่นใหม่ด้านล่าง)
+    // ส่วนการบันทึกไฟล์จริงทำทีหลังตรวจซ้ำ ไม่ให้เหลือไฟล์ค้างเมื่อสมัครไม่ผ่าน
+    const avatarError = avatarUploadError(body.avatarUrl || body.avatar_url);
+    if (avatarError) {
+      return NextResponse.json({ error: avatarError }, { status: 400 });
     }
 
     if (password.length < 6) {
@@ -190,10 +198,11 @@ export async function POST(req: Request) {
         ? parseInt(String(workProvinceId), 10)
         : parseInt(provinceOptionId, 10);
     const cleanBio = bio ? String(bio).trim() : null;
-    // รูปที่อัปโหลด (data URL) → บันทึกเป็นไฟล์ แล้วเก็บแค่ path ลง DB
-    let cleanAvatarUrl: string | null;
+    // รูปโปรไฟล์บังคับ และต้องอัปโหลดจากเครื่องเท่านั้น (data URL) → บันทึกเป็นไฟล์ แล้วเก็บแค่ path ลง DB
+    // ไม่รับรูปตัวเลือก/ลิงก์ภายนอกอีกแล้ว — ดู src/lib/avatar-policy.ts
+    let cleanAvatarUrl: string;
     try {
-      cleanAvatarUrl = await normalizeAvatarInput(body.avatarUrl || body.avatar_url);
+      cleanAvatarUrl = await saveOwnAvatar(body.avatarUrl || body.avatar_url);
     } catch (e: any) {
       return NextResponse.json({ error: e.message }, { status: 400 });
     }

@@ -7,6 +7,10 @@
 #   bash deploy/02-deploy.sh              # Deploy ปกติ
 #   bash deploy/02-deploy.sh --build      # Force rebuild image
 #   bash deploy/02-deploy.sh --pull       # git pull ก่อน deploy
+#
+# สติกเกอร์ (ไม่บังคับ): ถ้ามี ~/sticker-import/stickers.json อยู่ สคริปต์จะนำเข้าให้เองหลัง deploy
+#   (เปลี่ยนโฟลเดอร์ได้ด้วย STICKER_IMPORT_DIR=/path) — รูปไม่อยู่ใน git เพราะ repo เป็น public
+#   ต้อง scp โฟลเดอร์ขึ้นมาเอง ชื่อซ้ำจะถูกข้าม จึง deploy ซ้ำกี่รอบก็ไม่เกิดของซ้ำ
 # ==============================================================
 
 set -euo pipefail
@@ -71,18 +75,18 @@ unset DB_PW_LINE
 
 # ── 1. Git Pull (ถ้าใช้ --pull) ──
 if [ "$DO_PULL" = true ]; then
-    echo -e "${YELLOW}[1/5] Git Pull — ดึงโค้ดล่าสุด...${NC}"
+    echo -e "${YELLOW}[1/6] Git Pull — ดึงโค้ดล่าสุด...${NC}"
     cd "$PROJECT_DIR"
     git pull origin master
     echo -e "${GREEN}✓ Git pull เสร็จสิ้น${NC}"
     echo ""
 else
-    echo -e "${YELLOW}[1/5] ข้ามขั้นตอน Git Pull (ใช้ --pull เพื่อ pull)${NC}"
+    echo -e "${YELLOW}[1/6] ข้ามขั้นตอน Git Pull (ใช้ --pull เพื่อ pull)${NC}"
     echo ""
 fi
 
 # ── 2. สร้างโฟลเดอร์ data ──
-echo -e "${YELLOW}[2/5] ตรวจสอบโฟลเดอร์ data...${NC}"
+echo -e "${YELLOW}[2/6] ตรวจสอบโฟลเดอร์ data...${NC}"
 mkdir -p "$PROJECT_DIR/data/db"
 mkdir -p "$PROJECT_DIR/data/backups"
 # รูปโปรไฟล์ที่อัปโหลด — app รันเป็น uid 1001 (user nextjs ใน Dockerfile) ต้องเขียนได้
@@ -110,7 +114,7 @@ echo ""
 cd "$PROJECT_DIR"
 COMPOSE=(docker compose -f docker-compose.prod.yml --env-file .env)
 
-echo -e "${YELLOW}[3/5] กำลัง Build image...${NC}"
+echo -e "${YELLOW}[3/6] กำลัง Build image...${NC}"
 if [ "$DO_BUILD" = true ]; then
     "${COMPOSE[@]}" build app
 fi
@@ -119,7 +123,7 @@ fi
 echo -e "${GREEN}✓ Build เสร็จสิ้น${NC}"
 echo ""
 
-echo -e "${YELLOW}[4/5] กำลังรัน Migration...${NC}"
+echo -e "${YELLOW}[4/6] กำลังรัน Migration...${NC}"
 # depends_on: condition: service_healthy ทำให้คำสั่งนี้รอ db พร้อมเอง (เปิด db ให้ด้วยถ้ายังไม่รัน)
 # node-pg-migrate ไม่มีอะไรให้รัน = exit 0 ดังนั้น exit ไม่ใช่ 0 คือล้มจริงเสมอ
 if ! "${COMPOSE[@]}" run --rm migrate; then
@@ -131,9 +135,27 @@ fi
 echo -e "${GREEN}✓ Migration เสร็จสิ้น${NC}"
 echo ""
 
-echo -e "${YELLOW}[5/5] กำลังเปิดแอปเวอร์ชันใหม่...${NC}"
+echo -e "${YELLOW}[5/6] กำลังเปิดแอปเวอร์ชันใหม่...${NC}"
 "${COMPOSE[@]}" up -d
 echo -e "${GREEN}✓ Deploy เสร็จสิ้น${NC}"
+echo ""
+
+# ── 6. นำเข้าสติกเกอร์ (เฉพาะเมื่อมีโฟลเดอร์ ~/sticker-import) ──
+# ทำหลังเปิดแอปแล้ว: สติกเกอร์เป็นข้อมูล ไม่ใช่โค้ด — ล้มก็แค่เตือน ไม่ทำให้ deploy ล้ม
+# ใช้ image ของ migrate (มี scripts/ + sharp + pg และ mount data/uploads ไว้แล้ว)
+STICKER_SRC="${STICKER_IMPORT_DIR:-$HOME/sticker-import}"
+if [ -f "$STICKER_SRC/stickers.json" ]; then
+    STICKER_SRC="$(cd "$STICKER_SRC" && pwd)"   # docker -v ต้องเป็น path เต็ม
+    echo -e "${YELLOW}[6/6] พบ $STICKER_SRC/stickers.json — กำลังนำเข้าสติกเกอร์...${NC}"
+    if "${COMPOSE[@]}" run --rm -v "$STICKER_SRC:/import:ro" --entrypoint node migrate \
+        scripts/import-stickers.mjs /import; then
+        echo -e "${GREEN}✓ นำเข้าสติกเกอร์เสร็จ — ลบโฟลเดอร์ต้นฉบับได้: rm -rf $STICKER_SRC${NC}"
+    else
+        echo -e "${RED}⚠️  นำเข้าสติกเกอร์ไม่ครบ (ดูบรรทัด \"ล้ม\" ด้านบน) — เว็บยังทำงานปกติ แก้แล้ว deploy ซ้ำได้ ตัวที่เพิ่มแล้วจะถูกข้าม${NC}"
+    fi
+else
+    echo -e "${YELLOW}[6/6] ไม่มีสติกเกอร์ให้นำเข้า (ไม่พบ $STICKER_SRC/stickers.json) — ข้าม${NC}"
+fi
 echo ""
 
 # ── 4. ตรวจสอบสถานะ ──

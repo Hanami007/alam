@@ -2,7 +2,7 @@ import { pool } from '@/lib/db';
 import { normalizePhone } from '@/lib/phone';
 import { normalizeFacebook, normalizeLineId } from '@/lib/contact-fields';
 import { checkLength } from '@/lib/field-limits';
-import { deleteAvatarFile, normalizeAvatarInput } from '@/lib/upload-storage';
+import { deleteAvatarFile, saveOwnAvatar } from '@/lib/upload-storage';
 import { leaderService } from '@/modules/member/services/leader.service';
 import { canSelfGraduate, selfGraduationOpensLabel } from '@/lib/student-id';
 
@@ -295,13 +295,16 @@ export class UserDbService {
       // data:image/... จาก client → บันทึกเป็นไฟล์ใน data/uploads/avatars แล้วเก็บแค่ path
       // (เดิมเก็บ base64 ลง users.avatar_url ตรงๆ ซึ่งถูกดึงไปทุกหน้า ทำให้ทุก query หนักตาม)
       const { rows: cur } = await pool.query(`SELECT avatar_url FROM ms_users WHERE id = $1`, [userId]);
-      previousAvatar = cur[0]?.avatar_url ?? null;
-      const avatar = await normalizeAvatarInput(data.avatarUrl);
-      if (avatar !== previousAvatar) {
+      const currentAvatar: string | null = cur[0]?.avatar_url ?? null;
+      const incoming = typeof data.avatarUrl === 'string' ? data.avatarUrl.trim() : '';
+      // ฟอร์มแก้โปรไฟล์ส่ง avatarUrl มาทุกครั้ง — ค่าเดิมไม่เปลี่ยน = ไม่แตะ (รวมถึงรูปตัวเลือก/ลิงก์เก่าที่ตั้งไว้
+      // ก่อนเปลี่ยนกติกา: บันทึกช่องอื่นได้ตามปกติ ส่วนการบังคับเปลี่ยนรูปอยู่ที่ avatar-required-gate.tsx)
+      // ค่าใหม่ต้องเป็นรูปที่อัปโหลดจากเครื่อง และลบรูปทิ้งให้ว่างไม่ได้ (saveOwnAvatar)
+      if (incoming !== (currentAvatar ?? '')) {
+        const avatar = await saveOwnAvatar(incoming);
         updates.push(`avatar_url = $${idx++}`);
         values.push(avatar);
-      } else {
-        previousAvatar = null;
+        previousAvatar = currentAvatar;
       }
     }
     if (data.birthDate !== undefined) {

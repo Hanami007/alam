@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
-import { FIELD_LIMITS } from '@/lib/field-limits';
+import { AVATAR_URL_PREFIX, avatarUploadError } from '@/lib/avatar-policy';
 
 /**
  * เก็บไฟล์รูปที่ผู้ใช้อัปโหลดไว้บนดิสก์ (prod: ./data/uploads บน host mount เข้า /app/data/uploads)
@@ -13,7 +13,6 @@ import { FIELD_LIMITS } from '@/lib/field-limits';
  */
 export const UPLOAD_ROOT = process.env.UPLOAD_DIR || path.join(process.cwd(), 'data', 'uploads');
 
-export const AVATAR_URL_PREFIX = '/api/uploads/avatars/';
 const AVATAR_DIR = path.join(UPLOAD_ROOT, 'avatars');
 // <uuid>.webp = อัปโหลดผ่านเว็บ, <sha256>.<ext> = ย้ายมาจาก base64 เดิมโดย migration 1750000017000
 const AVATAR_FILE_RE = /^[a-f0-9-]{36}\.webp$|^[a-f0-9]{64}\.(webp|jpg|png|gif)$/;
@@ -59,27 +58,16 @@ export async function saveAvatarFromDataUrl(dataUrl: string): Promise<string> {
 }
 
 /**
- * รับค่ารูปโปรไฟล์จาก client แล้วคืนค่าที่พร้อมเก็บลง users.avatar_url
- * - data:image/... → บันทึกเป็นไฟล์ คืน path
- * - https://... หรือ path ไฟล์ที่อัปโหลดไว้แล้ว → ใช้ตามเดิม
- * - ค่าว่าง → null
+ * รูปโปรไฟล์ "ใหม่" ต้องเป็นรูปที่อัปโหลดจากเครื่อง (data:image/...) เท่านั้น → บันทึกเป็นไฟล์ คืน path
+ * - ค่าว่าง → error (รูปโปรไฟล์บังคับมี)
+ * - ลิงก์ภายนอก / รูปตัวเลือก / path ไฟล์ของคนอื่น → error (เดิมรับ https://... และ path ใดก็ได้ในระบบ
+ *   ทำให้ตั้งรูปคนแปลกหน้าหรือหยิบรูปของสมาชิกคนอื่นมาใช้ได้) — ดูกติกาใน src/lib/avatar-policy.ts
+ * ค่าเดิมที่ส่งกลับมาไม่เปลี่ยน ผู้เรียกต้องเช็กเองก่อนเรียก (ดู userDbService.updateProfile)
  */
-export async function normalizeAvatarInput(input: unknown): Promise<string | null> {
-  const value = typeof input === 'string' ? input.trim() : '';
-  if (!value) return null;
-  if (value.startsWith('data:')) return saveAvatarFromDataUrl(value);
-
-  const isUploaded =
-    value.startsWith(AVATAR_URL_PREFIX) && isAvatarFileName(value.slice(AVATAR_URL_PREFIX.length));
-  // รูปการ์ตูนของบัญชีตัวอย่าง (public/sample-avatars/, ใส่โดย scripts/sample-data.js) — รับเฉพาะชื่อไฟล์รูปแบบนี้
-  const isSampleAvatar = /^\/sample-avatars\/sample-\d{1,2}\.svg$/.test(value);
-  if (!isUploaded && !isSampleAvatar && !/^https:\/\//i.test(value)) {
-    throw new Error('รูปแบบรูปภาพประจำตัวไม่ถูกต้อง');
-  }
-  if (value.length > FIELD_LIMITS.avatarPath) {
-    throw new Error(`ลิงก์รูปภาพต้องยาวไม่เกิน ${FIELD_LIMITS.avatarPath} ตัวอักษร`);
-  }
-  return value;
+export async function saveOwnAvatar(input: unknown): Promise<string> {
+  const error = avatarUploadError(input);
+  if (error) throw new Error(error);
+  return saveAvatarFromDataUrl(String(input).trim());
 }
 
 /** ลบไฟล์รูปเดิมเมื่อผู้ใช้เปลี่ยนรูป (ข้ามถ้าไม่ใช่ไฟล์ที่ระบบเก็บเอง) */
