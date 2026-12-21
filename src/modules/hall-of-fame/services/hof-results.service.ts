@@ -212,19 +212,22 @@ export class HofResultsService {
         WHERE campaign_id = $1`, [campaignId]);
 
       // บันทึกอันดับ + snapshot ณ วันประกาศ (คะแนนไม่เก็บ นับสดจาก tr_hof_votes)
-      for (let i = 0; i < top10.length; i++) {
-        const r = top10[i];
-        await client.query(`
-          UPDATE tr_hof_candidates SET final_rank = $2,
-            snapshot_name = $3, snapshot_avatar = $4, snapshot_company = $5,
-            snapshot_position = $6, snapshot_generation = $7
-          WHERE id = $1
-        `, [
-          r.candidate_id, i + 1,
-          r.snapshot_name, r.snapshot_avatar, r.snapshot_company,
-          r.snapshot_position, r.snapshot_generation,
-        ]);
-      }
+      // คำสั่งเดียวทั้ง 10 อันดับ (เดิม UPDATE ทีละแถวในลูป) — unnest คู่ array เป็นแถว อันดับ = ลำดับใน array
+      await client.query(`
+        UPDATE tr_hof_candidates c SET final_rank = v.rank,
+          snapshot_name = v.name, snapshot_avatar = v.avatar, snapshot_company = v.company,
+          snapshot_position = v.position, snapshot_generation = v.generation
+        FROM unnest($1::int[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[])
+          WITH ORDINALITY AS v(id, name, avatar, company, position, generation, rank)
+        WHERE c.id = v.id
+      `, [
+        top10.map((r) => r.candidate_id),
+        top10.map((r) => r.snapshot_name),
+        top10.map((r) => r.snapshot_avatar),
+        top10.map((r) => r.snapshot_company),
+        top10.map((r) => r.snapshot_position),
+        top10.map((r) => r.snapshot_generation),
+      ]);
 
       // อัปเดต campaign status → closed + finalized_at
       await client.query(`

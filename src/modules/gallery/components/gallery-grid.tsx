@@ -791,7 +791,7 @@ export function GalleryGrid({
                           {/* รุ่นที่ยังไม่ปลดล็อก server ไม่ส่งรูปให้ (nas-access.service) — แสดงพื้นหลังแทน ไม่โหลดรูปจริงมาเบลอ */}
                           {isCurrentGenUnlocked ? (
                             <img
-                              src={photo.photoUrl}
+                              src={photo.photoUrl} loading="lazy" decoding="async"
                               alt={`${photo.generationLabel} ${photo.yearLabel}`}
                               className="h-full w-full object-cover transition-all duration-300 hover:scale-105"
                               onError={(e) => {

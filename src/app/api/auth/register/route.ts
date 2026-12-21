@@ -1,4 +1,5 @@
 import { pool } from '@/lib/db';
+import { CACHE_KEYS, invalidateCache } from '@/lib/server-cache';
 import { notificationDbService } from '@/modules/notifications/services/notification.service';
 import { hashPassword } from '@/lib/auth';
 import { publicErrorMessage } from '@/lib/api-error';
@@ -165,6 +166,7 @@ export async function POST(req: Request) {
         ]
       );
       resolvedGenerationId = createdGenRows[0].id;
+      invalidateCache(CACHE_KEYS.generations); // รุ่นใหม่ต้องขึ้นในตัวเลือกทันที
     }
 
     // ปีเข้าศึกษา/ปีจบ คำนวณจากรุ่น (ไม่ใช่ 2500 + 2 หลักแรก ซึ่งผิดกับรหัส 8 หลัก) — ใช้แสดงผลเท่านั้น

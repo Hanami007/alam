@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { FeedList } from '@/modules/feed/components/feed-list';
+import { FeedList, FEED_PAGE } from '@/modules/feed/components/feed-list';
 import { AppShell } from '@/components/layout/app-shell';
 import { api } from '@/lib/api-client';
 import { Sparkles } from 'lucide-react';
@@ -28,7 +28,7 @@ export default function FeedPage() {
         // Fetch data via Browser HTTP Client from Backend API Gateway
         const [meRes, feedRes, photosRes, wallRes] = await Promise.allSettled([
           api.auth.me(),
-          api.feed.getPosts(),
+          api.feed.getPosts(FEED_PAGE),
           fetch('/api/gallery/unlocked-generations').then((r) => (r.ok ? r.json() : null)),
           api.wall.getWidgets(),
         ]);

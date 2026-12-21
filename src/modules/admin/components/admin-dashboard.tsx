@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import {
   Flag,
   CheckCircle2,
@@ -708,7 +709,7 @@ function VerificationQueue({
                   <div className="flex min-w-0 items-center gap-3">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={u.avatarUrl || DEFAULT_AVATAR}
+                      src={sizedSrc(u.avatarUrl, 40) || DEFAULT_AVATAR} width={40} height={40} loading="lazy" decoding="async"
                       alt=""
                       className="h-10 w-10 shrink-0 rounded-xl border border-white object-cover shadow-xs"
                     />

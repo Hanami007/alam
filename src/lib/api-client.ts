@@ -15,18 +15,42 @@ class ApiError extends Error {
   }
 }
 
-async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...options?.headers,
-    },
-  });
+type SharedResponse = { ok: boolean; status: number; statusText: string; isJson: boolean; data: any };
 
-  const contentType = res.headers.get('content-type') || '';
-  const isJson = contentType.includes('application/json');
-  const data = isJson ? await res.json().catch(() => null) : null;
+/**
+ * GET ที่ยิงพร้อมกันหลายที่ในหน้า (เช่น AppShell กับหน้าโปรไฟล์ขอ /api/user/profile พร้อมกัน) → ยิงจริงครั้งเดียวแล้วแชร์ผล
+ * เก็บแค่ระหว่างที่คำขอยังไม่กลับ — กลับแล้วลบทิ้ง ครั้งต่อไปได้ข้อมูลสดเสมอ (ไม่ใช่แคช)
+ */
+const inflight = new Map<string, Promise<SharedResponse>>();
+export function getShared(url: string): Promise<SharedResponse> {
+  const pending = inflight.get(url);
+  if (pending) return pending;
+  const p = fetch(url, { headers: { 'Content-Type': 'application/json' } })
+    .then(async (res) => {
+      const isJson = (res.headers.get('content-type') || '').includes('application/json');
+      const data = isJson ? await res.json().catch(() => null) : null;
+      return { ok: res.ok, status: res.status, statusText: res.statusText, isJson, data };
+    })
+    .finally(() => inflight.delete(url));
+  inflight.set(url, p);
+  return p;
+}
+
+async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
+  const isPlainGet = !options || ((!options.method || options.method === 'GET') && !options.body && !options.headers);
+  const res: SharedResponse = isPlainGet
+    ? await getShared(url)
+    : await fetch(url, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          ...options?.headers,
+        },
+      }).then(async (r) => {
+        const isJson = (r.headers.get('content-type') || '').includes('application/json');
+        return { ok: r.ok, status: r.status, statusText: r.statusText, isJson, data: isJson ? await r.json().catch(() => null) : null };
+      });
+  const { isJson, data } = res;
 
   if (!res.ok) {
     // หากได้รับ 401 Unauthorized บน Client ให้นำทางไปยังหน้า Login พร้อม callbackUrl
@@ -57,7 +81,7 @@ export const api = {
 
   // Feed & Posts API
   feed: {
-    getPosts: () => fetchJson<any[]>('/api/feed'),
+    getPosts: (limit?: number) => fetchJson<any[]>(limit ? `/api/feed?limit=${limit}` : '/api/feed'),
   },
 
   // Hall of Fame API

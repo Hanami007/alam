@@ -739,7 +739,7 @@ export default function RegisterPage() {
                       {/* Avatar Preview */}
                       <div className="relative shrink-0">
                         <img
-                          src={avatarUrl || DEFAULT_AVATAR}
+                          src={avatarUrl || DEFAULT_AVATAR} width={72} height={72}
                           alt={avatarUrl ? 'รูปโปรไฟล์ที่เลือก' : 'ยังไม่ได้เลือกรูปโปรไฟล์'}
                           className="h-16 w-16 sm:h-18 sm:w-18 rounded-2xl object-cover border-2 border-indigo-500/60 shadow-md shadow-indigo-500/20 bg-slate-800"
                         />

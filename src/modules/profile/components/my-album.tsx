@@ -130,7 +130,7 @@ export function MyAlbum({ onCountsChange }: { onCountsChange?: (tagged: number, 
             {data.pendingTags.map((p) => (
               <div key={p.tagId} className="flex gap-3 rounded-2xl border border-amber-100 bg-white p-3">
                 <button type="button" onClick={() => setViewing({ imageUrl: p.imageUrl, caption: photoCaption(p) })} className="shrink-0">
-                  <img src={p.imageUrl} alt={photoCaption(p)} className="h-20 w-16 rounded-lg object-cover bg-slate-100" />
+                  <img src={p.imageUrl} alt={photoCaption(p)} width={64} height={80} loading="lazy" decoding="async" className="h-20 w-16 rounded-lg object-cover bg-slate-100" />
                 </button>
                 <div className="flex min-w-0 flex-1 flex-col justify-between">
                   <div>
@@ -197,7 +197,7 @@ export function MyAlbum({ onCountsChange }: { onCountsChange?: (tagged: number, 
                   onClick={() => setViewing({ imageUrl: p.imageUrl, caption: photoCaption(p), tag: p })}
                   className="group overflow-hidden rounded-2xl border border-slate-100 bg-slate-50 text-left"
                 >
-                  <img src={p.imageUrl} alt={photoCaption(p)} className="aspect-[3/4] w-full object-cover transition-transform group-hover:scale-[1.03]" />
+                  <img src={p.imageUrl} alt={photoCaption(p)} width={240} height={320} loading="lazy" decoding="async" className="aspect-[3/4] w-full object-cover transition-transform group-hover:scale-[1.03]" />
                   <p className="truncate px-2.5 py-1.5 text-[11px] font-medium text-slate-600">{photoCaption(p)}</p>
                 </button>
               ))}

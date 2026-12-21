@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import {
   Album,
   Archive,
@@ -390,7 +391,7 @@ function TruncatedTitle({ label, className, children }: { label: string; classNa
 export function StickerFace({ sticker, size = 40 }: { sticker: Pick<ShopSticker, 'name' | 'imageUrl' | 'emoji'>; size?: number }) {
   if (sticker.imageUrl) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={sticker.imageUrl} alt={sticker.name} width={size} height={size} className="object-contain" style={{ width: size, height: size }} />;
+    return <img src={sizedSrc(sticker.imageUrl, size)} alt={sticker.name} width={size} height={size} loading="lazy" decoding="async" className="object-contain" style={{ width: size, height: size }} />;
   }
   return (
     <span role="img" aria-label={sticker.name} className="inline-flex items-center justify-center leading-none" style={{ width: size, height: size, fontSize: size * 0.8 }}>
@@ -403,8 +404,12 @@ export function Avatar({ src, name, size = 40 }: { src: string | null; name: str
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={src || DEFAULT_AVATAR}
+      src={sizedSrc(src, size) || DEFAULT_AVATAR}
       alt={name}
+      width={size}
+      height={size}
+      loading="lazy"
+      decoding="async"
       className="shrink-0 rounded-2xl border border-white object-cover"
       style={{ width: size, height: size }}
     />

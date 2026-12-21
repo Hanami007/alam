@@ -22,6 +22,17 @@ const imageBufferCache = new LRUCache<string, { buffer: ArrayBuffer; contentType
   ttl: 1000 * 60 * 60 * 2,                       // 2 ชั่วโมง
 });
 
+type NasListItem = { name: string; path: string; isdir: boolean };
+
+// แคชรายการไฟล์ในโฟลเดอร์ NAS — หน้าคลังภาพไล่ list หลายโฟลเดอร์ต่อคำขอ (เดิม /api/nas/catalog ~1.4 วิ)
+// โฟลเดอร์รูปรุ่นแทบไม่เปลี่ยน: เก็บ 10 นาที (เพิ่มรูปบน NAS แล้วจะเห็นในเว็บภายใน 10 นาที) · เก็บเฉพาะผลที่สำเร็จ
+// แคชอยู่ในหน่วยความจำของ process นี้ — ถ้ารันหลายเครื่องแต่ละเครื่องมีแคชของตัวเอง (ไม่ผิด แค่ได้ประโยชน์น้อยลง)
+const NAS_LIST_TTL_MS = 10 * 60 * 1000;
+// ต่อ NAS ปกติตอบใน ~0.2 วิ (วัด 21 ธ.ค. 2569) — รอนานสุด 5 วิ แล้วถือว่าต่อไม่ได้ หน้าเว็บจะได้ไม่ค้าง
+const NAS_LIST_TIMEOUT_MS = 5000;
+const listCache = new LRUCache<string, NasListItem[]>({ max: 500, ttl: NAS_LIST_TTL_MS });
+const listInflight = new Map<string, Promise<NasListItem[]>>();
+
 /**
  * path ที่ client ส่งมา (?path=, ?sub=, album) ต้องอยู่ใต้โฟลเดอร์ธรรมเนียบรุ่นเท่านั้น —
  * ปฏิเสธ segment ".." / "." / backslash / control char ที่ใช้ไต่ออกไปโฟลเดอร์อื่นบน NAS
@@ -59,7 +70,7 @@ export class SynologyApiService {
           username
         )}&passwd=${encodeURIComponent(password)}&session=FileStation&format=sid`;
 
-        const res = await fetch(loginUrl, { signal: AbortSignal.timeout(15000) });
+        const res = await fetch(loginUrl, { signal: AbortSignal.timeout(NAS_LIST_TIMEOUT_MS) });
         const data = await res.json();
 
         if (data.success && data.data?.sid) {
@@ -163,8 +174,19 @@ export class SynologyApiService {
   /**
    * สแกนอ่านรายการไฟล์จริงจากโฟลเดอร์บน NAS
    */
-  async listFiles(subfolder: string = ''): Promise<{ name: string; path: string; isdir: boolean }[]> {
+  async listFiles(subfolder: string = ''): Promise<NasListItem[]> {
     if (!isSafeNasRelativePath(subfolder)) return [];
+    const cached = listCache.get(subfolder);
+    if (cached) return cached;
+    // หลายคำขอถามโฟลเดอร์เดียวกันพร้อมกัน → ยิง NAS ครั้งเดียว
+    const pending = listInflight.get(subfolder);
+    if (pending) return pending;
+    const p = this.listFilesFromNas(subfolder).finally(() => listInflight.delete(subfolder));
+    listInflight.set(subfolder, p);
+    return p;
+  }
+
+  private async listFilesFromNas(subfolder: string): Promise<NasListItem[]> {
     const sid = await this.getSessionId();
     if (!sid) return [];
 
@@ -177,15 +199,17 @@ export class SynologyApiService {
     )}&_sid=${sid}`;
 
     try {
-      const res = await fetch(listUrl, { signal: AbortSignal.timeout(15000) });
+      const res = await fetch(listUrl, { signal: AbortSignal.timeout(NAS_LIST_TIMEOUT_MS) });
       const data = await res.json();
 
       if (data.success && Array.isArray(data.data?.files)) {
-        return data.data.files.map((f: any) => ({
+        const items: NasListItem[] = data.data.files.map((f: any) => ({
           name: f.name,
           path: f.path,
           isdir: !!f.isdir,
         }));
+        listCache.set(subfolder, items);
+        return items;
       }
     } catch {}
 

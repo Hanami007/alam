@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect, useMemo } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import { notifyPointsUpdated, notifyNewNotification } from '@/lib/events';
 import { FortuneWidget } from './widgets/fortune-widget';
 import { StatsWidget } from './widgets/stats-widget';
@@ -166,6 +167,15 @@ interface Post {
 
 /** ตัวระบุรายการในฟีดที่ไม่ซ้ำ (post-12 / poll-12) — ใช้เป็น key ของ state, element id และลิงก์ #post-N / #poll-N */
 const uidOf = (p: Pick<Post, 'kind' | 'id'>) => `${p.kind ?? 'post'}-${p.id}`;
+/** ฟีดโหลดทีละ 20 รายการ (ปุ่ม "โหลดเพิ่ม" ท้ายฟีด) — หน้า /feed ขอหน้าแรกด้วยค่านี้ */
+export const FEED_PAGE = 20;
+/** URL ของ /api/feed ตามหมวด + ช่วงที่ต้องการ (API รับ limit สูงสุด 100) */
+const feedApiUrl = (category: string | null, limit: number, offset = 0) => {
+  const qs = new URLSearchParams({ limit: String(Math.min(Math.max(limit, FEED_PAGE), 100)) });
+  if (offset > 0) qs.set('offset', String(offset));
+  if (category) qs.set('category', category);
+  return `/api/feed?${qs}`;
+};
 
 /** ข้อความสั้นของคอมเมนต์ไว้อ้างตอนตอบกลับ — คอมเมนต์สติกเกอร์อย่างเดียวบอกชื่อสติกเกอร์ */
 const commentSnippet = (c: Pick<Comment, 'content' | 'sticker'>) =>
@@ -261,9 +271,13 @@ export function FeedList({
 
   // Feed State
   const [feedPosts, setFeedPosts] = useState<Post[]>(posts);
+  // หน้าล่าสุดที่โหลดได้เต็ม FEED_PAGE = น่าจะยังมีโพสต์เก่ากว่านี้ → โชว์ปุ่ม "โหลดเพิ่ม"
+  const [hasMore, setHasMore] = useState<boolean>(posts.length >= FEED_PAGE);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
 
   useEffect(() => {
     setFeedPosts(posts);
+    setHasMore(posts.length >= FEED_PAGE);
   }, [posts]);
 
   // เรียงฟีดตามวันเวลาที่โพสต์ (ล่าสุดอยู่บนสุด, ปักหมุดไว้บนสุดถ้ามี)
@@ -417,7 +431,8 @@ export function FeedList({
   const [categoryOptions, setCategoryOptions] = useState<string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [isFilteringFeed, setIsFilteringFeed] = useState<boolean>(false);
-  const feedUrl = selectedCategory ? `/api/feed?category=${encodeURIComponent(selectedCategory)}` : '/api/feed';
+  // โหลดใหม่ทั้งฟีด (หลังโหวต/แก้โพล) ให้ได้จำนวนเท่าที่โหลดไว้แล้ว ไม่หดกลับเหลือหน้าแรก
+  const feedUrl = feedApiUrl(selectedCategory, feedPosts.length);
   // เปิด/ปิดแถบหมวดหมู่ จำค่าไว้ในเบราว์เซอร์ (อ่าน storage ไม่ได้ = เปิดไว้)
   const [showCategoryFilter, setShowCategoryFilter] = useState<boolean>(() => {
     try {
@@ -457,13 +472,17 @@ export function FeedList({
     setSelectedCategory(category);
     if (category === null) {
       setFeedPosts(posts);
+      setHasMore(posts.length >= FEED_PAGE);
       return;
     }
     setIsFilteringFeed(true);
     try {
-      const res = await fetch(`/api/feed?category=${encodeURIComponent(category)}`);
+      const res = await fetch(feedApiUrl(category, FEED_PAGE));
       const data = await res.json();
-      if (Array.isArray(data)) setFeedPosts(data);
+      if (Array.isArray(data)) {
+        setFeedPosts(data);
+        setHasMore(data.length >= FEED_PAGE);
+      }
     } catch {
       setDeleteToast({ message: 'ไม่สามารถโหลดโพสต์ในหมวดหมู่นี้ได้', type: 'error' });
       setTimeout(() => setDeleteToast(null), 3500);
@@ -471,6 +490,27 @@ export function FeedList({
       setIsFilteringFeed(false);
     }
   }
+  /** ปุ่ม "โหลดเพิ่ม": ขอหน้าถัดไปต่อท้าย (ตัดตัวที่ซ้ำออก เผื่อมีโพสต์ใหม่แทรกระหว่างโหลด) */
+  async function handleLoadMore() {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const res = await fetch(feedApiUrl(selectedCategory, FEED_PAGE, feedPosts.length));
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data)) throw new Error(data?.error);
+      setFeedPosts((prev) => {
+        const seen = new Set(prev.map(uidOf));
+        return [...prev, ...data.filter((p: Post) => !seen.has(uidOf(p)))];
+      });
+      setHasMore(data.length >= FEED_PAGE);
+    } catch {
+      setDeleteToast({ message: 'โหลดโพสต์เพิ่มไม่สำเร็จ ลองใหม่อีกครั้ง', type: 'error' });
+      setTimeout(() => setDeleteToast(null), 3500);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
   // pop-up กลางจอเมื่อโพสต์/โพล/ความคิดเห็นมีคำไม่เหมาะสม และกล่องรายงานเนื้อหาที่หลุดตัวกรอง
   const [contentWarning, setContentWarning] = useState<ContentWarning | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
@@ -1160,7 +1200,7 @@ export function FeedList({
       <div key={comment.id} data-comment-id={comment.id} className="flex scroll-mt-24 items-start gap-2.5">
         {comment.userAvatar ? (
           <img
-            src={comment.userAvatar}
+            src={sizedSrc(comment.userAvatar, 32)} width={32} height={32} loading="lazy" decoding="async"
             alt={comment.author || 'ผู้แสดงความคิดเห็น'}
             className={`${avatarSize} shrink-0 rounded-full object-cover mt-0.5 shadow-sm`}
           />
@@ -1419,7 +1459,7 @@ export function FeedList({
                   {repliers.map((r) =>
                     r.userAvatar ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img key={r.id} src={r.userAvatar} alt="" className="h-5 w-5 rounded-full object-cover ring-2 ring-white" />
+                      <img key={r.id} src={sizedSrc(r.userAvatar, 20)} width={20} height={20} loading="lazy" decoding="async" alt="" className="h-5 w-5 rounded-full object-cover ring-2 ring-white" />
                     ) : (
                       <span
                         key={r.id}
@@ -1890,7 +1930,7 @@ export function FeedList({
                       {/* Avatar with fixed aspect square and shrink-0 */}
                       {post.authorAvatar ? (
                         <img
-                          src={post.authorAvatar}
+                          src={sizedSrc(post.authorAvatar, 52)} width={52} height={52} loading="lazy" decoding="async"
                           alt={post.author || 'ผู้โพสต์'}
                           className="h-11 w-11 sm:h-13 sm:w-13 shrink-0 aspect-square rounded-2xl object-cover border border-purple-200/50 shadow-2xs"
                         />
@@ -2389,6 +2429,21 @@ export function FeedList({
               </div>
             );
           })
+        )}
+        {!isFilteringFeed && sortedFeedPosts.length > 0 && hasMore && (
+          <button
+            type="button"
+            onClick={handleLoadMore}
+            disabled={loadingMore}
+            aria-busy={loadingMore}
+            className="flex w-full items-center justify-center gap-2 rounded-3xl border border-slate-200 bg-white py-3 text-sm font-semibold text-slate-600 shadow-xs transition-colors hover:bg-slate-50 cursor-pointer disabled:cursor-wait disabled:opacity-70"
+          >
+            {loadingMore ? (
+              <><span className="h-4 w-4 rounded-full border-2 border-slate-300 border-t-slate-600 animate-spin" /> กำลังโหลด...</>
+            ) : (
+              'โหลดเพิ่ม'
+            )}
+          </button>
         )}
       </div>
 
