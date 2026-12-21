@@ -655,12 +655,37 @@ function VerificationQueue({
             {users.map((u) => {
               const status = u.studentStatus || u.student_status;
               const busy = actionLoadingId === u.id;
-              // ป้ายรายชื่อทางการมีเสมอทุกแถว (3 แบบ) ให้ทุกแถวสูงเท่ากันและป้ายเรียงตรงกัน
-              const roster = u.inRoster
+              // ป้ายรายชื่อทางการมีเสมอทุกแถว ให้ทุกแถวสูงเท่ากันและป้ายเรียงตรงกัน
+              // อยู่ในรายชื่อ → ป้ายบอกผลเทียบชื่อ (roster-name.ts) · ไม่ตรง = แค่เตือน คนเปลี่ยนชื่อได้ แอดมินตัดสินเอง
+              const rosterStatusLine = `สถานะในรายชื่อ: ${u.rosterStatusText ?? 'กำลังเรียน'}`;
+              const officialLine = u.rosterName ? `ชื่อในรายชื่อทางการ: ${u.rosterName}\n` : '';
+              const nameBadge: Record<string, { text: string; cls: string; hint: string }> = {
+                match: { text: '✓ ชื่อตรงรายชื่อ', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', hint: '' },
+                surname_diff: {
+                  text: '⚠ นามสกุลต่างจากรายชื่อ',
+                  cls: 'border-amber-200 bg-amber-50 text-amber-800',
+                  hint: 'ชื่อตรงแต่นามสกุลต่าง — อาจเปลี่ยนนามสกุล (เช่น หลังแต่งงาน)\n',
+                },
+                first_diff: {
+                  text: '⚠ ชื่อต่างจากรายชื่อ',
+                  cls: 'border-amber-200 bg-amber-50 text-amber-800',
+                  hint: 'นามสกุลตรงแต่ชื่อต่าง — อาจเปลี่ยนชื่อ\n',
+                },
+                mismatch: {
+                  text: '⚠ ชื่อไม่ตรงรายชื่อ',
+                  cls: 'border-orange-300 bg-orange-50 text-orange-700',
+                  hint: 'ชื่อและนามสกุลไม่ตรงกับรหัสนี้ — ตรวจสอบก่อนอนุมัติ\n',
+                },
+              };
+              const matched = u.inRoster && u.rosterNameMatch ? nameBadge[u.rosterNameMatch] : null;
+              const roster = matched
+                ? { text: matched.text, cls: matched.cls, title: `${matched.hint}${officialLine}${rosterStatusLine}` }
+                : u.inRoster
                 ? {
                     text: '✓ อยู่ในรายชื่อทางการ',
                     cls: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-                    title: u.rosterStatusText ? `สถานะในรายชื่อ: ${u.rosterStatusText}` : 'สถานะในรายชื่อ: กำลังเรียน',
+                    // รายชื่อนำเข้าก่อนเริ่มเก็บชื่อ (หรืออ่านชื่อจาก PDF ไม่ได้) → เทียบชื่อไม่ได้
+                    title: `${rosterStatusLine}\nยังไม่มีชื่อในรายชื่อ — นำเข้า PDF ปีนี้ใหม่เพื่อเทียบชื่อ`,
                   }
                 : u.rosterNotFound
                   ? {
@@ -690,6 +715,12 @@ function VerificationQueue({
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-slate-900">{u.name}</p>
                       <p className="truncate text-[11px] text-slate-400" title={u.email}>{u.email}</p>
+                      {/* ชื่อไม่ตรงรายชื่อ → โชว์ชื่อทางการให้เห็นเลยโดยไม่ต้องชี้ (จอมือถือไม่มี tooltip) */}
+                      {u.rosterName && u.rosterNameMatch && u.rosterNameMatch !== 'match' && (
+                        <p className="truncate text-[11px] font-semibold text-amber-700" title={u.rosterName}>
+                          ทางการ: {u.rosterName}
+                        </p>
+                      )}
                     </div>
                   </div>
 

@@ -1,6 +1,7 @@
 import { pool } from '@/lib/db';
 import { deletePostImageFile } from '@/lib/upload-storage';
 import { leaderService } from '@/modules/member/services/leader.service';
+import { compareRosterName, type RosterNameMatch } from './roster-name';
 
 export interface AdminOverviewStats {
   totalAlumni: number;
@@ -25,6 +26,10 @@ export interface PendingUserVerification {
   /** ปีเข้านี้นำเข้ารายชื่อแล้ว แต่ไม่พบรหัสนี้ */
   rosterNotFound: boolean;
   rosterStatusText: string | null;
+  /** ชื่อ-นามสกุลตามรายชื่อทางการ (null = รายชื่อนำเข้าก่อนเริ่มเก็บชื่อ / อ่านชื่อไม่ได้) */
+  rosterName: string | null;
+  /** ผลเทียบชื่อผู้สมัครกับรายชื่อทางการ — แค่ช่วยแอดมินตรวจ ไม่ใช่เกณฑ์ปฏิเสธ */
+  rosterNameMatch: RosterNameMatch | null;
 }
 
 export interface AdminMemberSummary {
@@ -103,7 +108,7 @@ export class AdminDbService {
         SELECT 
           u.id, u.student_id, u.name, u.email, u.status, u.created_at, u.student_status, u.avatar_url,
           gen.label as generation, prov.label as province,
-          ros.status_text AS roster_status_text, (ros.student_id IS NOT NULL) AS in_roster,
+          ros.status_text AS roster_status_text, ros.full_name AS roster_name, (ros.student_id IS NOT NULL) AS in_roster,
           -- ปีเข้าของรุ่นนี้นำเข้ารายชื่อทางการแล้ว แต่ไม่พบรหัส → ให้แอดมินตรวจ (ปีที่ยังไม่นำเข้า = ไม่รู้)
           (ros.student_id IS NULL AND EXISTS (
             SELECT 1 FROM ms_student_roster r2 WHERE r2.entry_year_be = gen.entry_year_be
@@ -130,6 +135,8 @@ export class AdminDbService {
         inRoster: Boolean(r.in_roster),
         rosterNotFound: Boolean(r.roster_not_found),
         rosterStatusText: r.roster_status_text ?? null,
+        rosterName: r.roster_name ?? null,
+        rosterNameMatch: compareRosterName(r.name, r.roster_name),
       }));
     } catch (err) {
       console.error('[AdminDbService] getPendingVerifications error:', err);

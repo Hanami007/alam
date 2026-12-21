@@ -13,6 +13,7 @@ import { useAdminFeedback } from './admin-feedback';
 type RosterStatus = 'studying' | 'alumni';
 interface RosterRow {
   studentId: string;
+  fullName: string | null;
   entryYearBE: number | null;
   statusCode: number | null;
   statusText: string | null;
@@ -159,7 +160,7 @@ export function RosterImport() {
             </ol>
             <p className="text-xs text-slate-500">
               ไม่มีสถานะ หรือ &quot;11 : รักษาสภาพ&quot; = <b>ศิษย์ปัจจุบัน</b> · สถานะอื่นทั้งหมด (สำเร็จการศึกษา ลาออก พ้นสภาพ หมดสภาพ ฯลฯ) ={' '}
-              <b>ศิษย์เก่า</b> · ระบบเก็บแค่รหัสและสถานะ ไม่เก็บชื่อ
+              <b>ศิษย์เก่า</b> · ระบบเก็บรหัส ชื่อ และสถานะ — ชื่อใช้เทียบกับผู้สมัครในหน้าอนุมัติเท่านั้น (รายชื่อที่นำเข้าก่อนหน้านี้ยังไม่มีชื่อ นำเข้าใหม่ได้)
             </p>
           </div>
         </div>

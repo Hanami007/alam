@@ -5,13 +5,16 @@ import { pool } from '@/lib/db';
  *
  * เอกสารมี 4 คอลัมน์: ที่ · รหัสนักศึกษา · ชื่อ-นามสกุล · สถานะ ("รหัส : คำอธิบาย" หรือว่าง)
  * ข้อความที่ดึงจาก PDF ต่อกันเป็นแถวยาว และสระ/วรรณยุกต์บางตัวหาย (เช่น "ขาดการติดตอ")
- * จึงใช้ "เลขรหัสสถานะ" ตัดสิน ไม่ใช้คำอธิบาย และไม่เก็บชื่อ (PDPA — ดู migration 057)
+ * จึงใช้ "เลขรหัสสถานะ" ตัดสิน ไม่ใช้คำอธิบาย
+ * ชื่อ-นามสกุลเก็บไว้เทียบกับผู้สมัครในหน้าอนุมัติเท่านั้น (migration 059 — ผู้ใช้สั่ง 21 ธ.ค. 2569 · ดู roster-name.ts)
  */
 
 export type RosterStatus = 'studying' | 'alumni';
 
 export interface RosterRow {
   studentId: string;
+  /** ชื่อ-นามสกุลตามเอกสาร (รวมคำนำหน้า · สระ/วรรณยุกต์บางตัวอาจหาย) */
+  fullName: string | null;
   entryYearBE: number | null;
   statusCode: number | null;
   statusText: string | null;
@@ -47,6 +50,7 @@ export function parseRosterLines(lines: string[]): ParsedRoster {
   const seen = new Set<string>();
   let lastIndex = 0;
   let outOfOrder = 0;
+  let noName = 0;
   for (const raw of lines) {
     const line = raw.replace(/\s+/g, ' ').trim();
     if (!line) continue;
@@ -58,9 +62,14 @@ export function parseRosterLines(lines: string[]): ParsedRoster {
       lastIndex = index;
       if (seen.has(studentId)) continue;
       seen.add(studentId);
-      const status = (row[3] ?? '').match(STATUS_RE);
+      const rest = row[3] ?? '';
+      const status = rest.match(STATUS_RE);
+      // ชื่อ = ข้อความก่อน "รหัสสถานะ :" · ตัดอักษรแปลกจาก PDF ทิ้ง (เหมือนชื่อสาขา)
+      const fullName = (status ? rest.slice(0, status.index) : rest).replace(/[^฀-๿a-zA-Z .-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 160) || null;
+      if (!fullName) noName++;
       rows.push({
         studentId,
+        fullName,
         entryYearBE: null,
         statusCode: status ? Number(status[1]) : null,
         statusText: status ? status[2].trim().slice(0, 160) : null,
@@ -82,7 +91,8 @@ export function parseRosterLines(lines: string[]): ParsedRoster {
   if (!entryYearBE) warnings.push('ไม่พบปีการศึกษาในหัวเอกสาร');
   if (program && !/คอมพิวเตอร/.test(program)) warnings.push(`เอกสารนี้เป็นสาขา "${program}" ไม่ใช่วิทยาการคอมพิวเตอร์`);
   if (rows.length === 0) warnings.push('ไม่พบแถวรายชื่อในเอกสาร (ไฟล์อาจเป็นรูปภาพสแกน ไม่ใช่ PDF ที่มีตัวอักษร)');
-  else if (outOfOrder > 0) warnings.push(`ลำดับที่ในเอกสารข้ามไป ${outOfOrder} ช่วง — อาจมีบางแถวอ่านไม่ได้ ตรวจจำนวนเทียบกับเอกสารก่อนบันทึก`);
+  else if (noName > 0) warnings.push(`อ่านชื่อไม่ได้ ${noName} คน — ยังบันทึกรหัสและสถานะได้ แต่หน้าอนุมัติจะเทียบชื่อคนกลุ่มนี้ไม่ได้`);
+  if (rows.length > 0 && outOfOrder > 0) warnings.push(`ลำดับที่ในเอกสารข้ามไป ${outOfOrder} ช่วง — อาจมีบางแถวอ่านไม่ได้ ตรวจจำนวนเทียบกับเอกสารก่อนบันทึก`);
   return { entryYearBE, program, rows, warnings };
 }
 
@@ -104,8 +114,10 @@ export function sanitizeRosterRows(input: unknown): RosterRow[] {
     if (!/^(\d{8}|\d{10})$/.test(id)) continue;
     const code = (r as RosterRow).statusCode;
     const year = (r as RosterRow).entryYearBE;
+    const name = (r as RosterRow).fullName;
     out.set(id, {
       studentId: id,
+      fullName: typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, 160) || null : null,
       entryYearBE: Number.isInteger(year) && (year as number) > 2500 && (year as number) < 2700 ? (year as number) : null,
       statusCode: Number.isInteger(code) && (code as number) >= 0 && (code as number) < 1000 ? (code as number) : null,
       statusText: typeof (r as RosterRow).statusText === 'string' ? (r as RosterRow).statusText!.slice(0, 160) : null,
@@ -141,16 +153,18 @@ export const rosterService = {
     try {
       await client.query('BEGIN');
       await client.query(
-        `INSERT INTO ms_student_roster (student_id, entry_year_be, status_code, status_text, source_label, imported_by, imported_at)
-         SELECT x.student_id, x.entry_year_be, x.status_code, x.status_text, x.source_label, $2, now()
-         FROM jsonb_to_recordset($1::jsonb) AS x(student_id text, entry_year_be int, status_code int, status_text text, source_label text)
+        `INSERT INTO ms_student_roster (student_id, full_name, entry_year_be, status_code, status_text, source_label, imported_by, imported_at)
+         SELECT x.student_id, x.full_name, x.entry_year_be, x.status_code, x.status_text, x.source_label, $2, now()
+         FROM jsonb_to_recordset($1::jsonb) AS x(student_id text, full_name text, entry_year_be int, status_code int, status_text text, source_label text)
          ON CONFLICT (student_id) DO UPDATE SET
+           full_name = COALESCE(EXCLUDED.full_name, ms_student_roster.full_name), -- ไฟล์ใหม่อ่านชื่อไม่ได้ → เก็บชื่อเดิมไว้
            entry_year_be = EXCLUDED.entry_year_be, status_code = EXCLUDED.status_code, status_text = EXCLUDED.status_text,
            source_label = EXCLUDED.source_label, imported_by = EXCLUDED.imported_by, imported_at = now()`,
         [
           JSON.stringify(
             rows.map((r) => ({
               student_id: r.studentId,
+              full_name: r.fullName,
               entry_year_be: r.entryYearBE,
               status_code: r.statusCode,
               status_text: r.statusText,
