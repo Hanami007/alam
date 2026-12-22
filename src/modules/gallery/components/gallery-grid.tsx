@@ -144,7 +144,7 @@ export function GalleryGrid({
             setGenerationsSummary(gens);
             setSelectedGen(gens[0].generationLabel);
             setSelectedYear(gens[0].year);
-            setSelectedSubfolder(gens[0].subfolders[0] || '');
+            setSelectedSubfolder('');
             return;
           }
           setCatalogPhotos(catalogRes.value.photos || []);
@@ -426,7 +426,8 @@ export function GalleryGrid({
                       onClick={() => {
                         setSelectedGen(genInfo.generationLabel);
                         setSelectedYear(genInfo.year);
-                        setSelectedSubfolder(genInfo.subfolders[0] || '');
+                        // เปิดรุ่น = เห็นทุกรูปของรุ่นก่อน (เดิมเปิดโฟลเดอร์แรก รูปที่อยู่ชั้นแรกของรุ่นจึงไม่มีทางเห็น)
+                        setSelectedSubfolder('');
                         setExpandedGens((prev) => ({
                           ...prev,
                           [genInfo.generationLabel]: !prev[genInfo.generationLabel],
@@ -480,6 +481,22 @@ export function GalleryGrid({
                     {/* Subfolders Tree Items */}
                     {isExpanded && genInfo.subfolders.length > 0 && (
                       <div className="pl-6 space-y-0.5 border-l border-slate-100 ml-4 py-0.5">
+                        <div
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedGen(genInfo.generationLabel);
+                            setSelectedYear(genInfo.year);
+                            setSelectedSubfolder('');
+                          }}
+                          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 cursor-pointer text-xs transition-colors ${
+                            isSelected && selectedSubfolder === ''
+                              ? 'bg-indigo-100/70 text-indigo-800 font-bold'
+                              : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'
+                          }`}
+                        >
+                          <ImageIcon className="h-3 w-3 text-slate-400" />
+                          <span className="truncate">รูปทั้งหมด</span>
+                        </div>
                         {genInfo.subfolders.map((sub) => {
                           const isSubActive = isSelected && selectedSubfolder === sub;
                           return (

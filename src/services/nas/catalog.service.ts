@@ -1,6 +1,27 @@
 import { pool } from '@/lib/db';
 import { CACHE_KEYS, invalidateCache } from '@/lib/server-cache';
-import { synologyApi } from './synology-api.service';
+import { isSystemFolderName, synologyApi } from './synology-api.service';
+
+// นามสกุลรูปที่ sharp ย่อเป็น JPEG ได้ (HEIC จากมือถือ sharp ตัวมาตรฐานอ่านไม่ได้ — ยังไม่รองรับ)
+const IMAGE_FILE_RE = /\.(jpe?g|png|webp|gif|tiff?|avif)$/i;
+const GEN_FOLDER_RE = /^รุ่น\s*(\d+)$/;
+
+/** ชื่อโฟลเดอร์ที่ใช้เมื่อหาโฟลเดอร์จริงบน NAS ไม่เจอ (รุ่น 32 ไม่มีเว้นวรรค) */
+function guessGenFolderName(genNumber: number): string {
+  return genNumber === 32 ? 'รุ่น32' : `รุ่น ${genNumber}`;
+}
+
+/**
+ * สกัดรหัสจากชื่อไฟล์: "6504101302.JPG" → 10 หลัก, "301 (1).JPG" → 3 หลักท้าย
+ * ต้องเป็นตัวเลขโดดๆ — เดิม "IMG_1234.JPG" ได้รหัส 123 กลายเป็นรูปของนักศึกษาเลขท้าย 123
+ */
+function parseCodeFromFilename(name: string, year: number): { studentId: string; personCode: string } {
+  const full = name.match(/(?:^|\D)(\d{10})(?!\d)/);
+  if (full) return { studentId: full[1], personCode: full[1].slice(-3) };
+  const short = name.match(/(?:^|\D)(\d{3})(?!\d)/);
+  if (short) return { studentId: `${year}04101${short[1]}`, personCode: short[1] };
+  return { studentId: name.replace(/\.[^/.]+$/, ''), personCode: '000' };
+}
 
 export interface ParsedNasPhoto {
   id: string;
@@ -35,141 +56,42 @@ export interface GenerationSummary {
 export class NasCatalogService {
   /**
    * ดึงรายการรูปภาพจริงทั้งหมดจาก Synology NAS สำหรับรุ่นที่เลือก
-   * รองรับทุกโฟลเดอร์ย่อย และทุกรูปแบบชื่อไฟล์ (6504101302.JPG, 6704101301 (1).JPG, 301 (1).JPG, IMG_...)
+   * รองรับทุกรูปแบบชื่อไฟล์ (6504101302.JPG, 6704101301 (1).JPG, 301 (1).JPG, IMG_...)
+   *
+   * ไม่เลือกโฟลเดอร์ = ทุกรูปของรุ่น (รูปที่วางไว้ชั้นแรกของรุ่น + ทุกโฟลเดอร์ย่อย) ·
+   * เลือกโฟลเดอร์ = ทุกรูปในโฟลเดอร์นั้นรวมโฟลเดอร์ที่ซ้อนอยู่ข้างใน
+   * เดิมรูปหลุดหลายทาง: ไม่เลือกโฟลเดอร์ได้มาแค่โฟลเดอร์เดียวตามลำดับความสำคัญ, อ่านแค่ชั้นเดียว,
+   * และตัดรูปมุมกล้องอื่น "(1)", "(2)" ของคนเดียวกันทิ้ง — ตอนนี้แสดงครบทุกไฟล์
    */
   async getPhotosForGeneration(genNumber: number, selectedSubfolder: string = ''): Promise<ParsedNasPhoto[]> {
-    const genFolder = genNumber === 32 ? 'รุ่น32' : `รุ่น ${genNumber}`;
+    const genFolder = await this.resolveGenFolder(genNumber);
     const year = genNumber + 37;
+    const baseFolder = selectedSubfolder ? `${genFolder}/${selectedSubfolder}` : genFolder;
 
-    // 1. ดึงโครงสร้างโฟลเดอร์และไฟล์จาก NAS
-    const directItems = await synologyApi.listFiles(genFolder);
-    const subfolders = directItems.filter((i) => i.isdir).map((i) => i.name);
-
-    let targetFiles: { name: string; subfolder: string; rawRelPath: string }[] = [];
-
-    // ถ้าผู้ใช้เลือกโฟลเดอร์ย่อยเฉพาะ
-    if (selectedSubfolder) {
-      const subItems = await synologyApi.listFiles(`${genFolder}/${selectedSubfolder}`);
-      const imageFiles = subItems.filter((f) => !f.isdir && /\.(jpg|jpeg|png|webp)$/i.test(f.name));
-      targetFiles = imageFiles.map((f) => ({
-        name: f.name,
-        subfolder: selectedSubfolder,
-        rawRelPath: `${genFolder}/${selectedSubfolder}/${f.name}`,
-      }));
-    } else {
-      // ดึงไฟล์ในโฟลเดอร์รากของรุ่นนั้นก่อน
-      const directImages = directItems.filter((f) => !f.isdir && /\.(jpg|jpeg|png|webp)$/i.test(f.name));
-      
-      // ถ้ามีไฟล์ที่ตั้งชื่อด้วยรหัสนักศึกษาโดยตรง (เช่น รุ่น 20, รุ่น 30, รุ่น 31)
-      const studentDirectImages = directImages.filter((f) => /\d{3}/.test(f.name));
-      if (studentDirectImages.length > 0) {
-        targetFiles = studentDirectImages.map((f) => ({
-          name: f.name,
-          subfolder: '',
-          rawRelPath: `${genFolder}/${f.name}`,
-        }));
-      } else {
-        // ค้นหาในโฟลเดอร์ย่อยที่สำคัญตามลำดับความสำคัญ
-        const prioritySubfolders = [
-          `${genNumber}_ชุดครุย`,
-          'ชุดครุย',
-          'รูปหน้าตรง',
-          'รูปนศ',
-          'ธรรมเนียบ',
-          'รูปบัตร นศ. ' + genNumber,
-          'ทางการ',
-          'Free',
-          'ถ่ายรูปหมู่',
-        ];
-
-        let foundSubfolder = '';
-        for (const pref of prioritySubfolders) {
-          const matchedSub = subfolders.find((s) => s.toLowerCase() === pref.toLowerCase() || s.includes(pref));
-          if (matchedSub) {
-            const subItems = await synologyApi.listFiles(`${genFolder}/${matchedSub}`);
-            const images = subItems.filter((f) => !f.isdir && /\.(jpg|jpeg|png|webp)$/i.test(f.name));
-            if (images.length > 0) {
-              foundSubfolder = matchedSub;
-              targetFiles = images.map((f) => ({
-                name: f.name,
-                subfolder: matchedSub,
-                rawRelPath: `${genFolder}/${matchedSub}/${f.name}`,
-              }));
-              break;
-            }
-          }
-        }
-
-        // ถ้ายังไม่เจอ ให้ดึงไฟล์จากโฟลเดอร์ย่อยแรกที่มีรูป
-        if (targetFiles.length === 0) {
-          for (const sub of subfolders) {
-            const subItems = await synologyApi.listFiles(`${genFolder}/${sub}`);
-            const images = subItems.filter((f) => !f.isdir && /\.(jpg|jpeg|png|webp)$/i.test(f.name));
-            if (images.length > 0) {
-              targetFiles = images.map((f) => ({
-                name: f.name,
-                subfolder: sub,
-                rawRelPath: `${genFolder}/${sub}/${f.name}`,
-              }));
-              break;
-            }
-          }
-        }
-      }
-    }
-
-    // 2. แปลงรายการไฟล์จริงเป็น ParsedNasPhoto
-    if (targetFiles.length > 0) {
-      const seenCodes = new Set<string>();
-      const parsedList: ParsedNasPhoto[] = [];
-
-      for (const item of targetFiles) {
-        // สกัดตัวเลขรหัสจากชื่อไฟล์ เช่น "6504101302.JPG", "6704101301 (1).JPG", "301 (1).JPG"
-        const digitsMatch = item.name.match(/(\d{10})/); // รหัส 10 หลัก
-        const shortMatch = item.name.match(/(\d{3})/);    // รหัส 3 ตัวท้าย
-
-        let studentId = '';
-        let personCode = '';
-
-        if (digitsMatch) {
-          studentId = digitsMatch[1];
-          personCode = studentId.slice(-3);
-        } else if (shortMatch) {
-          personCode = shortMatch[1];
-          studentId = `${year}04101${personCode}`;
-        } else {
-          studentId = item.name.replace(/\.[^/.]+$/, '');
-          personCode = '000';
-        }
-
-        // ข้ามไฟล์ซ้ำที่เป็นมุมกล้องอื่น (1), (2), (3) ในการ์ดหลัก
-        const dedupeKey = `${personCode}-${item.name.replace(/\s*\(\d+\)/, '')}`;
-        if (personCode !== '000' && seenCodes.has(dedupeKey)) {
-          continue;
-        }
-        if (personCode !== '000') {
-          seenCodes.add(dedupeKey);
-        }
-
-        const photoUrl = `/api/nas/image?path=${encodeURIComponent(item.rawRelPath)}&v=syno`;
-
-        parsedList.push({
-          id: `nas-${genNumber}-${item.rawRelPath}`,
-          filename: item.name,
-          rawPath: item.rawRelPath,
+    const files = await synologyApi.listFilesRecursive(baseFolder);
+    const parsedList: ParsedNasPhoto[] = files
+      .filter((f) => IMAGE_FILE_RE.test(f.name))
+      .map((f) => {
+        const rawPath = [baseFolder, f.relDir, f.name].filter(Boolean).join('/');
+        const { studentId, personCode } = parseCodeFromFilename(f.name, year);
+        return {
+          id: `nas-${genNumber}-${rawPath}`,
+          filename: f.name,
+          rawPath,
           studentId,
           year,
           yearLabel: `ปี 25${year}`,
           generationNumber: genNumber,
           generationLabel: `รุ่น ${genNumber}`,
           personCode,
-          subfolder: item.subfolder,
-          photoUrl,
-        });
-      }
+          subfolder: [selectedSubfolder, f.relDir].filter(Boolean).join('/'),
+          photoUrl: `/api/nas/image?path=${encodeURIComponent(rawPath)}&v=syno`,
+        };
+      });
 
-      // เรียงลำดับตามรหัสนักศึกษา
-      parsedList.sort((a, b) => a.studentId.localeCompare(b.studentId));
+    if (parsedList.length > 0) {
+      // เรียงตามรหัสนักศึกษา — รูปหลายมุม/หลายโฟลเดอร์ของคนเดียวกันอยู่ติดกัน
+      parsedList.sort((a, b) => a.studentId.localeCompare(b.studentId) || a.rawPath.localeCompare(b.rawPath));
       return parsedList;
     }
 
@@ -197,46 +119,52 @@ export class NasCatalogService {
     return fallbackList;
   }
 
+  /** โฟลเดอร์รุ่นจริงบนรากของ NAS (เช่น "รุ่น 20", "รุ่น32") — เลขรุ่นซ้ำใช้โฟลเดอร์แรก */
+  private async listGenerationFolders(): Promise<{ genNumber: number; folder: string }[]> {
+    const rootItems = await synologyApi.listFiles('');
+    const folderByNumber = new Map<number, string>();
+    for (const item of rootItems) {
+      const match = item.isdir ? item.name.match(GEN_FOLDER_RE) : null;
+      if (!match) continue;
+      const genNumber = parseInt(match[1], 10);
+      if (!folderByNumber.has(genNumber)) folderByNumber.set(genNumber, item.name);
+    }
+    return [...folderByNumber]
+      .map(([genNumber, folder]) => ({ genNumber, folder }))
+      .sort((a, b) => a.genNumber - b.genNumber);
+  }
+
+  /**
+   * ชื่อโฟลเดอร์จริงของรุ่นบน NAS — เดิมเดาจากเลขรุ่น ("รุ่น N" ยกเว้น "รุ่น32")
+   * ถ้าโฟลเดอร์รุ่นใหม่ตั้งชื่อไม่ตรงแบบที่เดา รูปทั้งรุ่นจะหายไป
+   */
+  private async resolveGenFolder(genNumber: number): Promise<string> {
+    const folders = await this.listGenerationFolders();
+    return folders.find((g) => g.genNumber === genNumber)?.folder ?? guessGenFolderName(genNumber);
+  }
+
+  /**
+   * หารูปทำเนียบของนักศึกษาจากไฟล์จริงใน NAS (ชื่อไฟล์ = รหัสนักศึกษา เช่น "6504101302.JPG")
+   * ค้นชั้นแรกของรุ่นก่อน แล้วโฟลเดอร์ทำเนียบ แล้วโฟลเดอร์อื่น (รวมโฟลเดอร์ซ้อน) — ต่อ NAS ไม่ได้/ไม่พบ = null (ไม่ใช้รูปตัวอย่าง)
+   */
+  async findPortraitPath(studentId: string, genNumber: number): Promise<string | null> {
+    if (!/^\d{8,10}$/.test(studentId) || !genNumber) return null;
+    const genFolder = await this.resolveGenFolder(genNumber);
+    const files = await synologyApi.listFilesRecursive(genFolder);
+    const rank = (relDir: string) => (relDir === '' ? 0 : /ธรรมเนียบ|ทำเนียบ/.test(relDir) ? 1 : 2);
+
+    const hit = files
+      .filter((f) => IMAGE_FILE_RE.test(f.name) && f.name.toLowerCase().startsWith(studentId))
+      .sort((a, b) => rank(a.relDir) - rank(b.relDir))[0];
+    return hit ? [genFolder, hit.relDir, hit.name].filter(Boolean).join('/') : null;
+  }
+
   /**
    * ดึงเฉพาะเลขรุ่นที่มีโฟลเดอร์จริงอยู่บน NAS (ไม่ดึงโฟลเดอร์ย่อย/รูปภาพ) สำหรับใช้เป็น
    * ตัวเลือกในดรอปดาวน์ต่างๆ โดยไม่ต้องยิง listFiles ซ้ำต่อรุ่นแบบ getGenerationsSummary
    */
-  /**
-   * หารูปทำเนียบของนักศึกษาจากไฟล์จริงใน NAS (ชื่อไฟล์ = รหัสนักศึกษา เช่น "6504101302.JPG")
-   * ค้นในโฟลเดอร์ทำเนียบก่อน แล้วค่อยโฟลเดอร์อื่นของรุ่น — ต่อ NAS ไม่ได้/ไม่พบ = null (ไม่ใช้รูปตัวอย่าง)
-   */
-  async findPortraitPath(studentId: string, genNumber: number): Promise<string | null> {
-    if (!/^\d{8,10}$/.test(studentId) || !genNumber) return null;
-    const genFolder = `รุ่น ${genNumber}`;
-    const matches = (name: string) => /\.(jpe?g|png|webp)$/i.test(name) && name.toLowerCase().startsWith(studentId);
-
-    const items = await synologyApi.listFiles(genFolder);
-    const direct = items.find((i) => !i.isdir && matches(i.name));
-    if (direct) return `${genFolder}/${direct.name}`;
-
-    const folders = items
-      .filter((i) => i.isdir)
-      .map((i) => i.name)
-      .sort((a, b) => Number(/ธรรมเนียบ|ทำเนียบ/.test(b)) - Number(/ธรรมเนียบ|ทำเนียบ/.test(a)));
-    for (const folder of folders) {
-      const files = await synologyApi.listFiles(`${genFolder}/${folder}`);
-      const hit = files.find((f) => !f.isdir && matches(f.name));
-      if (hit) return `${genFolder}/${folder}/${hit.name}`;
-    }
-    return null;
-  }
-
   async getGenerationNumbers(): Promise<number[]> {
-    const rootItems = await synologyApi.listFiles('');
-    const genNumbers = rootItems
-      .filter((i) => i.isdir)
-      .map((i) => {
-        const match = i.name.match(/^รุ่น\s*(\d+)$/);
-        return match ? parseInt(match[1], 10) : null;
-      })
-      .filter((n): n is number => n !== null)
-      .sort((a, b) => a - b);
-
+    const genNumbers = (await this.listGenerationFolders()).map((g) => g.genNumber);
     await this.syncGenerationsToDatabase(genNumbers);
     return genNumbers;
   }
@@ -266,26 +194,17 @@ export class NasCatalogService {
     };
 
     // ค้นหาโฟลเดอร์รุ่นจริงทั้งหมดที่มีอยู่บนรากของ NAS (เช่น "รุ่น 20", "รุ่น32")
-    const rootItems = await synologyApi.listFiles('');
-    const genNumbers = rootItems
-      .filter((i) => i.isdir)
-      .map((i) => {
-        const match = i.name.match(/^รุ่น\s*(\d+)$/);
-        return match ? parseInt(match[1], 10) : null;
-      })
-      .filter((n): n is number => n !== null)
-      .sort((a, b) => a - b);
+    const genFolders = await this.listGenerationFolders();
 
     // ซิงค์รุ่นที่เจอจริงเข้า lookup_options ให้ครบ (สร้างเฉพาะรุ่นที่ยังไม่มี ไม่แตะรุ่นเดิม)
-    await this.syncGenerationsToDatabase(genNumbers);
+    await this.syncGenerationsToDatabase(genFolders.map((g) => g.genNumber));
 
-    for (const gen of genNumbers) {
-      const genName = gen === 32 ? 'รุ่น32' : `รุ่น ${gen}`;
+    for (const { genNumber: gen, folder } of genFolders) {
       const year = gen + 37;
 
       // ดึงโฟลเดอร์ย่อยจริง
-      const subItems = await synologyApi.listFiles(genName);
-      const subfolderNames = subItems.filter((i) => i.isdir).map((i) => i.name);
+      const subItems = await synologyApi.listFiles(folder);
+      const subfolderNames = subItems.filter((i) => i.isdir && !isSystemFolderName(i.name)).map((i) => i.name);
 
       summaries.push({
         generationNumber: gen,
