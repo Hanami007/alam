@@ -80,6 +80,8 @@ export function CommentTextarea({
               e.preventDefault();
               onSubmit();
             } else if (e.key === 'Escape' && onCancel) {
+              // Esc ยกเลิกการแก้ไขอย่างเดียว — ไม่ปิดป๊อปอัปความคิดเห็นที่ครอบอยู่
+              e.stopPropagation();
               onCancel();
             }
           }}
