@@ -164,7 +164,7 @@ export function PhotoTagPanel({ path, currentUserId }: { path: string; currentUs
             />
           </div>
           {query.trim() && (
-            <ul className="mt-2 max-h-48 overflow-y-auto rounded-xl border border-white/10 bg-slate-950/80">
+            <ul className="mt-2 max-h-48 overflow-y-auto overscroll-contain rounded-xl border border-white/10 bg-slate-950/80">
               {results.filter((r) => r.id !== currentUserId).length === 0 ? (
                 <li className="px-3 py-2.5 text-xs text-slate-400">ไม่พบสมาชิก</li>
               ) : (

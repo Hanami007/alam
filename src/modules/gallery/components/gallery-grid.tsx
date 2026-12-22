@@ -317,34 +317,40 @@ export function GalleryGrid({
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4 animate-fade-in"
             onClick={() => setLightbox(null)}
           >
-            <div className="relative max-w-4xl w-full bg-slate-900 rounded-[32px] p-5 border border-white/10 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div
+              className="relative flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-[32px] border border-white/10 bg-slate-900 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
               <button aria-label="ปิดรูป"
                 onClick={() => setLightbox(null)}
                 className="absolute top-4 right-4 z-10 rounded-full bg-black/50 p-2.5 text-white/80 hover:text-white hover:bg-black/80 transition-colors cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
-              <div className="flex justify-center bg-slate-950/60 rounded-2xl p-3">
-                <img
-                  src={lightbox.image}
-                  alt={lightbox.title}
-                  className="max-h-[75vh] object-contain rounded-xl shadow-lg"
-                />
-              </div>
-              <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 text-white">
-                <div>
-                  <p className="text-lg font-bold">{lightbox.title}</p>
-                  {lightbox.subtitle && <p className="text-xs text-indigo-300 font-semibold">{lightbox.subtitle}</p>}
+              {/* เนื้อหาเลื่อนในกรอบ ปุ่มปิดจึงอยู่มุมบนตลอด และผลค้นหาแท็กเพื่อนไม่ล้นจอ */}
+              <div className="overflow-y-auto overscroll-contain p-5">
+                <div className="flex justify-center bg-slate-950/60 rounded-2xl p-3">
+                  <img
+                    src={lightbox.image}
+                    alt={lightbox.title}
+                    className="max-h-[60dvh] max-w-full object-contain rounded-xl shadow-lg"
+                  />
                 </div>
-                <div className="flex items-center gap-2">
-                  {lightbox.year && (
-                    <span className="inline-flex items-center gap-1 rounded-xl bg-indigo-500/30 px-3.5 py-1.5 text-xs font-bold text-indigo-300 border border-indigo-500/40">
-                      <Calendar className="h-3.5 w-3.5" aria-hidden /> ปีการศึกษา 25{lightbox.year}
-                    </span>
-                  )}
+                <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 text-white">
+                  <div>
+                    <p className="text-lg font-bold">{lightbox.title}</p>
+                    {lightbox.subtitle && <p className="text-xs text-indigo-300 font-semibold">{lightbox.subtitle}</p>}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {lightbox.year && (
+                      <span className="inline-flex items-center gap-1 rounded-xl bg-indigo-500/30 px-3.5 py-1.5 text-xs font-bold text-indigo-300 border border-indigo-500/40">
+                        <Calendar className="h-3.5 w-3.5" aria-hidden /> ปีการศึกษา 25{lightbox.year}
+                      </span>
+                    )}
+                  </div>
                 </div>
+                {lightbox.path && currentUserId > 0 && <PhotoTagPanel path={lightbox.path} currentUserId={currentUserId} />}
               </div>
-              {lightbox.path && currentUserId > 0 && <PhotoTagPanel path={lightbox.path} currentUserId={currentUserId} />}
             </div>
           </div>
         </ModalPortal>
