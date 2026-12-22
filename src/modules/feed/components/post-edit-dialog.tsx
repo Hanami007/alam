@@ -192,7 +192,7 @@ export function PostEditDialog({
               </span>
               <textarea
                 value={body}
-                rows={4}
+                rows={6}
                 maxLength={bodyMax}
                 onChange={(e) => setBody(e.target.value)}
                 className={`${inputClass} resize-none`}

@@ -9,15 +9,17 @@ export const FIELD_LIMITS = {
   // posts / announcements — ประกาศของแอดมินใช้ postTitle/postContent (ยาวได้มากกว่า)
   postTitle: 100,
   postContent: 1000,
-  // โพสต์ที่สมาชิกสร้างเองจากหน้าวอลล์ — สั้นกว่าประกาศโดยตั้งใจ (คอลัมน์ DB ยังเป็นเพดานของ postTitle/postContent)
-  memberPostTitle: 50,
-  memberPostContent: 250,
+  // โพสต์ที่สมาชิกสร้างเองจากหน้าวอลล์ — เดิม 50/250 สมาชิกบอกว่าพิมพ์ได้น้อย (ภาษาไทยนับสระ/วรรณยุกต์เป็นตัวด้วย)
+  // ขยายเท่าประกาศของแอดมินเมื่อ 22 ธ.ค. 2569 — เท่าคอลัมน์ DB พอดี (tr_posts.title varchar(100), content varchar(1000))
+  memberPostTitle: 100,
+  memberPostContent: 1000,
   postCategory: 50,
   // polls
   pollQuestion: 100,
   pollOption: 60,
-  // tr_post_interactions (comment)
-  comment: 50,
+  // tr_post_interactions (comment) — เดิม 50 (พิมพ์ภาษาไทยได้ราวครึ่งประโยค) ขยายเป็น 300 เมื่อ 22 ธ.ค. 2569
+  // คอลัมน์ DB เป็น varchar(500) ยังมีที่เหลือ ไม่ต้องเขียน migration
+  comment: 300,
   // users
   name: 50,
   nickname: 50,

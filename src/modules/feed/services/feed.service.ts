@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import { cached, CACHE_KEYS } from '@/lib/server-cache';
 import { pool } from '@/lib/db';
-import { checkLength } from '@/lib/field-limits';
+import { checkLength, FIELD_LIMITS } from '@/lib/field-limits';
 import { DEFAULT_COMMENT_EMOJI } from '@/lib/reactions';
 import { MAX_POST_IMAGES, deletePostImageFile, savePostImageFromDataUrl } from '@/lib/upload-storage';
 import { notificationDbService } from '@/modules/notifications/services/notification.service';
@@ -847,8 +847,8 @@ export class FeedDbService {
     }
     await this.assertNotRateLimited(requestedBy);
 
-    // จำกัดความยาวฝั่ง server ให้ตรงกับ maxLength ของฟอร์มจริง (feed-list.tsx: title/question
-    // 50 ตัวอักษร, เนื้อหา 250, ตัวเลือกโพล 60 — ดู FIELD_LIMITS) — เดิมมีแค่ maxLength ฝั่ง client เท่านั้น
+    // จำกัดความยาวฝั่ง server ให้ตรงกับ maxLength ของฟอร์มจริง (feed-list.tsx ใช้ FIELD_LIMITS ชุดเดียวกัน:
+    // หัวข้อ/คำถาม, เนื้อหา, ตัวเลือกโพล) — เดิมมีแค่ maxLength ฝั่ง client เท่านั้น
     // ยิง API ตรงๆ ข้าม UI ใส่ข้อความยาวเท่าไหร่ก็ได้ ไม่มีอะไรกันเลย
     if (!title || title.trim().length === 0) {
       throw new Error('กรุณาระบุหัวข้อโพสต์');
@@ -863,6 +863,14 @@ export class FeedDbService {
           null
         : null);
     if (lengthError) throw new Error(lengthError);
+    // โพล: คำถามที่ไม่ซ้ำหัวข้อ + รายละเอียด รวมเก็บช่องเดียว (tr_polls.description varchar(1000))
+    // เนื้อหายาวได้ถึง 1000 แล้ว — รวมกันอาจเกินคอลัมน์ ให้ตอบเป็นข้อความแทน DB error
+    if (postType === 'poll') {
+      const description = pollDescription(title.trim(), pollData?.question?.trim() || title.trim(), (content || '').trim());
+      if (description && description.length > FIELD_LIMITS.postContent) {
+        throw new Error(`คำถามโพลรวมกับรายละเอียดต้องไม่เกิน ${FIELD_LIMITS.postContent} ตัวอักษร`);
+      }
+    }
     if (!(await this.getCategoryOptions(false)).includes(category)) {
       throw new Error('หมวดหมู่ไม่ถูกต้อง');
     }

@@ -70,6 +70,8 @@ import { ModalPortal } from '@/components/ui/modal-portal';
 import { PostImagePicker } from './post-image-picker';
 import { PostImageGrid } from './post-image-grid';
 import { PostEditDialog, type PostEditResult } from './post-edit-dialog';
+import { CommentTextarea } from './comment-textarea';
+import { ExpandableText } from './expandable-text';
 import { StickerFace } from '@/modules/shop/components/shop-parts';
 
 interface Comment {
@@ -356,7 +358,7 @@ export function FeedList({
   // เธรดที่กางคำตอบอยู่ (ค่าเริ่มต้นพับทุกเธรด โชว์แค่ความคิดเห็นหลัก) และคอมเมนต์ที่กำลังกระพริบหลังกดกล่องอ้างข้อความ
   const [expandedThreads, setExpandedThreads] = useState<Record<number, boolean>>({});
   const [flashCommentId, setFlashCommentId] = useState<number | null>(null);
-  const commentInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const commentInputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   // id ชั่วคราวของความคิดเห็นที่กำลังส่ง — ติดลบไว้ ไม่ชนกับ id จริงใน DB
   const nextTempCommentId = useRef(-1);
   const [editingComment, setEditingComment] = useState<{ id: number; text: string } | null>(null);
@@ -1246,20 +1248,14 @@ export function FeedList({
               </div>
               {isEditing ? (
                 <div className="mt-1.5 w-[min(28rem,70vw)] max-w-full">
-                  <input
+                  <CommentTextarea
                     autoFocus
                     value={editingComment.text}
-                    maxLength={FIELD_LIMITS.comment}
-                    onChange={(e) => setEditingComment({ id: comment.id, text: e.target.value })}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleSaveCommentEdit(uidOf(post));
-                      } else if (e.key === 'Escape') {
-                        setEditingComment(null);
-                      }
-                    }}
-                    className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                    onChange={(text) => setEditingComment({ id: comment.id, text })}
+                    onSubmit={() => handleSaveCommentEdit(uidOf(post))}
+                    onCancel={() => setEditingComment(null)}
+                    ariaLabel="แก้ไขความคิดเห็น"
+                    className="rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-100"
                   />
                   <div className="mt-1.5 flex items-center gap-2 text-[11px]">
                     <button
@@ -1759,7 +1755,7 @@ export function FeedList({
                 </label>
                 <textarea
                   required={requestForm.postType === 'normal'}
-                  rows={requestForm.postType === 'poll' ? 2 : 4}
+                  rows={requestForm.postType === 'poll' ? 3 : 6}
                   maxLength={FIELD_LIMITS.memberPostContent}
                   value={requestForm.content}
                   onChange={(e) => setRequestForm((f) => ({ ...f, content: e.target.value }))}
@@ -2086,7 +2082,7 @@ export function FeedList({
                       {post.title && (
                         <h3 className="text-base sm:text-lg font-bold text-slate-900 leading-snug">{post.title}</h3>
                       )}
-                      <p className="text-sm sm:text-base leading-relaxed text-slate-700 whitespace-pre-line">{post.body}</p>
+                      <ExpandableText text={post.body} className="text-sm sm:text-base leading-relaxed text-slate-700" />
                       {post.images && post.images.length > 0 && <PostImageGrid images={post.images} title={post.title} />}
                     </div>
                   )}
@@ -2121,7 +2117,7 @@ export function FeedList({
                         <h3 className="text-base sm:text-lg font-bold text-slate-900 leading-snug">{heading}</h3>
                         {subQuestion && <p className="mt-1 text-sm sm:text-base font-semibold text-slate-700">{subQuestion}</p>}
                         {showDetails && (
-                          <p className="mt-1.5 text-sm leading-relaxed text-slate-600 whitespace-pre-line">{details}</p>
+                          <ExpandableText text={details ?? ''} className="mt-1.5 text-sm leading-relaxed text-slate-600" />
                         )}
                         {post.images && post.images.length > 0 && <PostImageGrid images={post.images} title={heading} />}
                         <div className="mb-4" />
@@ -2381,26 +2377,19 @@ export function FeedList({
                               <p className="mt-2 text-[10px] text-slate-400">ส่ง 1 ครั้งใช้ 1 ชิ้น ใช้แล้วหมดไป</p>
                             </div>
                           )}
-                          <input
-                            ref={(el) => {
+                          <CommentTextarea
+                            textareaRef={(el) => {
                               commentInputRefs.current[uidOf(post)] = el;
                             }}
-                            type="text"
                             value={commentInputs[uidOf(post)] || ''}
-                            maxLength={FIELD_LIMITS.comment}
-                            onChange={(e) =>
-                              setCommentInputs((prev) => ({ ...prev, [uidOf(post)]: e.target.value }))
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleAddComment(uidOf(post));
-                                setReplyTargets((prev) => ({ ...prev, [uidOf(post)]: null }));
-                              }
+                            onChange={(text) => setCommentInputs((prev) => ({ ...prev, [uidOf(post)]: text }))}
+                            onSubmit={() => {
+                              handleAddComment(uidOf(post));
+                              setReplyTargets((prev) => ({ ...prev, [uidOf(post)]: null }));
                             }}
                             placeholder={replyTargets[uidOf(post)] ? `ตอบกลับ ${replyTargets[uidOf(post)]?.authorName}...` : 'เขียนความคิดเห็น...'}
-                            className="w-full rounded-full border border-slate-200 bg-white py-2 pl-4 pr-[4.5rem] text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-                          />
+                            className="rounded-2xl border border-slate-200 bg-white py-2 pl-4 pr-[4.5rem] text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                          >
                           <button
                             aria-label="เลือกสติกเกอร์"
                             title="สติกเกอร์ (จากเมนูละลายแต้ม)"
@@ -2421,6 +2410,7 @@ export function FeedList({
                           >
                             <Send className="h-4 w-4" />
                           </button>
+                          </CommentTextarea>
                         </div>
                       </div>
                     </div>
