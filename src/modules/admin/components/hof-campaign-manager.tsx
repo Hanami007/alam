@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import {
   Trophy, Calendar, Users, Vote, Lock, Plus, CheckCircle2,
   ChevronDown, ChevronUp, Clock, RefreshCw, Pencil, Trash2, X, Check,
@@ -80,7 +81,7 @@ function Top10Table({
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               {r.avatar_url && (
-                <img src={r.avatar_url} alt={r.name} className="h-7 w-7 rounded-full object-cover" />
+                <img src={sizedSrc(r.avatar_url, 28)} width={28} height={28} loading="lazy" decoding="async" alt={r.name} className="h-7 w-7 rounded-full object-cover" />
               )}
               <p className="font-bold text-slate-900 text-sm">{r.name}</p>
               {r.generation && (

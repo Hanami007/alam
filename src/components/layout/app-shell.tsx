@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { sizedSrc } from '@/lib/image-src';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Bell,
@@ -31,6 +32,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { ResearchTracker } from './research-tracker';
 import { AvatarRequiredGate } from '@/modules/profile/components/avatar-required-gate';
+import { getShared } from '@/lib/api-client';
 import {
   USER_POINTS_UPDATED_EVENT,
   NOTIFICATION_ADDED_EVENT,
@@ -169,6 +171,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  // ข้อความแจ้งเมื่อบันทึก "อ่านแล้ว" ไม่สำเร็จ (หน้าจอเปลี่ยนไปก่อนแล้ว จึงต้องคืนค่าเดิมและบอกผู้ใช้)
+  const [notifError, setNotifError] = useState<string | null>(null);
+  const notifErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showNotifError = useCallback((message: string) => {
+    setNotifError(message);
+    if (notifErrorTimer.current) clearTimeout(notifErrorTimer.current);
+    notifErrorTimer.current = setTimeout(() => setNotifError(null), 3500);
+  }, []);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
@@ -190,7 +200,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 
   const fetchUserProfile = useCallback(() => {
-    fetch('/api/user/profile')
+    // getShared: ถ้าหน้าที่เปิดอยู่ขอ /api/user/profile พร้อมกัน (หน้าโปรไฟล์) ใช้ผลเดียวกัน ไม่ยิงซ้ำ
+    getShared('/api/user/profile')
       .then((res) => {
         if (!res.ok) {
           setCurrentUser(null);
@@ -201,7 +212,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           }
           return null;
         }
-        return res.json();
+        return res.data;
       })
       .then((u) => {
         if (u && !u.error) {
@@ -307,13 +318,22 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   function handleMarkAllAsRead() {
     const hadRealUnread = notifications.some((n) => n.unread && n.dbId);
+    const unreadIds = new Set(notifications.filter((n) => n.unread).map((n) => n.id));
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
     if (hadRealUnread) {
       fetch('/api/notifications', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ all: true }),
-      }).catch(() => {});
+      })
+        .then((res) => {
+          if (!res.ok) throw new Error();
+        })
+        .catch(() => {
+          // บันทึกไม่สำเร็จ → คืนสถานะยังไม่อ่านให้รายการเดิม
+          setNotifications((prev) => prev.map((n) => (unreadIds.has(n.id) ? { ...n, unread: true } : n)));
+          showNotifError('ทำเครื่องหมายว่าอ่านแล้วไม่สำเร็จ ลองใหม่อีกครั้ง');
+        });
     }
   }
 
@@ -325,11 +345,20 @@ export function AppShell({ children }: { children: ReactNode }) {
     // แจ้งเตือนจริงจาก DB เท่านั้นที่ต้องยิง API บันทึกสถานะอ่านแล้ว — รายการจำลองในเบราว์เซอร์
     // (ไม่มี dbId) แค่เปลี่ยน state ฝั่ง client พอ
     if (target?.dbId) {
+      const wasUnread = target.unread;
       fetch('/api/notifications', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ notifId: target.dbId }),
-      }).catch(() => {});
+      })
+        .then((res) => {
+          if (!res.ok) throw new Error();
+        })
+        .catch(() => {
+          if (!wasUnread) return;
+          setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: true } : n)));
+          showNotifError('บันทึกว่าอ่านแล้วไม่สำเร็จ');
+        });
     }
     if (target?.link) {
       setNotifOpen(false);
@@ -382,6 +411,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       <ResearchTracker />
       {/* บังคับอัปโหลดรูปตัวเอง — บัญชีที่ยังไม่มีรูปที่อัปโหลดเองใช้งานต่อไม่ได้จนกว่าจะอัปโหลด (src/lib/avatar-policy.ts) */}
       {currentUser && <AvatarRequiredGate avatarUrl={currentUser.avatar_url} onLogout={handleLogout} />}
+      {notifError && (
+        <div
+          role="alert"
+          className="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-2xl border border-rose-100 bg-white px-4 py-2.5 text-sm font-semibold text-rose-600 shadow-lg"
+        >
+          {notifError}
+        </div>
+      )}
       {/* Decorative background gradients */}
       <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
         <div className="decor-blob-primary fixed right-10 top-20 h-80 w-80 opacity-40" />
@@ -596,7 +633,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <div className="flex items-center gap-3">
                       {currentUser.avatar_url ? (
                         <img
-                          src={currentUser.avatar_url}
+                          src={sizedSrc(currentUser.avatar_url, 40)} width={40} height={40}
                           alt={currentUser.name}
                           className="h-10 w-10 shrink-0 aspect-square rounded-full object-cover ring-2 ring-white/40"
                         />
@@ -710,7 +747,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <div className="flex flex-col items-center gap-1 mx-auto shrink-0">
                       {currentUser.avatar_url ? (
                         <img
-                          src={currentUser.avatar_url}
+                          src={sizedSrc(currentUser.avatar_url, 40)} width={40} height={40}
                           alt={currentUser.name}
                           className="h-9 w-9 shrink-0 aspect-square rounded-full object-cover ring-1 ring-white/40"
                         />
@@ -726,7 +763,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       <div className="relative shrink-0">
                         {currentUser.avatar_url ? (
                           <img
-                            src={currentUser.avatar_url}
+                            src={sizedSrc(currentUser.avatar_url, 40)} width={40} height={40}
                             alt={currentUser.name}
                             className="h-9 w-9 shrink-0 aspect-square rounded-full object-cover ring-2 ring-white/40"
                           />

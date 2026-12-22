@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import {
   Briefcase, GraduationCap, ImageIcon, Sparkles, Mail, MapPin, BadgeCheck, Vote,
   MessageCircle, Star, Lock, Clock, X, AlertTriangle, CheckCircle2, Eye, User as UserIcon,
@@ -439,7 +440,7 @@ export function ProfileCard({
                   <div className="relative shrink-0">
                     {user.avatar_url ? (
                       <img
-                        src={user.avatar_url}
+                        src={sizedSrc(user.avatar_url, 48)} width={48} height={48}
                         alt={user.name}
                         className="h-12 w-12 rounded-2xl object-cover border border-slate-200 shadow-xs"
                       />

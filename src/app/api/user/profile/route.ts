@@ -16,19 +16,20 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    // ข้อมูลเสริมจากระบบมหาวิทยาลัยไม่ขึ้นกับผลด้านล่าง → เริ่มพร้อมกัน (เดิมรอโปรไฟล์เสร็จก่อนค่อยเริ่ม)
+    // .catch ไว้เลย: ถ้าตอบ 404 ไปก่อน promise นี้จะไม่ถูกใช้และต้องไม่กลายเป็น unhandled rejection
+    const unifiedPromise = alumniAggregator.getUnifiedProfileById(targetUserId, user).catch((err) => {
+      // ข้อมูลจากระบบมหาวิทยาลัยเป็นข้อมูลเสริม ไม่ควรทำให้โปรไฟล์ local ล่มทั้งชุด
+      console.error('[API /api/user/profile] Alumni aggregator unavailable:', err);
+      return null;
+    });
     const profile = await userDbService.getUserProfile(targetUserId);
     const isOwnerOrAdmin = user ? user.id === targetUserId || user.role === 'admin' : false;
     // บัญชีที่ยังไม่อนุมัติ/ถูกปฏิเสธ — คนอื่นเปิดดูไม่ได้ (เดิมเห็นชื่อ รุ่น จังหวัด สถานะได้)
     if (!profile || (profile.status !== 'approved' && !isOwnerOrAdmin)) {
       return NextResponse.json({ error: 'ไม่พบข้อมูลผู้ใช้' }, { status: 404 });
     }
-    let unified = null;
-    try {
-      unified = await alumniAggregator.getUnifiedProfileById(targetUserId, user);
-    } catch (err) {
-      // ข้อมูลจากระบบมหาวิทยาลัยเป็นข้อมูลเสริม ไม่ควรทำให้โปรไฟล์ local ล่มทั้งชุด
-      console.error('[API /api/user/profile] Alumni aggregator unavailable:', err);
-    }
+    const unified = await unifiedPromise;
     const isOwner = user ? user.id === targetUserId : false;
 
     const merged = {

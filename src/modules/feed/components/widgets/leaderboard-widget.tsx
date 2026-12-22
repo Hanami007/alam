@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { sizedSrc } from '@/lib/image-src';
 import { Medal, Trophy } from 'lucide-react';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 
@@ -53,7 +54,7 @@ export function LeaderboardWidget({ entries }: LeaderboardWidgetProps) {
                 <Medal className={`h-4 w-4 shrink-0 ${RANK_MEDAL_CLASS[idx]}`} aria-hidden />
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={item.avatar || DEFAULT_AVATAR}
+                  src={sizedSrc(item.avatar, 28) || DEFAULT_AVATAR} width={28} height={28} loading="lazy" decoding="async"
                   alt=""
                   className="h-7 w-7 shrink-0 rounded-full border border-white object-cover shadow-xs"
                 />

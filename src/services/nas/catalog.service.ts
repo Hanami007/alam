@@ -1,4 +1,5 @@
 import { pool } from '@/lib/db';
+import { CACHE_KEYS, invalidateCache } from '@/lib/server-cache';
 import { synologyApi } from './synology-api.service';
 
 export interface ParsedNasPhoto {
@@ -306,19 +307,20 @@ export class NasCatalogService {
    */
   private async syncGenerationsToDatabase(genNumbers: number[]): Promise<void> {
     if (genNumbers.length === 0) return;
-    for (const gen of genNumbers) {
-      try {
-        await pool.query(
-          `INSERT INTO ms_generations (code, label, gen_number)
-           SELECT $1::varchar, $2::varchar, $3::int
-           WHERE NOT EXISTS (
-             SELECT 1 FROM ms_generations WHERE label = $2::varchar OR code = $1::varchar OR gen_number = $3::int
-           )`,
-          [`gen-${gen}`, `รุ่น ${gen}`, gen]
-        );
-      } catch (err) {
-        console.error(`[NasCatalogService] syncGenerationsToDatabase error for gen ${gen}:`, err);
-      }
+    // คำสั่งเดียวทุกรุ่น (เดิม INSERT ทีละรุ่นในลูป ทุกครั้งที่โหลดแคตตาล็อก)
+    try {
+      const { rowCount } = await pool.query(
+        `INSERT INTO ms_generations (code, label, gen_number)
+         SELECT 'gen-' || g, 'รุ่น ' || g, g
+         FROM (SELECT DISTINCT unnest($1::int[]) AS g) gens
+         WHERE NOT EXISTS (
+           SELECT 1 FROM ms_generations m WHERE m.label = 'รุ่น ' || g OR m.code = 'gen-' || g OR m.gen_number = g
+         )`,
+        [genNumbers]
+      );
+      if (rowCount) invalidateCache(CACHE_KEYS.generations); // มีรุ่นใหม่จาก NAS → ตัวเลือกรุ่นต้องเห็นทันที
+    } catch (err) {
+      console.error('[NasCatalogService] syncGenerationsToDatabase error:', err);
     }
   }
 }

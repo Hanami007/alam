@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
 
@@ -47,7 +48,7 @@ export function PostImageGrid({ images, title }: { images: string[]; title: stri
             className={`relative overflow-hidden bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${tileClass(i)}`}
           >
             {/* eslint-disable-next-line @next/next/no-img-element -- ไฟล์จาก /api/uploads/posts (ย่อเป็น webp แล้ว) */}
-            <img src={src} alt={`${title} รูปที่ ${i + 1}`} loading="lazy" className="h-full w-full object-cover transition-transform hover:scale-[1.02]" />
+            <img src={sizedSrc(src, count === 1 ? 640 : 320)} alt={`${title} รูปที่ ${i + 1}`} width={count === 1 ? 640 : 320} height={count === 1 ? 360 : 240} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform hover:scale-[1.02]" />
           </button>
         ))}
       </div>
@@ -63,7 +64,7 @@ export function PostImageGrid({ images, title }: { images: string[]; title: stri
           >
             {/* eslint-disable-next-line @next/next/no-img-element -- ไฟล์จาก /api/uploads/posts */}
             <img
-              src={images[openIndex]}
+              src={sizedSrc(images[openIndex], 640)}
               alt={`${title} รูปที่ ${openIndex + 1}`}
               className="max-h-[88vh] max-w-full rounded-xl object-contain"
               onClick={(e) => e.stopPropagation()}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import Link from 'next/link';
 import { AppShell } from '@/components/layout/app-shell';
 import { Trophy, Medal, Crown, ChevronDown, ChevronUp, Calendar, Users, ArrowLeft } from 'lucide-react';
@@ -69,7 +70,7 @@ function ResultCard({ entry, isTop3 }: { entry: HofResultEntry; isTop3: boolean 
         <div className="flex items-center gap-2 flex-wrap">
           {entry.avatar_url && (
             <img
-              src={entry.avatar_url}
+              src={sizedSrc(entry.avatar_url, 32)} width={32} height={32} loading="lazy" decoding="async"
               alt={entry.name}
               className="h-8 w-8 rounded-full object-cover ring-2 ring-white shadow-sm"
             />

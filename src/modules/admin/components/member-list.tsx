@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import { formatPhone } from '@/lib/phone';
 import {
   Search,
@@ -448,7 +449,7 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
                   <div className="col-span-4 flex items-center gap-3 min-w-0">
                     {m.avatarUrl ? (
                       <img
-                        src={m.avatarUrl}
+                        src={sizedSrc(m.avatarUrl, 40)} width={40} height={40} loading="lazy" decoding="async"
                         alt={m.name}
                         className="h-9 w-9 rounded-full object-cover ring-2 ring-slate-100 shrink-0"
                       />
@@ -561,7 +562,7 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
                 <div className="flex items-center gap-3 pr-8">
                   {m.avatarUrl ? (
                     <img
-                      src={m.avatarUrl}
+                      src={sizedSrc(m.avatarUrl, 40)} width={40} height={40} loading="lazy" decoding="async"
                       alt={m.name}
                       className="h-10 w-10 rounded-full object-cover ring-2 ring-white shrink-0"
                     />
@@ -629,7 +630,7 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
               <div className="text-center space-y-3 pt-2">
                 {selectedMember.avatarUrl ? (
                   <img
-                    src={selectedMember.avatarUrl}
+                    src={sizedSrc(selectedMember.avatarUrl, 96)} width={96} height={96}
                     alt={selectedMember.name}
                     className="h-24 w-24 rounded-3xl object-cover mx-auto ring-4 ring-indigo-100 shadow-md"
                   />

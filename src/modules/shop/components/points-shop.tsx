@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import Link from 'next/link';
 import { Mali } from 'next/font/google';
 import {
@@ -602,7 +603,7 @@ function QuoteCardBody({ quote, rank }: { quote: ShopQuote; rank?: number }) {
     <>
       <div className="relative mx-auto w-fit">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={quote.avatarUrl || DEFAULT_AVATAR} alt={quote.name} className="mx-auto h-32 w-32 rounded-3xl object-cover ring-4 ring-amber-100" />
+        <img src={sizedSrc(quote.avatarUrl, 128) || DEFAULT_AVATAR} width={128} height={128} alt={quote.name} className="mx-auto h-32 w-32 rounded-3xl object-cover ring-4 ring-amber-100" />
         {medal && (
           <span
             className={`absolute -right-3 -top-3 flex h-11 w-11 rotate-6 items-center justify-center rounded-full border-2 border-white ${medal.ring}`}
@@ -809,7 +810,7 @@ function VoterSlots({ voters, needed, size = 26 }: { voters: ShopTitle['voters']
           // eslint-disable-next-line @next/next/no-img-element
           <img
             key={v.userId}
-            src={v.avatarUrl || DEFAULT_AVATAR}
+            src={sizedSrc(v.avatarUrl, size) || DEFAULT_AVATAR} width={size} height={size} loading="lazy" decoding="async"
             alt=""
             title={v.name}
             className={`rounded-full border-2 border-white object-cover ring-1 ring-violet-200 ${i > 0 ? '-ml-1.5' : ''}`}

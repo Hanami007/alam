@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import { AVATAR_URL_PREFIX, avatarUploadError } from '@/lib/avatar-policy';
+import { IMAGE_WIDTHS, type ImageWidth } from '@/lib/image-src';
 
 /**
  * เก็บไฟล์รูปที่ผู้ใช้อัปโหลดไว้บนดิสก์ (prod: ./data/uploads บน host mount เข้า /app/data/uploads)
@@ -76,6 +77,7 @@ export async function deleteAvatarFile(avatarUrl: string | null | undefined): Pr
   const fileName = avatarUrl.slice(AVATAR_URL_PREFIX.length);
   if (!isAvatarFileName(fileName)) return;
   await unlink(path.join(AVATAR_DIR, fileName)).catch(() => {});
+  await deleteVariants(AVATAR_DIR, fileName);
 }
 
 export async function readAvatarFile(
@@ -137,6 +139,7 @@ export async function deletePostImageFile(imageUrl: string | null | undefined): 
   const fileName = imageUrl.slice(POST_IMAGE_URL_PREFIX.length);
   if (!isPostImageFileName(fileName)) return;
   await unlink(path.join(POST_IMAGE_DIR, fileName)).catch(() => {});
+  await deleteVariants(POST_IMAGE_DIR, fileName);
 }
 
 export async function readPostImageFile(fileName: string): Promise<{ data: Buffer; contentType: string } | null> {
@@ -189,6 +192,7 @@ export async function deleteStickerFile(imageUrl: string | null | undefined): Pr
   const fileName = imageUrl.slice(STICKER_URL_PREFIX.length);
   if (!isStickerFileName(fileName)) return;
   await unlink(path.join(STICKER_DIR, fileName)).catch(() => {});
+  await deleteVariants(STICKER_DIR, fileName);
 }
 
 export async function readStickerFile(fileName: string): Promise<{ data: Buffer; contentType: string } | null> {
@@ -198,4 +202,58 @@ export async function readStickerFile(fileName: string): Promise<{ data: Buffer;
   } catch {
     return null;
   }
+}
+
+// ─── รูปย่อตามขนาดที่แสดง (?w=96 ฯลฯ) ─────────────────────────────────────────────
+// ไฟล์ต้นฉบับไม่ถูกแตะ: สร้างรูปย่อครั้งแรกที่มีคนขอ แล้วเก็บไว้ที่ <โฟลเดอร์>/_w<กว้าง>/<ชื่อไฟล์>.webp
+// ครั้งต่อไปอ่านไฟล์ที่ทำไว้เลย (ลบรูปต้นฉบับ = ลบรูปย่อทุกขนาดด้วย — deleteVariants)
+
+const VARIANT_SOURCES = {
+  avatars: { dir: AVATAR_DIR, valid: isAvatarFileName },
+  posts: { dir: POST_IMAGE_DIR, valid: isPostImageFileName },
+  stickers: { dir: STICKER_DIR, valid: isStickerFileName },
+} as const;
+export type UploadKind = keyof typeof VARIANT_SOURCES;
+
+const variantPath = (dir: string, w: number, fileName: string) =>
+  path.join(dir, `_w${w}`, fileName.replace(/\.[a-z]+$/, '.webp'));
+
+async function deleteVariants(dir: string, fileName: string): Promise<void> {
+  await Promise.all(IMAGE_WIDTHS.map((w) => rm(variantPath(dir, w, fileName), { force: true }).catch(() => {})));
+}
+
+/** อ่านรูปย่อกว้าง w px (ไม่ขยายรูปเล็กกว่านี้) — ยังไม่มีก็สร้างจากต้นฉบับแล้วเก็บไว้ */
+export async function readUploadVariant(
+  kind: UploadKind,
+  fileName: string,
+  w: ImageWidth
+): Promise<{ data: Buffer; contentType: string } | null> {
+  const src = VARIANT_SOURCES[kind];
+  if (!src.valid(fileName)) return null;
+  const out = variantPath(src.dir, w, fileName);
+  try {
+    return { data: await readFile(out), contentType: 'image/webp' };
+  } catch {
+    // ยังไม่เคยสร้าง → ทำด้านล่าง
+  }
+  let original: Buffer;
+  try {
+    original = await readFile(path.join(src.dir, fileName));
+  } catch {
+    return null;
+  }
+  const data = await sharp(original)
+    .resize({ width: w, withoutEnlargement: true })
+    .webp({ quality: kind === 'posts' ? 80 : 82 })
+    .toBuffer();
+  // เขียนไฟล์ชั่วคราวแล้ว rename — คำขอพร้อมกันจะไม่อ่านเจอไฟล์ที่เขียนไม่ครบ
+  try {
+    await mkdir(path.dirname(out), { recursive: true });
+    const tmp = `${out}.${randomUUID()}.tmp`;
+    await writeFile(tmp, data);
+    await rename(tmp, out);
+  } catch (err) {
+    console.error('[uploads] เก็บรูปย่อไม่สำเร็จ (ยังส่งรูปให้ผู้ใช้ได้):', err);
+  }
+  return { data, contentType: 'image/webp' };
 }

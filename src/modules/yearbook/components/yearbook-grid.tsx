@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo, useEffect, useRef } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import { useSearchParams } from 'next/navigation';
 import {
   BookOpen,
@@ -171,12 +172,18 @@ export function YearbookGrid() {
   useEffect(() => {
     async function loadData() {
       try {
-        const meRes = await api.auth.me().catch(() => null);
+        // ยิงทั้ง 4 คำขอพร้อมกัน (ไม่ขึ้นต่อกัน) — เดิมรอทีละตัว · ยังอัปเดตหน้าจอตามลำดับเดิม (ผู้ใช้ → รายชื่อ → ตัวเลือกรุ่น)
+        const meP = api.auth.me().catch(() => null);
+        const listP = api.admin.getYearbookList().catch(() => null);
+        const lookupP = fetch('/api/lookup/register-data').then((r) => r.json()).catch(() => null);
+        const nasP = fetch('/api/nas/generations').then((r) => r.json()).catch(() => null);
+
+        const meRes = await meP;
         if (meRes?.user) {
           setCurrentUser(meRes.user);
         }
 
-        const data = await api.admin.getYearbookList().catch(() => null);
+        const data = await listP;
         if (Array.isArray(data)) {
           const formatted: YearbookAlumnus[] = data.map((item: any, idx: number) => {
             const generationLabel = item.generation || '';
@@ -216,7 +223,7 @@ export function YearbookGrid() {
 
         // ดึงรายชื่อรุ่นที่มีข้อมูลจริงในระบบ (แหล่งเดียวกับหน้าสมัครสมาชิก) มาใช้เป็นตัวเลือก
         // ในฟอร์มแก้ไขข้อมูลของฉัน แทนเลข 1-48 ที่ตั้งไว้ตายตัว
-        const lookupRes = await fetch('/api/lookup/register-data').then((r) => r.json()).catch(() => null);
+        const lookupRes = await lookupP;
         if (lookupRes?.generations && Array.isArray(lookupRes.generations)) {
           const labels: string[] = Array.from(
             new Set<string>(lookupRes.generations.map((g: any) => String(g.label)))
@@ -225,7 +232,7 @@ export function YearbookGrid() {
         }
 
         // ดึงเลขรุ่นจริงที่มีโฟลเดอร์อยู่บน NAS มาใช้เป็นตัวเลือกในดรอปดาวน์กรองของหน้านี้โดยเฉพาะ
-        const nasRes = await fetch('/api/nas/generations').then((r) => r.json()).catch(() => null);
+        const nasRes = await nasP;
         if (nasRes?.generations && Array.isArray(nasRes.generations)) {
           setNasGenerationNumbers(nasRes.generations);
         }
@@ -737,9 +744,19 @@ export function YearbookGrid() {
 
       {/* ─── ALUMNI DISPLAY CONTAINER ─────────────────────────────────── */}
       {isListLoading ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-3xl border border-slate-100 bg-white/70 p-14 text-slate-400">
-          <Loader2 className="h-7 w-7 animate-spin text-violet-400" />
-          <p className="text-sm font-medium">กำลังโหลดหนังสือรุ่น...</p>
+        /* โครงการ์ดขนาดเท่าการ์ดจริง (กริด 1/2/3 คอลัมน์ รูปซ้าย + ข้อความขวา) — ของจริงขึ้นแล้วหน้าไม่กระโดด */
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4 animate-pulse" aria-busy="true" aria-label="กำลังโหลดหนังสือรุ่น">
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <div key={i} className="flex h-[146px] sm:h-[178px] overflow-hidden rounded-2xl border border-white/80 bg-white shadow-sm">
+              <div className="w-[96px] shrink-0 bg-slate-200/70 sm:w-[110px]" />
+              <div className="flex-1 space-y-2.5 p-3.5">
+                <div className="h-4 w-3/4 rounded-full bg-slate-200/70" />
+                <div className="h-3 w-1/2 rounded-full bg-slate-100" />
+                <div className="h-3 w-2/3 rounded-full bg-slate-100" />
+                <div className="h-5 w-16 rounded-full bg-slate-100" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : filteredAlumni.length === 0 ? (
         <div className="bg-gradient-to-br from-violet-50 to-pink-50 rounded-3xl border border-pink-200/60 p-14 text-center space-y-4 shadow-xs">
@@ -795,8 +812,12 @@ export function YearbookGrid() {
                 {/* 1. รูปภาพสี่เหลี่ยม (ด้านซ้าย ยืดเต็มความสูง มี rounded ซ้ายตามการ์ด) */}
                 <div className="relative shrink-0 w-[96px] sm:w-[110px] overflow-hidden rounded-l-2xl">
                   <img
-                    src={alumnus.avatarUrl}
+                    src={sizedSrc(alumnus.avatarUrl, 190)}
                     alt={alumnus.name}
+                    width={110}
+                    height={190}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover object-top"
                     style={{ minHeight: '135px' }}
                   />
@@ -909,7 +930,7 @@ export function YearbookGrid() {
                 <div className="flex items-center gap-3.5 min-w-0">
                   {/* 1. รูปภาพวงกลม */}
                   <img
-                    src={alumnus.avatarUrl}
+                    src={sizedSrc(alumnus.avatarUrl, 48)} width={48} height={48} loading="lazy" decoding="async"
                     alt={alumnus.name}
                     className={`h-12 w-12 rounded-full object-cover ring-2 ring-offset-1 ${pastelRing} shrink-0 shadow-xs`}
                   />
@@ -1238,7 +1259,7 @@ export function YearbookGrid() {
               <div className="text-center space-y-3">
                 <div className="relative inline-block">
                   <img
-                    src={selectedAlumnus.avatarUrl}
+                    src={sizedSrc(selectedAlumnus.avatarUrl, 128)} width={128} height={128}
                     alt={selectedAlumnus.name}
                     className="h-32 w-32 rounded-3xl object-cover mx-auto ring-4 ring-indigo-100 shadow-md"
                   />

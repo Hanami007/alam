@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { cached, CACHE_KEYS } from '@/lib/server-cache';
 import { pool } from '@/lib/db';
 import { checkLength } from '@/lib/field-limits';
 import { DEFAULT_COMMENT_EMOJI } from '@/lib/reactions';
@@ -143,7 +144,11 @@ export class FeedDbService {
   /**
    * ดึงรายการโพสต์ทั้งหมดพร้อม Polls, Comments, และ Likes
    */
-  async getPosts(currentUserId?: number, category?: string): Promise<FeedPostItem[]> {
+  async getPosts(currentUserId?: number, category?: string, page: { limit?: number; offset?: number } = {}): Promise<FeedPostItem[]> {
+    // แบ่งหน้า: ค่าเริ่มต้น 50 รายการเหมือนเดิม (ผู้เรียกเก่าที่ไม่ส่ง limit ได้ผลเท่าเดิม) · หน้าฟีดขอทีละ 20
+    // สูงสุด 100 — ตอนโหลดฟีดใหม่ทั้งก้อน (หลังโหวตโพล) หน้าเว็บขอเท่าจำนวนที่โหลดไว้แล้ว
+    const limit = Math.min(Math.max(Math.trunc(page.limit ?? 50) || 50, 1), 100);
+    const offset = Math.max(Math.trunc(page.offset ?? 0) || 0, 0);
     try {
       // กรองหมวดหมู่ฝั่ง server — ฟีดดึงแค่ 50 โพสต์ล่าสุด ถ้ากรองฝั่งหน้าเว็บจะไม่เห็นโพสต์เก่าในหมวดนั้น
       const categoryFilter = category?.trim() || null;
@@ -175,9 +180,10 @@ export class FeedDbService {
           WHERE NOT pl.is_hidden
             AND ($1::text IS NULL OR pl.category = $1)
         ) feed
-        ORDER BY pinned DESC, sort_time DESC, created_at DESC
-        LIMIT 50
-      `, [categoryFilter]);
+        -- kind, id ท้ายสุด = ลำดับตายตัวเมื่อเวลาเท่ากัน ไม่งั้นแบ่งหน้าด้วย OFFSET แล้วโพสต์ซ้ำ/หายได้
+        ORDER BY pinned DESC, sort_time DESC, created_at DESC, kind, id DESC
+        LIMIT $2 OFFSET $3
+      `, [categoryFilter, limit, offset]);
 
       if (posts.length === 0) return [];
       const postIds = posts.filter((p) => p.kind === 'post').map((p) => p.id);
@@ -186,8 +192,8 @@ export class FeedDbService {
       const keyOf = (r: { post_id: number | null; poll_id: number | null }) =>
         r.poll_id !== null ? `poll-${r.poll_id}` : `post-${r.post_id}`;
 
-      const statsByItem = new Map<string, { like_count: number; comment_count: number; is_liked: boolean }>();
-      const { rows: stats } = await pool.query(
+      // คำสั่งด้านล่างใช้แค่ postIds/pollIds → ยิงพร้อมกัน (เดิมรอทีละคำสั่ง 6–7 รอบ)
+      const statsQ = pool.query(
         `SELECT post_id, poll_id,
                 COUNT(*) FILTER (WHERE type = 'reaction')::int AS like_count,
                 COUNT(*) FILTER (WHERE type = 'comment' AND NOT is_hidden)::int AS comment_count,
@@ -197,9 +203,8 @@ export class FeedDbService {
          GROUP BY post_id, poll_id`,
         [postIds, pollIdsInFeed, currentUserId ?? 0]
       );
-      for (const r of stats) statsByItem.set(keyOf(r), r);
 
-      const { rows: comments } = await pool.query(
+      const commentsQ = pool.query(
         `SELECT pi.id, pi.post_id, pi.poll_id, pi.user_id, pi.content, pi.created_at, pi.parent_id, pi.edited_at,
                 u.name as user_name, u.avatar_url as user_avatar, u.is_available_for_mentorship,
                 ru.name as reply_to_name,
@@ -221,10 +226,10 @@ export class FeedDbService {
       );
 
       // ยอดถูกใจความคิดเห็น — แยก try ไว้ ถ้ายังไม่ได้รัน migration tr_comment_reactions ฟีดต้องยังโหลดได้
-      const reactionsByComment = new Map<number, { like_count: number; my_emoji: string | null; top_emoji: string | null }>();
-      if (comments.length > 0) {
+      const reactionsQ = commentsQ.then(async ({ rows: comments }) => {
+        if (comments.length === 0) return [];
         try {
-          const { rows: reactions } = await pool.query(
+          const { rows } = await pool.query(
             `SELECT comment_id,
                     COUNT(*)::int AS like_count,
                     MAX(emoji) FILTER (WHERE user_id = $2) AS my_emoji,
@@ -234,59 +239,67 @@ export class FeedDbService {
              GROUP BY comment_id`,
             [comments.map((c) => c.id), currentUserId ?? 0]
           );
-          for (const r of reactions) reactionsByComment.set(r.comment_id, r);
+          return rows;
         } catch (err) {
           console.error('[FeedDbService] comment reactions error:', err);
+          return [];
         }
-      }
+      });
 
       // รูปในโพสต์ — แยก try ไว้ ถ้ายังไม่ได้รัน migration tr_post_images ฟีดต้องยังโหลดได้
-      const imagesByPost = new Map<string, string[]>();
-      try {
-        const { rows: images } = await pool.query(
+      const imagesQ = pool
+        .query(
           `SELECT post_id, poll_id, image_url FROM tr_post_images
            WHERE post_id = ANY($1::int[]) OR poll_id = ANY($2::int[]) ORDER BY post_id, poll_id, sort_order`,
           [postIds, pollIdsInFeed]
-        );
-        for (const img of images) {
-          imagesByPost.set(keyOf(img), [...(imagesByPost.get(keyOf(img)) ?? []), img.image_url]);
-        }
-      } catch (err) {
-        console.error('[FeedDbService] post images error:', err);
-      }
+        )
+        .then((r) => r.rows)
+        .catch((err) => {
+          console.error('[FeedDbService] post images error:', err);
+          return [] as { post_id: number | null; poll_id: number | null; image_url: string }[];
+        });
 
-      const { rows: polls } = await pool.query(
+      // ตัวเลือก/โหวตของโพล ใช้ pollIdsInFeed ได้เลย (ตารางโพลกรองซ่อนไว้แล้วในคำสั่งแรก)
+      const pollsQ = pool.query(
         `SELECT pl.id, pl.question, pl.points_per_vote
          FROM tr_polls pl
          WHERE pl.id = ANY($1::int[])`,
         [pollIdsInFeed]
       );
-
-      const pollIds = polls.map((pl) => pl.id);
-      let pollOptions: any[] = [];
-      let allPollVotes: any[] = [];
-
-      if (pollIds.length > 0) {
-        const { rows: opts } = await pool.query(
-          `SELECT po.id, po.poll_id, po.option_text,
+      const optsQ = pollIdsInFeed.length
+        ? pool.query(
+            `SELECT po.id, po.poll_id, po.option_text,
                   COALESCE(COUNT(pv.id), 0)::int as vote_count
            FROM tr_poll_options po
            LEFT JOIN tr_poll_votes pv ON pv.option_id = po.id
            WHERE po.poll_id = ANY($1::int[])
            GROUP BY po.id, po.poll_id, po.option_text
            ORDER BY po.id ASC`,
-          [pollIds]
-        );
-        pollOptions = opts;
-
-        const { rows: votes } = await pool.query(
-          `SELECT pv.poll_id, pv.option_id, pv.user_id
+            [pollIdsInFeed]
+          )
+        : Promise.resolve({ rows: [] as any[] });
+      const votesQ = pollIdsInFeed.length
+        ? pool.query(
+            `SELECT pv.poll_id, pv.option_id, pv.user_id
            FROM tr_poll_votes pv
            WHERE pv.poll_id = ANY($1::int[])`,
-          [pollIds]
-        );
-        allPollVotes = votes;
+            [pollIdsInFeed]
+          )
+        : Promise.resolve({ rows: [] as any[] });
+
+      const [{ rows: stats }, { rows: comments }, reactions, images, { rows: polls }, { rows: opts }, { rows: votes }] =
+        await Promise.all([statsQ, commentsQ, reactionsQ, imagesQ, pollsQ, optsQ, votesQ]);
+
+      const statsByItem = new Map<string, { like_count: number; comment_count: number; is_liked: boolean }>();
+      for (const r of stats) statsByItem.set(keyOf(r), r);
+      const reactionsByComment = new Map<number, { like_count: number; my_emoji: string | null; top_emoji: string | null }>();
+      for (const r of reactions) reactionsByComment.set(r.comment_id, r);
+      const imagesByPost = new Map<string, string[]>();
+      for (const img of images) {
+        imagesByPost.set(keyOf(img), [...(imagesByPost.get(keyOf(img)) ?? []), img.image_url]);
       }
+      const pollOptions: any[] = opts;
+      const allPollVotes: any[] = votes;
 
       return posts.map((p) => {
         const itemKey = `${p.kind}-${p.id}`;
@@ -810,11 +823,14 @@ export class FeedDbService {
 
   /** หมวดหมู่ที่เลือกได้ตอนสร้างโพสต์ (ms_post_categories) — adminOnly = ใช้ได้เฉพาะประกาศของแอดมิน */
   async getCategoryOptions(adminOnly: boolean): Promise<string[]> {
-    const { rows } = await pool.query(
-      `SELECT name FROM ms_post_categories WHERE admin_only = $1 ORDER BY sort_order, name`,
-      [adminOnly]
-    );
-    return rows.map((r) => r.name);
+    // แคช 10 นาที — ms_post_categories ไม่มีโค้ดในแอปแก้ (เพิ่ม/ลบหมวดผ่าน migration เท่านั้น)
+    return cached(CACHE_KEYS.postCategoryOptions(adminOnly), 10 * 60 * 1000, async () => {
+      const { rows } = await pool.query(
+        `SELECT name FROM ms_post_categories WHERE admin_only = $1 ORDER BY sort_order, name`,
+        [adminOnly]
+      );
+      return rows.map((r) => r.name as string);
+    });
   }
 
   async submitPostRequest(

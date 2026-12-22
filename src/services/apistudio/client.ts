@@ -1,5 +1,9 @@
 import { StudioAlbum, StudioPhoto, StudioPhotoSearchParams } from './types';
 
+// ทุกคำขอไปบริการภายนอกรอนานสุด 5 วิ — ช้ากว่านั้นถือว่าล้ม แล้วใช้ข้อมูลสำรองแทน (catch ด้านล่าง) หน้าเว็บจะได้ไม่ค้าง
+// (ยังไม่ได้ตั้ง *_BASE_URL ในเครื่องนี้จึงวัดเวลาจริงไม่ได้ — ถ้าวัดบนเซิร์ฟเวอร์แล้วปกติช้ากว่านี้ให้ปรับค่า)
+const EXTERNAL_API_TIMEOUT_MS = 5000;
+
 /**
  * ไม่มีข้อมูลจำลองแล้ว — ถ้าไม่ได้ตั้ง APISTUDIO_BASE_URL จะคืนค่าว่าง
  * (รูปจริงของระบบมาจาก media_assets ใน DB และ NAS)
@@ -28,6 +32,7 @@ export class ApistudioClient {
             'Content-Type': 'application/json',
           },
           next: { revalidate: 3600 },
+          signal: AbortSignal.timeout(EXTERNAL_API_TIMEOUT_MS),
         });
         if (res.ok) return (await res.json()) as StudioAlbum[];
       } catch (err) {
@@ -56,6 +61,7 @@ export class ApistudioClient {
             'Content-Type': 'application/json',
           },
           next: { revalidate: 300 },
+          signal: AbortSignal.timeout(EXTERNAL_API_TIMEOUT_MS),
         });
         if (res.ok) return (await res.json()) as StudioPhoto[];
       } catch (err) {
@@ -90,6 +96,7 @@ export class ApistudioClient {
             'Content-Type': 'application/json',
           },
           next: { revalidate: 3600 },
+          signal: AbortSignal.timeout(EXTERNAL_API_TIMEOUT_MS),
         });
         if (res.ok) return (await res.json()) as StudioPhoto;
       } catch (err) {

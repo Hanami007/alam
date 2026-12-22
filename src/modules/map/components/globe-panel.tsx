@@ -1,6 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import { sizedSrc } from '@/lib/image-src';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import * as THREE from 'three';
@@ -871,7 +872,7 @@ function AlumniCard({ alumni, onClick }: { alumni: GlobeAlumni; onClick?: () => 
       <div className="relative shrink-0">
         {alumni.avatar_url ? (
           <img
-            src={alumni.avatar_url}
+            src={sizedSrc(alumni.avatar_url, 44)} width={44} height={44} loading="lazy" decoding="async"
             alt={alumni.name}
             className="w-11 h-11 rounded-2xl object-cover ring-2 ring-indigo-200/80 group-hover:ring-indigo-400 transition-all shadow-2xs"
           />
@@ -962,7 +963,7 @@ function AlumniProfileModal({
             <div className="relative inline-block">
               {alumni.avatar_url ? (
                 <img
-                  src={alumni.avatar_url}
+                  src={sizedSrc(alumni.avatar_url, 112)} width={112} height={112}
                   alt={alumni.name}
                   className="h-28 w-28 rounded-3xl object-cover mx-auto ring-4 ring-indigo-100 shadow-md"
                 />
