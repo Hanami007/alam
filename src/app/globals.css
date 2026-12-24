@@ -43,6 +43,16 @@ body {
   overflow-wrap: break-word;
 }
 
+/* มือถือ/แท็บเล็ต: ช่องกรอกต้องไม่ต่ำกว่า 16px ไม่งั้น iOS Safari ซูมหน้าจอเองทุกครั้งที่แตะช่อง
+   ไม่อยู่ใน @layer จึงชนะ utility อย่าง text-xs / text-sm ที่ใส่ไว้ในช่องกรอกได้ทุกที่ */
+@media (max-width: 1023.98px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;

@@ -1612,24 +1612,25 @@ export function GlobePanel({
   const isDarkCanvas = mapView === '3d' && (globeTheme === 'satellite' || globeTheme === 'night');
 
   return (
-    <div className="flex flex-col gap-6">
+    // มือถือ (< lg): หัวหน้า + แถบตัวกรองกระชับ ให้แผนที่โผล่ในจอแรก · lg+ คงหน้าตาเดิม
+    <div className="flex flex-col gap-3 lg:gap-6">
       {/* ─── Header ────────────────────────────────────────────────────────── */}
-      <div className="relative overflow-hidden rounded-[32px] bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-950 p-6 sm:p-8 border border-slate-800 shadow-hero text-white">
+      <div className="relative overflow-hidden rounded-3xl lg:rounded-[32px] bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-950 p-4 lg:p-8 border border-slate-800 shadow-hero text-white">
         {/* Glow backdrop */}
         <div className="absolute -top-16 -right-16 w-64 h-64 rounded-full bg-cyan-500/20 blur-3xl pointer-events-none" />
         <div className="absolute -bottom-16 -left-16 w-64 h-64 rounded-full bg-indigo-500/20 blur-3xl pointer-events-none" />
 
-        <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-3 mb-2">
-              <div className="p-2.5 rounded-2xl bg-cyan-500/20 text-cyan-400 border border-cyan-400/30 shadow-blue-glow">
-                <Globe className="h-6 w-6" />
+        <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 lg:gap-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-3 lg:mb-2">
+              <div className="shrink-0 p-2 lg:p-2.5 rounded-2xl bg-cyan-500/20 text-cyan-400 border border-cyan-400/30 shadow-blue-glow">
+                <Globe className="h-5 w-5 lg:h-6 lg:w-6" />
               </div>
-              <div>
-                <h1 className="text-xl sm:text-2xl font-black tracking-tight">
+              <div className="min-w-0">
+                <h1 className="text-lg sm:text-xl lg:text-2xl font-black tracking-tight">
                   CSMJU Global Network
                 </h1>
-                <p className="text-xs text-cyan-300 font-semibold">
+                <p className="text-[11px] lg:text-xs text-cyan-300 font-semibold">
                   แผนที่เครือข่ายศิษย์ทั่วโลก • คลิกเลือกประเทศเพื่อซูมดูรายจังหวัด
                 </p>
               </div>
@@ -1637,41 +1638,42 @@ export function GlobePanel({
           </div>
 
           {/* Quick Stats Grid */}
-          <div className="grid grid-cols-3 gap-2 sm:gap-3 shrink-0 self-stretch sm:self-auto">
-            <div className="rounded-2xl bg-white/10 backdrop-blur-md p-3 border border-white/10 text-center">
+          <div className="grid grid-cols-3 gap-2 lg:gap-3 shrink-0 self-stretch sm:self-auto">
+            <div className="rounded-2xl bg-white/10 backdrop-blur-md px-2 py-1.5 lg:p-3 border border-white/10 text-center">
               <div className="flex items-center justify-center gap-1 text-cyan-400 mb-0.5">
                 <Globe className="w-3.5 h-3.5" />
                 <span className="text-[10px] font-bold uppercase tracking-wider">ประเทศ</span>
               </div>
-              <p className="text-lg sm:text-xl font-black text-white">{totalCountryCount}</p>
+              <p className="text-base leading-tight lg:text-xl lg:leading-normal font-black text-white">{totalCountryCount}</p>
             </div>
 
-            <div className="rounded-2xl bg-white/10 backdrop-blur-md p-3 border border-white/10 text-center">
+            <div className="rounded-2xl bg-white/10 backdrop-blur-md px-2 py-1.5 lg:p-3 border border-white/10 text-center">
               <div className="flex items-center justify-center gap-1 text-emerald-400 mb-0.5">
                 <MapPin className="w-3.5 h-3.5" />
                 <span className="text-[10px] font-bold uppercase tracking-wider">พิกัดเมือง</span>
               </div>
-              <p className="text-lg sm:text-xl font-black text-white">{totalPinsCount}</p>
+              <p className="text-base leading-tight lg:text-xl lg:leading-normal font-black text-white">{totalPinsCount}</p>
             </div>
 
-            <div className="rounded-2xl bg-white/10 backdrop-blur-md p-3 border border-white/10 text-center">
+            <div className="rounded-2xl bg-white/10 backdrop-blur-md px-2 py-1.5 lg:p-3 border border-white/10 text-center">
               <div className="flex items-center justify-center gap-1 text-amber-400 mb-0.5">
                 <Users className="w-3.5 h-3.5" />
                 <span className="text-[10px] font-bold uppercase tracking-wider">
                   {noun}
                 </span>
               </div>
-              <p className="text-lg sm:text-xl font-black text-white">{totalAlumniInMode}</p>
+              <p className="text-base leading-tight lg:text-xl lg:leading-normal font-black text-white">{totalAlumniInMode}</p>
             </div>
           </div>
         </div>
       </div>
 
       {/* ─── Control Bar ────────────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-3 rounded-[28px] bg-white p-4 sm:p-5 border border-slate-200/80 shadow-card">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 rounded-3xl lg:rounded-[28px] bg-white p-2 lg:p-5 border border-slate-200/80 shadow-card">
+        {/* มือถือ: ตัวกรองทั้ง 3 ชุดอยู่แถวเดียว เลื่อนแนวนอนได้ (ไม่ซ้อน 3 แถวดันแผนที่ตกจอ) */}
+        <div className="flex flex-nowrap items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-wrap lg:justify-between lg:gap-3 lg:overflow-visible">
           {/* Mode Tabs */}
-          <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-2xl border border-slate-200/80 shadow-xs">
+          <div className="flex shrink-0 items-center gap-1.5 p-1 bg-slate-100 rounded-2xl border border-slate-200/80 shadow-xs">
             {([
               { key: 'hometown', label: 'ภูมิลำเนา', Icon: House },
               { key: 'workplace', label: 'สถานที่ทำงาน', Icon: Briefcase },
@@ -1682,7 +1684,7 @@ export function GlobePanel({
                   setMode(key);
                   setSelectedArea(null);
                 }}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all duration-200 cursor-pointer ${
+                className={`inline-flex min-h-[36px] lg:min-h-0 whitespace-nowrap items-center gap-1.5 px-3 lg:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all duration-200 cursor-pointer ${
                   mode === key
                     ? 'bg-white text-indigo-700 shadow-md shadow-indigo-100'
                     : 'text-slate-500 hover:text-slate-800'
@@ -1695,7 +1697,7 @@ export function GlobePanel({
           </div>
 
           {/* Student Status Filter */}
-          <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-2xl border border-slate-200/80 shadow-xs">
+          <div className="flex shrink-0 items-center gap-1.5 p-1 bg-slate-100 rounded-2xl border border-slate-200/80 shadow-xs">
             {([
               { key: 'all', label: 'ทั้งหมด', Icon: null },
               { key: 'alumni', label: 'ศิษย์เก่า', Icon: GraduationCap },
@@ -1707,7 +1709,7 @@ export function GlobePanel({
                   setStatusFilter(key);
                   setSelectedArea(null);
                 }}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all duration-200 cursor-pointer ${
+                className={`inline-flex min-h-[36px] lg:min-h-0 whitespace-nowrap items-center gap-1.5 px-3 lg:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all duration-200 cursor-pointer ${
                   statusFilter === key
                     ? 'bg-white text-indigo-700 shadow-md shadow-indigo-100'
                     : 'text-slate-500 hover:text-slate-800'
@@ -1720,10 +1722,10 @@ export function GlobePanel({
           </div>
 
           {/* 3D / 2D Map View Toggle */}
-          <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-2xl border border-slate-200/80 shadow-xs">
+          <div className="flex shrink-0 items-center gap-1.5 p-1 bg-slate-100 rounded-2xl border border-slate-200/80 shadow-xs">
             <button
               onClick={() => handleSetMapView('3d')}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all duration-200 cursor-pointer ${
+              className={`flex min-h-[36px] lg:min-h-0 whitespace-nowrap items-center gap-1.5 px-3 lg:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all duration-200 cursor-pointer ${
                 mapView === '3d'
                   ? 'bg-white text-cyan-700 shadow-md shadow-cyan-100'
                   : 'text-slate-500 hover:text-slate-800'
@@ -1734,7 +1736,7 @@ export function GlobePanel({
             </button>
             <button
               onClick={() => handleSetMapView('2d')}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all duration-200 cursor-pointer ${
+              className={`flex min-h-[36px] lg:min-h-0 whitespace-nowrap items-center gap-1.5 px-3 lg:px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all duration-200 cursor-pointer ${
                 mapView === '2d'
                   ? 'bg-white text-teal-700 shadow-md shadow-teal-100'
                   : 'text-slate-500 hover:text-slate-800'
@@ -2372,7 +2374,7 @@ export function GlobePanel({
             </div>
           )}
 
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-start">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-start">
           {/* Country & Area Pins Directory */}
           <div className="rounded-[28px] bg-white border border-slate-200/90 shadow-card overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/50">

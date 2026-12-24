@@ -54,6 +54,14 @@ const STICKER_REMOVE_COST = 5;
 const STICKER_REMOVE_REFUND = 1;
 import { DatePicker } from '@/components/ui/date-picker';
 
+/** รูปโปรไฟล์โหลดไม่ได้ (ไฟล์หาย/ลิงก์เสีย) — เปลี่ยนเป็นรูปตั้งต้น แทนที่จะเหลือช่องรูปว่างเปล่า */
+function fallbackToDefaultAvatar(e: React.SyntheticEvent<HTMLImageElement>) {
+  const img = e.currentTarget;
+  if (img.dataset.fallback) return;
+  img.dataset.fallback = '1';
+  img.src = DEFAULT_AVATAR;
+}
+
 export interface YearbookAlumnus {
   id: number | string;
   studentId: string;
@@ -614,15 +622,25 @@ export function YearbookGrid() {
       </div>
 
       {/* ─── ACTION BUTTONS BAR ────────────────────────────────────────── */}
-      <div className="flex items-center justify-between gap-2">
+      {/* มือถือ: แถวแรก = เลือกรุ่น + เรียงลำดับ, ปุ่มเพิ่ม/แก้ไขข้อมูลลงแถวสองเต็มความกว้าง (เดิมเบียดจนป้ายรุ่นหายเหลือแต่ไอคอน) */}
+      {/* ห้ามปุ่มเลือกรุ่นหด (เดิม sm:shrink + flex-nowrap ทำให้จอ 640px ขึ้นไปปุ่มหดเหลือศูนย์ ไอคอนไปทับปุ่ม "ล่าสุด")
+          แถวตัดขึ้นบรรทัดใหม่ได้ทุกขนาดจอถ้าที่ไม่พอ */}
+      <div className="flex flex-wrap items-center gap-2">
         {/* ปุ่มสำหรับกดเลือกรุ่น (คลิกแล้วเป็นดรอปดาวน์) */}
-        <div className="relative min-w-0" ref={genDropdownWrapRef}>
+        <div className="relative shrink-0" ref={genDropdownWrapRef}>
           <button
+            type="button"
             onClick={() => setIsGenModalOpen((v) => !v)}
-            className="inline-flex max-w-full items-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 rounded-full bg-white border border-violet-200 text-violet-800 text-xs sm:text-sm font-bold hover:bg-violet-50 hover:border-violet-400 hover:shadow-md transition-all shadow-sm cursor-pointer active:scale-95"
+            aria-label={selectedGeneration === 'all' ? 'เลือกรุ่น (ทุกรุ่น)' : `เลือกรุ่น (กำลังดูรุ่น ${selectedGeneration})`}
+            aria-expanded={isGenModalOpen}
+            className="inline-flex min-h-[36px] max-w-full items-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 rounded-full bg-white border border-violet-200 text-violet-800 text-xs sm:text-sm font-bold hover:bg-violet-50 hover:border-violet-400 hover:shadow-md transition-all shadow-sm cursor-pointer active:scale-95"
           >
             <GraduationCap className="h-4 w-4 shrink-0 text-violet-500" />
-            <span className="truncate">
+            {/* ป้ายสั้นจนถึงจอใหญ่ (ไม่ถูกตัดจนเหลือแต่ไอคอน) · lg+ ที่กว้างพอค่อยแสดงป้ายเต็ม */}
+            <span className="whitespace-nowrap lg:hidden">
+              {selectedGeneration === 'all' ? 'ทุกรุ่น' : `รุ่น ${selectedGeneration}`}
+            </span>
+            <span className="hidden whitespace-nowrap lg:inline">
               {selectedGeneration === 'all'
                 ? 'เลือกรุ่น (ทุกรุ่น)'
                 : `กำลังดู: รุ่น ${selectedGeneration}`}
@@ -719,7 +737,7 @@ export function YearbookGrid() {
               key={opt.id}
               onClick={() => setSortBy(opt.id)}
               aria-pressed={sortBy === opt.id}
-              className={`rounded-full px-2.5 py-1.5 text-[11px] font-bold transition-all sm:px-3.5 sm:text-xs cursor-pointer ${
+              className={`min-h-[32px] whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] font-bold transition-all sm:px-3.5 sm:text-xs cursor-pointer ${
                 sortBy === opt.id ? (opt.id === 'stars' ? 'bg-amber-400 text-white shadow-xs' : 'bg-violet-600 text-white shadow-xs') : 'text-slate-500 hover:text-violet-700'
               }`}
             >
@@ -731,7 +749,7 @@ export function YearbookGrid() {
         {/* ปุ่มเพิ่ม / แก้ไขข้อมูลหนังสือรุ่นของฉัน */}
         <button
           onClick={handleOpenMyModal}
-          className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-violet-500 to-pink-500 text-white px-3 py-2 sm:px-5 sm:py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap hover:opacity-90 hover:shadow-lg transition-all shadow-md active:scale-95 cursor-pointer shrink-0"
+          className="inline-flex min-h-[40px] w-full justify-center sm:w-auto items-center gap-1.5 rounded-full bg-gradient-to-r from-violet-500 to-pink-500 text-white px-3 py-2 sm:px-5 sm:py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap hover:opacity-90 hover:shadow-lg transition-all shadow-md active:scale-95 cursor-pointer shrink-0"
         >
           <Edit3 className="h-4 w-4 shrink-0" />
           <span>
@@ -813,6 +831,7 @@ export function YearbookGrid() {
                 <div className="relative shrink-0 w-[96px] sm:w-[110px] overflow-hidden rounded-l-2xl">
                   <img
                     src={sizedSrc(alumnus.avatarUrl, 190)}
+                    onError={fallbackToDefaultAvatar}
                     alt={alumnus.name}
                     width={110}
                     height={190}
@@ -885,7 +904,7 @@ export function YearbookGrid() {
                     onClick={(e) => handleGiveStar(e, alumnus)}
                     disabled={isOwnEntry(alumnus) || starredTodayIds.has(String(alumnus.id)) || givingStarId !== null}
                     title={starButtonTitle(alumnus)}
-                    className={`absolute bottom-3 right-3 inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full transition-all duration-200 active:scale-90 disabled:cursor-default ${
+                    className={`absolute bottom-2 right-2 inline-flex min-h-[36px] items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full transition-all duration-200 active:scale-90 disabled:cursor-default ${
                       starredTodayIds.has(String(alumnus.id))
                         ? 'bg-amber-100 text-amber-700 border border-amber-200 shadow-xs'
                         : 'bg-white/80 text-slate-500 hover:bg-amber-50 hover:text-amber-600 border border-white shadow-xs'
@@ -930,7 +949,7 @@ export function YearbookGrid() {
                 <div className="flex items-center gap-3.5 min-w-0">
                   {/* 1. รูปภาพวงกลม */}
                   <img
-                    src={sizedSrc(alumnus.avatarUrl, 48)} width={48} height={48} loading="lazy" decoding="async"
+                    src={sizedSrc(alumnus.avatarUrl, 48)} onError={fallbackToDefaultAvatar} width={48} height={48} loading="lazy" decoding="async"
                     alt={alumnus.name}
                     className={`h-12 w-12 rounded-full object-cover ring-2 ring-offset-1 ${pastelRing} shrink-0 shadow-xs`}
                   />
@@ -983,7 +1002,7 @@ export function YearbookGrid() {
                     onClick={(e) => handleGiveStar(e, alumnus)}
                     disabled={isOwnEntry(alumnus) || starredTodayIds.has(String(alumnus.id)) || givingStarId !== null}
                     title={starButtonTitle(alumnus)}
-                    className={`inline-flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-full transition-all cursor-pointer disabled:cursor-default ${
+                    className={`inline-flex min-h-[36px] items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-full transition-all cursor-pointer disabled:cursor-default ${
                       starredTodayIds.has(String(alumnus.id))
                         ? 'bg-amber-100 text-amber-700 border border-amber-200'
                         : 'bg-slate-50 text-slate-500 hover:bg-amber-50 hover:text-amber-600 border border-slate-200'

@@ -8,14 +8,12 @@ import {
   ChevronLeft,
   ChevronRight,
   GraduationCap,
-  Image as ImageIcon,
-  Menu,
+  Image as ImageIcon,
   MapPin,
   Search,
   Settings,
   Star,
-  User,
-  X,
+  User,
   LogOut,
   LogIn,
   Shield,
@@ -112,6 +110,25 @@ const ACCOUNT_NAV: NavItem[] = [
   { href: '/admin', label: 'จัดการระบบ', icon: Settings, adminOnly: true },
 ];
 
+// มือถือ (< lg): แถบล่าง 7 เมนูตามเดิม (เจ้าของโปรเจกต์เลือกให้คงไว้)
+// เมนูจัดการ/ออกจากระบบอยู่ท้ายหน้าโปรไฟล์ของตัวเองแทน (แถบเมนูข้างเปิดบนมือถือไม่ได้)
+const MOBILE_TAB_NAV = [
+  { href: '/feed', label: 'วอลล์', icon: Sparkles },
+  { href: '/search', label: 'หนังสือรุ่น', icon: BookOpen },
+  { href: '/shop', label: 'ละลายแต้ม', icon: Coins },
+  { href: '/hall-of-fame', label: 'ดีเด่น', icon: Star },
+  { href: '/map', label: 'แผนที่', icon: MapPin },
+  { href: '/gallery', label: 'ภาพเก่า', icon: ImageIcon },
+  { href: '/profile', label: 'โปรไฟล์', icon: User },
+];
+
+/** หน้าปัจจุบันอยู่ใต้เมนูนี้ไหม (เช่น /hall-of-fame/results ยังนับเป็นเมนู "ดีเด่น") */
+function isActivePath(pathname: string, href: string) {
+  // /profile/[id] คือโปรไฟล์ของคนอื่น — ไม่ไฮไลต์แท็บ "โปรไฟล์" (ของฉัน)
+  if (href === '/profile') return pathname === href;
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
 function NavSection({
   title,
   items,
@@ -169,7 +186,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   // ข้อความแจ้งเมื่อบันทึก "อ่านแล้ว" ไม่สำเร็จ (หน้าจอเปลี่ยนไปก่อนแล้ว จึงต้องคืนค่าเดิมและบอกผู้ใช้)
   const [notifError, setNotifError] = useState<string | null>(null);
@@ -437,36 +453,35 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </div>
 
+        {/* ขวาสุด: กระดิ่งแจ้งเตือนอย่างเดียว (เอาป้ายแต้มและปุ่ม ☰ ออกตามที่เจ้าของโปรเจกต์ต้องการ)
+            เมนูจัดการ/ออกจากระบบบนมือถืออยู่ท้ายหน้าโปรไฟล์ของตัวเองแทน */}
         <div className="flex items-center gap-2" ref={notifBtnMobileRef}>
           {/* Notification Button (Mobile embedded) */}
           <button
+            type="button"
             onClick={() => setNotifOpen((v) => !v)}
-            className={`relative flex h-9 w-9 items-center justify-center rounded-full border border-border/80 bg-card text-muted-foreground transition-all active:scale-95 ${
+            aria-label={`การแจ้งเตือน${unreadNotifCount > 0 ? ` (${unreadNotifCount} รายการใหม่)` : ''}`}
+            aria-expanded={notifOpen}
+            className={`relative flex h-10 w-10 items-center justify-center rounded-full border border-border/80 bg-card text-muted-foreground transition-all active:scale-95 ${
               notifOpen ? 'bg-card text-primary ring-2 ring-primary/20' : ''
             }`}
-            title={`การแจ้งเตือน ${unreadNotifCount > 0 ? `(${unreadNotifCount} ใหม่)` : ''}`}
           >
-            <Bell className="h-4.5 w-4.5" />
+            <Bell className="h-4.5 w-4.5" aria-hidden />
             {unreadNotifCount > 0 && (
-              <span className="gradient-primary absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white shadow-xs animate-pulse">
-                {unreadNotifCount}
+              <span
+                aria-hidden
+                className="gradient-primary absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold text-white shadow-xs animate-pulse"
+              >
+                {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
               </span>
             )}
           </button>
 
-          {/* User points badge in mobile header */}
-          {currentUser ? (
-            <Link
-              href="/profile"
-              className="flex items-center gap-1.5 rounded-full bg-primary-light/80 border border-primary/20 px-2.5 py-1 text-xs font-bold text-primary active:scale-95"
-            >
-              <Coins className="h-3.5 w-3.5 text-amber-500" aria-hidden />
-              <span>{currentUser.points ?? 0}p</span>
-            </Link>
-          ) : (
+          {/* ยังไม่ล็อกอินเท่านั้นที่มีปุ่มเข้าสู่ระบบ (ระหว่างเช็กสถานะไม่โชว์ — กันปุ่มแวบขึ้นทั้งที่ล็อกอินอยู่) */}
+          {!authLoading && !currentUser && (
             <Link
               href="/login"
-              className="flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-bold text-white active:scale-95 shadow-xs"
+              className="flex h-9 items-center gap-1.5 rounded-full bg-primary px-3 text-xs font-bold text-white active:scale-95 shadow-xs"
             >
               <LogIn className="h-3.5 w-3.5" />
               <span>เข้าสู่ระบบ</span>
@@ -587,18 +602,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      {/* Mobile drawer backdrop */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden" onClick={() => setMobileOpen(false)} />
-      )}
-
-      {/* Floating Glassmorphism Sidebar */}
+      {/* Floating Glassmorphism Sidebar — เดสก์ท็อปเท่านั้น; มือถือใช้แถบล่าง + แผ่นเมนู "เพิ่มเติม" แทน
+          (ซ่อนด้วย hidden ไม่ใช่เลื่อนออกนอกจอ จึงไม่โดนโฟกัสด้วยแป้นพิมพ์/โปรแกรมอ่านหน้าจอตอนมองไม่เห็น) */}
       <aside
-        className={`group/sidebar fixed top-3 bottom-3 left-3 z-40 flex flex-col rounded-3xl border border-border/80 bg-card/85 backdrop-blur-xl shadow-hero transition-all duration-300 ${sidebarWidth} ${
+        className={`group/sidebar fixed top-3 bottom-3 left-3 z-40 hidden lg:flex flex-col rounded-3xl border border-border/80 bg-card/85 backdrop-blur-xl shadow-hero transition-all duration-300 ${sidebarWidth} ${
           collapsed ? 'px-2 py-4' : 'p-4'
-        } ${
-          // แถบเมนูอยู่ห่างขอบ left-3 + มีเงา — เลื่อนออกแค่ 100% จะยังโผล่ขอบขาวที่ซ้ายจอบนมือถือ
-          mobileOpen ? 'translate-x-0' : '-translate-x-[calc(100%+3rem)] lg:translate-x-0'
         }`}
       >
         {/* Brand Header */}
@@ -609,9 +617,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
             {!collapsed && <span className="text-base font-bold text-gradient-primary">CSMJUConnect</span>}
           </div>
-          <button aria-label="ปิดเมนู" onClick={() => setMobileOpen(false)} className="text-muted-foreground lg:hidden">
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
         {/* Sidebar Nav Sections */}
@@ -904,39 +909,70 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         <main className="flex-1 px-3.5 py-4 sm:px-6 lg:px-8 pb-24 lg:pb-8">
           {/* จำกัดความกว้างและจัดกลางจอ — เปิด/ปิดเมนูข้าง ระยะขอบซ้ายขวายังสมดุล ไม่ยืดไปข้างเดียว */}
-          <div className="mx-auto w-full max-w-[1480px]">{children}</div>
+          <div className="mx-auto w-full max-w-[1480px]">
+            {children}
+
+            {/* มือถือ: ท้ายหน้าโปรไฟล์ของตัวเอง = เมนูจัดการ (แอดมิน/หัวหน้ารุ่น) + ออกจากระบบ
+                (header มือถือมีแค่โลโก้กับกระดิ่ง และแถบเมนูข้างแบบเดสก์ท็อปเปิดบนมือถือไม่ได้) */}
+            {pathname === '/profile' && currentUser && (
+              <section aria-label="บัญชี" className="mt-6 space-y-2 lg:hidden">
+                <p className="px-1 text-xs font-semibold text-muted-foreground">บัญชี</p>
+                {navAccountItems
+                  .filter((item) => item.href !== '/profile')
+                  .map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        className="flex min-h-12 items-center gap-3 rounded-2xl border border-border bg-card px-4 text-sm font-semibold text-foreground transition-colors hover:bg-slate-50"
+                      >
+                        <Icon className="h-5 w-5 text-indigo-500" aria-hidden />
+                        <span className="flex-1">{item.label}</span>
+                        <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
+                      </Link>
+                    );
+                  })}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 text-sm font-bold text-rose-600 active:scale-[0.99] cursor-pointer"
+                >
+                  <LogOut className="h-4.5 w-4.5" aria-hidden />
+                  ออกจากระบบ
+                </button>
+              </section>
+            )}
+          </div>
         </main>
       </div>
 
-      {/* ─── Modern Glassmorphic Mobile Bottom Navigation Bar (< lg) ─── */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around border-t border-border/70 bg-card/90 backdrop-blur-xl px-1.5 py-1.5 shadow-hero lg:hidden">
-        {[
-          { href: '/feed', label: 'วอลล์', icon: Sparkles },
-          { href: '/search', label: 'หนังสือรุ่น', icon: BookOpen },
-          { href: '/shop', label: 'ละลายแต้ม', icon: Coins },
-          { href: '/hall-of-fame', label: 'ดีเด่น', icon: Star },
-          { href: '/map', label: 'แผนที่', icon: MapPin },
-          { href: '/gallery', label: 'ภาพเก่า', icon: ImageIcon },
-          { href: '/profile', label: 'โปรไฟล์', icon: User },
-        ].map((item) => {
-          const isActive = pathname === item.href;
+      {/* ─── Modern Glassmorphic Mobile Bottom Navigation Bar (< lg) — 7 เมนู หน้าตาเหมือนเดิม ─── */}
+      <nav
+        aria-label="เมนูหลัก"
+        className="fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around border-t border-border/70 bg-card/90 backdrop-blur-xl px-1.5 py-1.5 shadow-hero lg:hidden"
+      >
+        {MOBILE_TAB_NAV.map((item) => {
+          const isActive = isActivePath(pathname, item.href);
           const Icon = item.icon;
           return (
             <Link
               key={item.href}
               href={item.href}
+              aria-current={isActive ? 'page' : undefined}
               className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 px-1 transition-all active:scale-90 ${
                 isActive ? 'text-primary font-bold' : 'text-slate-500 hover:text-slate-800 font-medium'
               }`}
             >
               <div className={`p-1.5 rounded-xl transition-all ${isActive ? 'bg-primary/10 text-primary shadow-2xs' : ''}`}>
-                <Icon className="h-4.5 w-4.5" />
+                <Icon className="h-4.5 w-4.5" aria-hidden />
               </div>
               <span className="text-[10px] tracking-tight">{item.label}</span>
             </Link>
           );
         })}
       </nav>
+
     </div>
   );
 }

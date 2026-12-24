@@ -217,7 +217,7 @@ export function RosterImport() {
       {previews.length > 0 && (
         <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5">
           <h3 className="text-base font-bold text-slate-900">ตรวจก่อนบันทึก</h3>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {previews.map((p) => (
               <div key={p.key} className="rounded-2xl border border-slate-200 p-4">
                 <div className="flex items-start justify-between gap-2">

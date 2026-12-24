@@ -16,8 +16,8 @@ export const FIELD_LIMITS = {
   // polls
   pollQuestion: 100,
   pollOption: 60,
-  // tr_post_interactions (comment)
-  comment: 50,
+  // tr_post_interactions (comment) — คอลัมน์ DB เป็น varchar(500); 50 สั้นจนคอมเมนต์ถูกตัดกลางประโยคบ่อย
+  comment: 300,
   // users
   name: 50,
   nickname: 50,

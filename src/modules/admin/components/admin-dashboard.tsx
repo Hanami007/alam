@@ -334,7 +334,7 @@ function AdminConsole() {
         {ALL_NAV_ITEMS.map((item) => renderNavButton(item, true))}
       </nav>
 
-      <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start">
         {/* เมนูจอใหญ่: แถบด้านซ้าย แบ่งกลุ่ม ติดอยู่กับที่ตอนเลื่อน */}
         <nav
           className="hidden rounded-[28px] border border-slate-200/80 bg-white p-3 shadow-xs lg:sticky lg:top-4 lg:block"
@@ -494,7 +494,7 @@ function AdminHome({
           </div>
         </div>
 
-        <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           {tasks.map((t) => (
             <button
               key={t.tab}
@@ -541,11 +541,11 @@ function AdminHome({
         ))}
       </section>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         {/* ทางลัด */}
         <section className="rounded-[28px] border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
           <h2 className="text-sm font-extrabold text-slate-800">ทางลัด</h2>
-          <div className="mt-3 grid gap-2.5 sm:grid-cols-2 2xl:grid-cols-3">
+          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 2xl:grid-cols-3">
             {shortcuts.map((s) => (
               <button
                 key={s.tab}

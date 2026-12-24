@@ -509,10 +509,12 @@ export default function RegisterPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {/* Name */}
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
+                      <label htmlFor="register-name" className="text-xs font-semibold text-slate-300 flex items-center justify-between">
                         <span>ชื่อ-นามสกุล <span className="text-rose-400">*</span></span>
                       </label>
                       <input
+                        id="register-name"
+                        autoComplete="name"
                         type="text"
                         required
                         maxLength={FIELD_LIMITS.name}
@@ -529,15 +531,16 @@ export default function RegisterPage() {
                         <label htmlFor="register-student-id" className="text-xs font-semibold text-slate-300">
                           รหัสนักศึกษา <span className="text-rose-400">*</span>
                         </label>
-                        <PrivacyToggle
-                          fieldLabel="รหัสนักศึกษา"
-                          visible={fieldVisibility.showStudentId}
-                          onChange={setVisibility('showStudentId')}
-                        />
+                          <PrivacyToggle
+                            fieldLabel="รหัสนักศึกษา"
+                            visible={fieldVisibility.showStudentId}
+                            onChange={setVisibility('showStudentId')}
+                          />
                       </div>
                       <input
                         id="register-student-id"
                         type="text"
+                        autoComplete="username"
                         inputMode="numeric"
                         required
                         minLength={8}
@@ -621,16 +624,20 @@ export default function RegisterPage() {
                     <div className="space-y-1.5">
                       {/* min-h-6 ทั้งคู่: แถวนี้มีปุ่ม "ซ่อน" สูงกว่าข้อความ — ให้แถวหัวข้อสูงเท่าฝั่งจังหวัด ช่องจะได้เริ่มระดับเดียวกัน */}
                       <div className="flex min-h-6 items-center justify-between">
-                        <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                        <label htmlFor="register-email" className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                           <Mail className="h-3.5 w-3.5 text-indigo-400" /> อีเมลติดต่อ <span className="text-rose-400">*</span>
                         </label>
-                        <PrivacyToggle
-                          fieldLabel="อีเมล"
-                          visible={fieldVisibility.showEmail}
-                          onChange={setVisibility('showEmail')}
-                        />
+                          <PrivacyToggle
+                            fieldLabel="อีเมล"
+                            visible={fieldVisibility.showEmail}
+                            onChange={setVisibility('showEmail')}
+                          />
                       </div>
                       <input
+                        id="register-email"
+                        autoComplete="email"
+                        autoCapitalize="none"
+                        spellCheck={false}
                         type="email"
                         required
                         maxLength={FIELD_LIMITS.email}
@@ -670,11 +677,11 @@ export default function RegisterPage() {
                           (ถ้าแสดง จะขึ้นในวิดเจ็ต &ldquo;สุขสันต์วันเกิด&rdquo; หน้าฟีดเมื่อถึงวันจริง)
                         </span>
                       </label>
-                      <PrivacyToggle
-                        fieldLabel="วันเกิด"
-                        visible={fieldVisibility.showBirthDate}
-                        onChange={setVisibility('showBirthDate')}
-                      />
+                        <PrivacyToggle
+                          fieldLabel="วันเกิด"
+                          visible={fieldVisibility.showBirthDate}
+                          onChange={setVisibility('showBirthDate')}
+                        />
                     </div>
                     <DatePicker
                       value={birthDate}
@@ -688,11 +695,13 @@ export default function RegisterPage() {
                   {/* Password & Confirm */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                      <label htmlFor="register-password" className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                         <Lock className="h-3.5 w-3.5 text-indigo-400" /> รหัสผ่าน <span className="text-rose-400">*</span>
                       </label>
                       <div className="relative">
                         <input
+                          id="register-password"
+                          autoComplete="new-password"
                           type={showPassword ? 'text' : 'password'}
                           required
                           value={password}
@@ -703,7 +712,9 @@ export default function RegisterPage() {
                         <button
                           type="button"
                           onClick={() => setShowPassword(!showPassword)}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1"
+                          aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                          aria-pressed={showPassword}
+                          className="absolute right-1 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:text-white"
                         >
                           {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                         </button>
@@ -711,10 +722,12 @@ export default function RegisterPage() {
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                      <label htmlFor="register-confirm-password" className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                         <Lock className="h-3.5 w-3.5 text-indigo-400" /> ยืนยันรหัสผ่าน <span className="text-rose-400">*</span>
                       </label>
                       <input
+                        id="register-confirm-password"
+                        autoComplete="new-password"
                         type={showPassword ? 'text' : 'password'}
                         required
                         value={confirmPassword}
@@ -801,10 +814,11 @@ export default function RegisterPage() {
                   {/* Student Bio (เมื่อเป็นนักศึกษาปัจจุบัน) */}
                   {studentStatus === 'studying' && (
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                      <label htmlFor="register-bio-student" className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                         <Quote className="h-3.5 w-3.5 text-indigo-400" /> แนะนำตัวสั้นๆ / สิ่งที่สนใจ (Bio)
                       </label>
                       <input
+                        id="register-bio-student"
                         type="text"
                         maxLength={FIELD_LIMITS.bio}
                         value={bio}
@@ -822,16 +836,20 @@ export default function RegisterPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
-                        <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                        <label htmlFor="register-facebook" className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                           <Link2 className="h-3.5 w-3.5 text-indigo-400" /> Facebook (ไม่บังคับ)
                         </label>
-                        <PrivacyToggle
-                          fieldLabel="Facebook"
-                          visible={fieldVisibility.showFacebook}
-                          onChange={setVisibility('showFacebook')}
-                        />
+                          <PrivacyToggle
+                            fieldLabel="Facebook"
+                            visible={fieldVisibility.showFacebook}
+                            onChange={setVisibility('showFacebook')}
+                          />
                       </div>
                       <input
+                        id="register-facebook"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
                         type="text"
                         maxLength={FIELD_LIMITS.facebookUrl}
                         value={facebookUrl}
@@ -842,16 +860,20 @@ export default function RegisterPage() {
                     </div>
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
-                        <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                        <label htmlFor="register-line-id" className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                           <MessageCircle className="h-3.5 w-3.5 text-emerald-400" /> LINE ID (ไม่บังคับ)
                         </label>
-                        <PrivacyToggle
-                          fieldLabel="LINE ID"
-                          visible={fieldVisibility.showLineId}
-                          onChange={setVisibility('showLineId')}
-                        />
+                          <PrivacyToggle
+                            fieldLabel="LINE ID"
+                            visible={fieldVisibility.showLineId}
+                            onChange={setVisibility('showLineId')}
+                          />
                       </div>
                       <input
+                        id="register-line-id"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
                         type="text"
                         maxLength={FIELD_LIMITS.lineId + 1}
                         value={lineId}
@@ -864,15 +886,16 @@ export default function RegisterPage() {
 
                   {/* เบอร์โทร — ไม่มี toggle เปิดเผย แอดมินเห็นเท่านั้น (ดู src/lib/phone.ts) */}
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-300 flex flex-wrap items-center gap-1.5">
+                    <label htmlFor="register-phone" className="text-xs font-semibold text-slate-300 flex flex-wrap items-center gap-1.5">
                       <Phone className="h-3.5 w-3.5 text-indigo-400" /> เบอร์โทรศัพท์ <span className="text-rose-400">*</span>
                       <span className="font-normal text-slate-400">(เห็นเฉพาะแอดมินเท่านั้น ไม่เปิดเผยต่อสมาชิกคนอื่น)</span>
                     </label>
                     <input
+                      id="register-phone"
                       type="tel"
                       required
                       aria-required="true"
-                      inputMode="numeric"
+                      inputMode="tel"
                       autoComplete="tel-national"
                       maxLength={PHONE_INPUT_MAX_LENGTH}
                       value={phone}
@@ -908,10 +931,12 @@ export default function RegisterPage() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                        <label htmlFor="register-company" className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                           <Building2 className="h-3.5 w-3.5 text-amber-400" /> บริษัท / องค์กรที่ทำงาน {studentStatus === 'alumni' && <span className="text-rose-400">*</span>}
                         </label>
                         <input
+                          id="register-company"
+                          autoComplete="organization"
                           type="text"
                           required={studentStatus === 'alumni'}
                           maxLength={FIELD_LIMITS.company}
@@ -923,10 +948,12 @@ export default function RegisterPage() {
                       </div>
 
                       <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                        <label htmlFor="register-position" className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                           <Briefcase className="h-3.5 w-3.5 text-amber-400" /> ตำแหน่งงานปัจจุบัน {studentStatus === 'alumni' && <span className="text-rose-400">*</span>}
                         </label>
                         <input
+                          id="register-position"
+                          autoComplete="organization-title"
                           type="text"
                           required={studentStatus === 'alumni'}
                           maxLength={FIELD_LIMITS.position}
@@ -970,10 +997,11 @@ export default function RegisterPage() {
 
                     {studentStatus === 'alumni' && (
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                      <label htmlFor="register-bio-alumni" className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                         <Quote className="h-3.5 w-3.5 text-amber-400" /> คำแนะนำตัวสั้นๆ / ประสบการณ์ / คติประจำใจ
                       </label>
                       <textarea
+                        id="register-bio-alumni"
                         rows={2}
                         maxLength={FIELD_LIMITS.bio}
                         value={bio}
@@ -1059,7 +1087,7 @@ export default function RegisterPage() {
                             e.stopPropagation();
                             setActiveModal('pdpa');
                           }}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 underline underline-offset-2 pt-0.5"
+                          className="-my-1.5 inline-flex min-h-[36px] items-center gap-1 text-left text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
                         >
                           <FileText className="h-3 w-3" />
                           <span>อ่านนโยบายคุ้มครองข้อมูลส่วนบุคคลฉบับเต็ม</span>
@@ -1104,7 +1132,7 @@ export default function RegisterPage() {
                             e.stopPropagation();
                             setActiveModal('terms');
                           }}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 underline underline-offset-2 pt-0.5"
+                          className="-my-1.5 inline-flex min-h-[36px] items-center gap-1 text-left text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
                         >
                           <BookOpen className="h-3 w-3" />
                           <span>อ่านข้อกำหนดและเงื่อนไขการใช้งาน</span>
@@ -1152,7 +1180,7 @@ export default function RegisterPage() {
                             e.stopPropagation();
                             setActiveModal('verification');
                           }}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 underline underline-offset-2 pt-0.5"
+                          className="-my-1.5 inline-flex min-h-[36px] items-center gap-1 text-left text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 underline underline-offset-2"
                         >
                           <Users className="h-3 w-3" />
                           <span>ดูขั้นตอนและกลไกการยืนยันตัวตน</span>
@@ -1253,7 +1281,7 @@ export default function RegisterPage() {
               <div className="pt-4 text-center border-t border-white/10">
                 <p className="text-xs text-slate-400">
                   มีบัญชีผู้ใช้งานอยู่แล้วใช่หรือไม่?{' '}
-                  <Link href="/login" className="font-bold text-indigo-400 hover:text-indigo-300 underline transition-colors">
+                  <Link href="/login" className="inline-flex min-h-[36px] items-center px-1 font-bold text-indigo-400 hover:text-indigo-300 underline transition-colors">
                     เข้าสู่ระบบที่นี่ (Sign In)
                   </Link>
                 </p>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { sizedSrc } from '@/lib/image-src';
 import {
   Album,
@@ -619,7 +619,7 @@ export function FriendPicker({
                 onClick={() => pick(x.userId)}
                 aria-pressed={on}
                 title={`${x.name}${x.generation ? ` · ${x.generation}` : ''}`}
-                className={`inline-flex max-w-[150px] items-center gap-1.5 rounded-full border-2 py-0.5 pl-0.5 pr-2.5 text-xs font-bold transition-colors cursor-pointer ${
+                className={`inline-flex max-w-[150px] items-center gap-1.5 rounded-full border-2 py-0.5 pl-0.5 pr-2.5 text-xs font-bold transition-colors cursor-pointer max-lg:min-h-9 max-lg:pl-1 max-lg:pr-3 ${
                   on ? `border-transparent ${a.badge} text-white` : 'border-slate-100 bg-white text-slate-600 hover:border-slate-200'
                 }`}
               >
@@ -657,6 +657,8 @@ export function RarityFilter({
       {options.map((r) => {
         const on = value === r;
         const n = filterByRarity(items, r).length;
+        // มือถือ: ระดับที่มี 0 ชิ้นดูเหมือนปุ่มเสีย → ซ่อนไปเลย (ยกเว้น "ทั้งหมด" และอันที่เลือกอยู่) · จอใหญ่คงเป็นปุ่มจางเหมือนเดิม
+        const emptyHidden = n === 0 && !on && r !== 'all' ? 'max-lg:hidden' : '';
         return (
           <button
             key={r}
@@ -664,7 +666,8 @@ export function RarityFilter({
             aria-pressed={on}
             disabled={n === 0 && !on}
             onClick={() => onChange(r)}
-            className={`rounded-full border-2 px-2.5 py-0.5 text-xs font-extrabold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
+            // มือถือ: สูง 36px ให้นิ้วแตะง่าย · จอใหญ่คงขนาดเดิม
+            className={`${emptyHidden} inline-flex items-center gap-1 max-lg:min-h-9 max-lg:px-3 rounded-full border-2 px-2.5 py-0.5 text-xs font-extrabold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
               on
                 ? r === 'all'
                   ? 'border-slate-800 bg-slate-800 text-white'
@@ -867,7 +870,9 @@ export function StickerAlbumDialog({
                   title="ยังไม่เคยสุ่มได้"
                   className="flex flex-col items-center gap-1 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-100 p-2.5 text-center"
                 >
-                  <span className="brightness-0" aria-hidden>
+                  {/* เงาดำแบบเดียวกันทั้งอีโมจิ (R) และรูปที่อัปโหลด (SR/SSR): filter บนกล่อง inline-flex ให้มีผลกับ <img> ข้างในด้วย
+                      (เดิมเป็น span inline ธรรมดา รูปอัปโหลดขึ้นเป็นกล่องว่าง) */}
+                  <span className="inline-flex opacity-70" style={{ filter: 'brightness(0)' }} aria-hidden>
                     <StickerFace sticker={{ ...s, name: '???' }} size={44} />
                   </span>
                   <span className="w-full truncate text-xs font-extrabold tracking-widest text-slate-500">???</span>
@@ -984,6 +989,21 @@ function stickerSlot(i: number): StickerSlot {
   return { top: `${4 + ((k * 37) % 86)}%`, side, x: -(8 + ((k * 17) % 26)), rot, size };
 }
 
+/**
+ * มือถือ (contained): ช่อง "ปลอดภัย" ที่ไม่ทับชื่อ/ป้าย/คำคม — ข้างรูปโปรไฟล์ 4 ช่อง + มุมล่างข้างจำนวนดาว 2 ช่อง
+ * (เดิมบีบช่องของจอใหญ่ให้อยู่ในกรอบ พอเกิน ~6 ชิ้นสติกเกอร์ตกไปทับข้อความคำคม)
+ * ชิ้นที่เกินช่องแสดงเป็นป้าย "+N" แทน — ดูครบได้ในรายการ "สติกเกอร์จากเพื่อน" ด้านล่างการ์ด
+ * top: 'bottom' = ชิดขอบล่างการ์ด (คำนวณจากขนาดสติกเกอร์)
+ */
+const MOBILE_SAFE_SLOTS: { top: string; side: 'left' | 'right'; x: number }[] = [
+  { top: '0px', side: 'left', x: 0 },
+  { top: '0px', side: 'right', x: 0 },
+  { top: '60px', side: 'left', x: 18 },
+  { top: '60px', side: 'right', x: 18 },
+  { top: 'bottom', side: 'left', x: 0 },
+  { top: 'bottom', side: 'right', x: 0 },
+];
+
 /** สติกเกอร์ 1 ชิ้นที่ถูกแปะบนคำคม (มี placementId/fromName เมื่อรู้ว่าใครแปะ) */
 export type ScatterPiece = Pick<ShopSticker, 'id' | 'name' | 'imageUrl' | 'emoji'> & {
   placementId?: number;
@@ -1004,7 +1024,19 @@ export interface StickerRemoval {
  * การ์ดของตัวเอง (ส่ง removal) มีปุ่ม "ลบออก" พร้อมยืนยันก่อนหักแต้ม แบบเดียวกับลบฉายา
  * ใช้ในป๊อปอัปหนังสือรุ่นและหน้าละลายแต้ม: วางไว้ในกรอบนอกที่ไม่ตัดขอบ (relative) เพื่อให้ยื่นออกนอกการ์ดได้
  */
-export function StickerScatter({ pieces, removal }: { pieces?: ScatterPiece[]; removal?: StickerRemoval }) {
+export function StickerScatter({
+  pieces,
+  removal,
+  contained = false,
+  moreHref,
+}: {
+  pieces?: ScatterPiece[];
+  removal?: StickerRemoval;
+  /** true = จอเล็กกว่า lg วางสติกเกอร์เฉพาะช่องที่ไม่ทับข้อความ (ย่อลง ไม่ยื่นออกขอบ) · จอใหญ่ยื่นออกรอบการ์ดเหมือนเดิม — ใช้ในหน้าละลายแต้ม */
+  contained?: boolean;
+  /** (contained) ลิงก์ของป้าย "+N" บนมือถือ — พาไปรายการสติกเกอร์ทั้งหมด */
+  moreHref?: string;
+}) {
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
   const [confirmIdx, setConfirmIdx] = useState<number | null>(null);
   const [removingId, setRemovingId] = useState<number | null>(null);
@@ -1013,6 +1045,9 @@ export function StickerScatter({ pieces, removal }: { pieces?: ScatterPiece[]; r
 
   // แสดงครบทุกชิ้น (ใหม่สุดก่อน ตามที่ API เรียงมา) — เกิน 12 ช่องแรกใช้ตำแหน่งจากสูตร
   const shown = pieces;
+  // มือถือ (contained): วางได้เท่าจำนวนช่องปลอดภัย · ถ้าเกิน เว้นช่องสุดท้ายไว้ให้ป้าย "+N"
+  const mobileOverflow = contained && shown.length > MOBILE_SAFE_SLOTS.length;
+  const mobileVisible = mobileOverflow ? MOBILE_SAFE_SLOTS.length - 1 : MOBILE_SAFE_SLOTS.length;
 
   function close() {
     setActiveIdx(null);
@@ -1034,22 +1069,53 @@ export function StickerScatter({ pieces, removal }: { pieces?: ScatterPiece[]; r
 
   return (
     // --out: สัดส่วนที่ยื่นออกนอกการ์ด — มือถือการ์ดชิดขอบจอ ยื่นแค่ครึ่งเดียวไม่ให้หลุดจอ
-    <div className="pointer-events-none absolute inset-0 z-[5] [--out:0.45] sm:[--out:1]" aria-label="สติกเกอร์จากเพื่อน">
+    // contained: มือถือใช้ช่องปลอดภัย (MOBILE_SAFE_SLOTS) + ย่อ --sk · จอใหญ่ใช้ช่องเดิม — สลับด้วย CSS ล้วน (ไม่มีกระพริบตอนโหลด)
+    <div
+      className={`pointer-events-none absolute inset-0 z-[5] ${contained ? '[--sk:0.75] lg:[--sk:1]' : '[--out:0.45] sm:[--out:1]'}`}
+      aria-label="สติกเกอร์จากเพื่อน"
+    >
       {shown.map((piece, i) => {
         const slot = stickerSlot(i);
         const open = activeIdx === i || confirmIdx === i;
         const confirming = confirmIdx === i;
         const canRemove = Boolean(removal && piece.placementId);
         const below = parseFloat(slot.top) < 20; // แถวบนโชว์กล่องข้อมูลด้านล่าง ไม่ให้พ้นจอ
+        const m = contained && i < mobileVisible ? MOBILE_SAFE_SLOTS[i] : null;
+        const mBelow = m ? m.top !== 'bottom' : below;
+        const mSide = m ? m.side : slot.side;
+        // กล่องข้อมูล: มือถือ/จอใหญ่อาจคนละทิศ (ช่องต่างกัน) — เขียนคลาสเต็มทุกตัวให้ Tailwind หาเจอ
+        const tipPos = contained
+          ? `${mBelow ? 'top-full bottom-auto pt-1.5 pb-0' : 'bottom-full top-auto pb-1.5 pt-0'} ${
+              mSide === 'left' ? 'left-0 right-auto' : 'right-0 left-auto'
+            } ${below ? 'lg:top-full lg:bottom-auto lg:pt-1.5 lg:pb-0' : 'lg:bottom-full lg:top-auto lg:pb-1.5 lg:pt-0'} ${
+              slot.side === 'left' ? 'lg:left-0 lg:right-auto' : 'lg:right-0 lg:left-auto'
+            }`
+          : `${below ? 'top-full pt-1.5' : 'bottom-full pb-1.5'} ${slot.side === 'left' ? 'left-0' : 'right-0'}`;
         return (
           <div
             key={piece.placementId ?? `${piece.id}-${i}`}
-            className={`group pointer-events-auto absolute animate-shop-pop ${open ? 'z-20' : 'hover:z-20'}`}
-            style={{
-              top: slot.top,
-              [slot.side]: slot.x < 0 ? `calc(var(--out) * ${slot.x}px)` : slot.x,
-              animationDelay: `${i * 70}ms`,
-            }}
+            className={`group pointer-events-auto absolute animate-shop-pop ${open ? 'z-20' : 'hover:z-20'} ${
+              contained
+                ? `top-[var(--mt)] left-[var(--ml)] right-[var(--mr)] lg:top-[var(--dt)] lg:left-[var(--dl)] lg:right-[var(--dr)] ${m ? '' : 'max-lg:hidden'}`
+                : ''
+            }`}
+            style={
+              contained
+                ? ({
+                    '--mt': !m ? '0px' : m.top === 'bottom' ? `calc(100% - ${slot.size}px + 6px)` : m.top,
+                    '--ml': m && m.side === 'left' ? `${m.x}px` : 'auto',
+                    '--mr': m && m.side === 'right' ? `${m.x}px` : 'auto',
+                    '--dt': slot.top,
+                    '--dl': slot.side === 'left' ? `${slot.x}px` : 'auto',
+                    '--dr': slot.side === 'right' ? `${slot.x}px` : 'auto',
+                    animationDelay: `${i * 70}ms`,
+                  } as CSSProperties)
+                : {
+                    top: slot.top,
+                    [slot.side]: slot.x < 0 ? `calc(var(--out) * ${slot.x}px)` : slot.x,
+                    animationDelay: `${i * 70}ms`,
+                  }
+            }
           >
             <button
               type="button"
@@ -1064,7 +1130,7 @@ export function StickerScatter({ pieces, removal }: { pieces?: ScatterPiece[]; r
               <span
                 className="block transition-transform duration-200 group-hover:scale-125 group-focus-within:scale-125"
                 style={{
-                  transform: `rotate(${slot.rot}deg)`,
+                  transform: contained ? `rotate(${slot.rot}deg) scale(var(--sk))` : `rotate(${slot.rot}deg)`,
                   // ขอบขาวแบบสติกเกอร์ไดคัท
                   filter:
                     'drop-shadow(1.5px 0 0 #fff) drop-shadow(-1.5px 0 0 #fff) drop-shadow(0 1.5px 0 #fff) drop-shadow(0 -1.5px 0 #fff) drop-shadow(0 2px 2px rgba(15,23,42,0.18))',
@@ -1077,9 +1143,9 @@ export function StickerScatter({ pieces, removal }: { pieces?: ScatterPiece[]; r
             {/* กล่องข้อมูล: ชื่อ · คนแปะ · (การ์ดตัวเอง) ปุ่มลบ — ใช้ padding แทน margin ให้เลื่อนเมาส์จากสติกเกอร์เข้ากล่องได้ไม่หลุด */}
             <div
               role="tooltip"
-              className={`absolute ${below ? 'top-full pt-1.5' : 'bottom-full pb-1.5'} ${
-                slot.side === 'left' ? 'left-0' : 'right-0'
-              } transition-opacity ${open ? 'visible opacity-100' : 'invisible opacity-0 group-hover:visible group-hover:opacity-100'}`}
+              className={`absolute ${tipPos} transition-opacity ${
+                open ? 'visible opacity-100' : 'invisible opacity-0 group-hover:visible group-hover:opacity-100'
+              }`}
             >
               <div className="w-max max-w-[220px] rounded-2xl bg-slate-900 px-3 py-2 text-left text-xs text-white">
                 <p className="font-bold">{piece.name}</p>
@@ -1135,6 +1201,17 @@ export function StickerScatter({ pieces, removal }: { pieces?: ScatterPiece[]; r
           </div>
         );
       })}
+
+      {/* มือถือ: สติกเกอร์เกินช่องปลอดภัย → ป้าย "+N" ที่มุมล่างขวา (แทนการแปะทับคำคม) */}
+      {mobileOverflow && (
+        <a
+          href={moreHref ?? '#'}
+          aria-label={`สติกเกอร์อีก ${shown.length - mobileVisible} ชิ้น — ดูทั้งหมด`}
+          className="pointer-events-auto absolute -bottom-1.5 right-1 z-10 flex min-h-9 min-w-9 items-center justify-center rounded-full border-2 border-white bg-pink-500 px-2.5 text-xs font-extrabold text-white shadow-md lg:hidden"
+        >
+          +{shown.length - mobileVisible}
+        </a>
+      )}
     </div>
   );
 }

@@ -31,7 +31,7 @@ export function LeaderboardWidget({ entries }: LeaderboardWidgetProps) {
           <Trophy className="h-4 w-4 text-amber-500" />
           <span>ศิษย์เก่าดีเด่น Top 3</span>
         </h3>
-        <Link href="/hall-of-fame" className="text-xs font-medium text-amber-600 hover:underline">
+        <Link href="/hall-of-fame" className="-my-2.5 -mr-2 inline-flex min-h-9 items-center px-2 text-xs font-medium text-amber-600 hover:underline">
           ดูทั้งหมด
         </Link>
       </div>

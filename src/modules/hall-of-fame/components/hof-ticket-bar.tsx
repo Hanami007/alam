@@ -65,7 +65,8 @@ export function HofTicketBar({
               </div>
               <div className={`min-w-0 flex-1 px-2 py-1.5 sm:px-3 sm:py-2 ${usedName ? 'sm:pr-[72px]' : ''}`}>
                 <p className="truncate text-[12.5px] font-bold sm:text-[13.5px]">{title}</p>
-                <p className="truncate text-[11px] opacity-90 sm:text-xs">{sub}</p>
+                {/* คำแนะนำต้องอ่านครบบนจอแคบ — ให้ขึ้น 2 บรรทัดแทนการตัด "…" */}
+                <p className="line-clamp-2 break-words text-[11px] leading-snug opacity-90 sm:text-xs">{sub}</p>
               </div>
               {usedName && (
                 <span className="absolute right-2.5 top-1/2 hidden -translate-y-1/2 -rotate-[10deg] rounded-md border-2 border-emerald-500 bg-white px-1.5 text-[11px] font-extrabold text-emerald-600 sm:block">

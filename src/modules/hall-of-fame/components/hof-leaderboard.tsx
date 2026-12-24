@@ -89,11 +89,12 @@ export function HofLeaderboard({ candidates, me, isOpen, gens, scope, onScope, o
               aria-label="ดูอันดับในรุ่นอื่น"
               value={typeof scope === 'number' ? String(scope) : ''}
               onChange={(e) => e.target.value && onScope(Number(e.target.value))}
-              className={`h-[33px] cursor-pointer rounded-full border px-2.5 text-[12.5px] font-semibold ${
+              className={`h-9 lg:h-[33px] cursor-pointer rounded-full border px-3 text-[13px] lg:text-[12.5px] font-semibold ${
                 typeof scope === 'number' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-600'
               }`}
             >
-              <option value="">รุ่นอื่น ▾</option>
+              {/* ไม่ใส่ ▾ ในข้อความ — select มีลูกศรของตัวเองอยู่แล้ว (เคยขึ้นลูกศรซ้อน 2 อัน) */}
+              <option value="">รุ่นอื่น</option>
               {otherGens.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.label}
@@ -264,7 +265,7 @@ export function HofLeaderboard({ candidates, me, isOpen, gens, scope, onScope, o
             )}
             <div className="mt-auto flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs text-slate-500">
               <span>{zero ? `อีก ${zero} คนยังไม่มีโหวต` : 'ทุกคนมีโหวตแล้ว'}</span>
-              <button type="button" onClick={onSeeAll} className="cursor-pointer font-bold text-violet-700 hover:underline">
+              <button type="button" onClick={onSeeAll} className="-my-2.5 inline-flex min-h-[36px] cursor-pointer items-center px-1 font-bold text-violet-700 hover:underline">
                 ดูทุกคนใน{name} →
               </button>
             </div>
@@ -281,7 +282,7 @@ function ScopeChip({ active, mine, onClick, children }: { active: boolean; mine?
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`h-[33px] cursor-pointer rounded-full border px-3 text-[12.5px] font-semibold transition-colors ${
+      className={`h-9 lg:h-[33px] cursor-pointer rounded-full border px-3 text-[12.5px] font-semibold transition-colors ${
         active
           ? mine
             ? 'border-violet-600 bg-violet-600 text-white'

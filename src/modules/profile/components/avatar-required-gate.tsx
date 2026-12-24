@@ -143,9 +143,9 @@ export function AvatarRequiredGate({
             type="button"
             onClick={onLogout}
             disabled={saving || saved}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer disabled:opacity-50"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-xs font-semibold text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer disabled:opacity-50"
           >
-            <LogOut className="h-3.5 w-3.5" />
+            <LogOut className="h-3.5 w-3.5" aria-hidden />
             ออกจากระบบ
           </button>
         </div>

@@ -330,7 +330,7 @@ export function AdminStats({ onNavigate }: { onNavigate?: (tab: AdminTab) => voi
     return (
       <div className="space-y-4">
         <div className="h-40 animate-pulse rounded-[28px] bg-indigo-100/60" />
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {[0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-[20px] bg-slate-100" />)}
         </div>
         <p className="flex items-center justify-center gap-2 py-4 text-xs text-slate-400">
@@ -454,7 +454,7 @@ export function AdminStats({ onNavigate }: { onNavigate?: (tab: AdminTab) => voi
       </section>
 
       {/* ── งานค้าง ───────────────────────────────────────────────────── */}
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <AttentionChip icon={UserCheck} label="สมาชิกรออนุมัติ" value={m.pending} onClick={onNavigate && (() => onNavigate('users'))} />
         <AttentionChip icon={Flag} label="รายงานเนื้อหา" value={stats.moderation.pendingReports} onClick={onNavigate && (() => onNavigate('reports'))} />
       </div>
@@ -476,7 +476,7 @@ export function AdminStats({ onNavigate }: { onNavigate?: (tab: AdminTab) => voi
       {/* ── ข้อมูลศิษย์เก่า ───────────────────────────────────────────── */}
       <div className="space-y-3">
         <SectionTitle icon={MapPin} title="ข้อมูลศิษย์เก่า" caption="นับเฉพาะสมาชิกที่อนุมัติแล้ว" />
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Card title="สมาชิกตามรุ่น" subtitle="เรียงตามรุ่น">
             <VBarChart items={stats.byGeneration} sort="none" stripPrefix="รุ่น " axisLabel="รุ่น" />
           </Card>
@@ -490,7 +490,7 @@ export function AdminStats({ onNavigate }: { onNavigate?: (tab: AdminTab) => voi
             <VBarChart items={stats.workLocations} empty="ยังไม่มีใครกรอกที่ทำงาน" />
           </Card>
         </div>
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Card title="บริษัท / องค์กรที่มีศิษย์เก่ามากที่สุด" subtitle="5 อันดับแรก">
             {stats.topCompanies.length === 0 ? (
               <Empty text="ยังไม่มีใครกรอกที่ทำงาน" />

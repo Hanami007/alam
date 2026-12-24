@@ -47,6 +47,11 @@ interface GalleryGridProps {
 
 type FilterType = 'generation' | 'year';
 
+/** "รุ่น 25 (ปี 2565)" — ไม่มีปี (เช่นข้อมูลรุ่นยังโหลดไม่เสร็จ) ไม่ต้องใส่วงเล็บว่าง "รุ่น 25 ()" */
+function withYearLabel(label: string, yearLabel?: string | null) {
+  return yearLabel ? `${label} (${yearLabel})` : label;
+}
+
 export function GalleryGrid({
   currentUserId,
   allUsers = [],
@@ -374,7 +379,7 @@ export function GalleryGrid({
       {/* ─── ทำเนียบรุ่น: DYNAMIC PARSER & YEARBOOK GRID WITH LOCK QUIZ ── */}
       {/* ───────────────────────────────────────────────────────────────── */}
       {(
-        <div className="grid gap-6 lg:grid-cols-[minmax(260px,22%)_minmax(0,1fr)]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(260px,22%)_minmax(0,1fr)]">
           {/* ─── LEFT: Synology FileStation Folder Tree Sidebar ───────────── */}
           <div className="rounded-[28px] border border-slate-200/90 bg-white p-4 shadow-card h-fit space-y-3">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 text-xs font-bold text-slate-700">
@@ -409,6 +414,12 @@ export function GalleryGrid({
               <p className="text-xs text-slate-400 px-1 py-2">ยังไม่มีคลังภาพทำเนียบรุ่นในระบบ</p>
             ) : (
             <div className="space-y-1 max-h-[640px] overflow-y-auto pr-1 scrollbar-thin text-xs">
+              {/* ยังไม่มีโฟลเดอร์ (กำลังโหลด/คลังว่าง) — เดิมเป็นกล่องขาวว่างเปล่า */}
+              {visibleGenerations.length === 0 && (
+                <p className="px-1 py-2 text-xs text-slate-400">
+                  {catalogLoading ? 'กำลังโหลดโฟลเดอร์รูปภาพ…' : 'ยังไม่มีโฟลเดอร์รูปภาพ'}
+                </p>
+              )}
               {visibleGenerations.map((genInfo) => {
                 const isSelected = selectedGen === genInfo.generationLabel;
                 const isExpanded = !!expandedGens[genInfo.generationLabel];
@@ -449,7 +460,7 @@ export function GalleryGrid({
                           <Folder className="h-4 w-4 text-amber-500 shrink-0" />
                         )}
 
-                        <span className="truncate">{genInfo.generationLabel} ({genInfo.yearLabel})</span>
+                        <span className="truncate">{withYearLabel(genInfo.generationLabel, genInfo.yearLabel)}</span>
                       </div>
 
                       {isAdmin ? (
@@ -526,7 +537,7 @@ export function GalleryGrid({
                     </span>
                     <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
                     <span className="inline-flex items-center gap-1 rounded-xl bg-indigo-50 px-2.5 py-1 text-xs font-extrabold text-indigo-700 border border-indigo-100">
-                      <Folder className="h-3.5 w-3.5" aria-hidden /> {selectedGen} ({activeGenObj?.yearLabel})
+                      <Folder className="h-3.5 w-3.5" aria-hidden /> {withYearLabel(selectedGen, activeGenObj?.yearLabel)}
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 mt-1">
@@ -677,7 +688,7 @@ export function GalleryGrid({
                   </div>
                   <div>
                     <h3 className="text-base sm:text-lg font-bold text-slate-900">
-                      ทำเนียบ{selectedGen} ({activeGenObj.yearLabel}) ยังเปิดดูไม่ได้
+                      ทำเนียบ{withYearLabel(selectedGen, activeGenObj.yearLabel)} ยังเปิดดูไม่ได้
                     </h3>
                     <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
                       {canManageQuiz
@@ -697,7 +708,7 @@ export function GalleryGrid({
                   </div>
                   <div>
                     <h3 className="text-base sm:text-lg font-bold text-slate-900">
-                      ตอบคำถามเพื่อดูภาพทำเนียบ{selectedGen} ({activeGenObj.yearLabel})
+                      ตอบคำถามเพื่อดูภาพทำเนียบ{withYearLabel(selectedGen, activeGenObj.yearLabel)}
                     </h3>
                     <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
                       ภาพทำเนียบเปิดให้คนที่ตอบคำถามประจำรุ่นถูกเท่านั้น
@@ -776,7 +787,7 @@ export function GalleryGrid({
                           onClick={() => {
                             if (isCurrentGenUnlocked) {
                               setLightbox({
-                                title: `${photo.generationLabel} (${photo.yearLabel})`,
+                                title: withYearLabel(photo.generationLabel, photo.yearLabel),
                                 subtitle: `ทำเนียบรุ่นภาควิชาวิทยาการคอมพิวเตอร์ แม่โจ้`,
                                 year: photo.year,
                                 image: photo.photoUrl,

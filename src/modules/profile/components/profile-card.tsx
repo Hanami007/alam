@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { sizedSrc } from '@/lib/image-src';
 import {
   Briefcase, GraduationCap, ImageIcon, Sparkles, Mail, MapPin, BadgeCheck, Vote,
@@ -86,6 +86,11 @@ export function ProfileCard({
   lookupOptions, onSaveProfile,
 }: ProfileCardProps) {
   const [activeTab, setActiveTab] = useState<ProfileTab>('overview');
+  const tabRefs = useRef<Partial<Record<ProfileTab, HTMLButtonElement | null>>>({});
+  // แถบแท็บเลื่อนแนวนอนบนมือถือ — เลื่อนแท็บที่เลือกให้อยู่ในจอเสมอ
+  useEffect(() => {
+    tabRefs.current[activeTab]?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  }, [activeTab]);
   const [albumCounts, setAlbumCounts] = useState(initialAlbumCounts ?? { tagged: 0, unlocked: 0 });
   const handleAlbumCounts = useCallback((tagged: number, unlocked: number) => setAlbumCounts({ tagged, unlocked }), []);
   useEffect(() => {
@@ -356,26 +361,41 @@ export function ProfileCard({
       {/* ─── 1. PAGE HEADER ─── */}
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">โปรไฟล์ของฉัน</h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">จัดการข้อมูลส่วนตัว ความเป็นส่วนตัวบนแผนที่ และคลังภาพความทรงจำ</p>
+          {/* ดูโปรไฟล์คนอื่น (/profile/[id]) ห้ามขึ้น "ของฉัน" และไม่อ้างว่าจัดการข้อมูลของเขาได้ */}
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight break-words">
+            {isOwner ? 'โปรไฟล์ของฉัน' : `โปรไฟล์ของ ${user?.nickname || user?.name || 'สมาชิก'}`}
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            {isOwner
+              ? 'จัดการข้อมูลส่วนตัว ความเป็นส่วนตัวบนแผนที่ และคลังภาพความทรงจำ'
+              : 'ข้อมูลที่เจ้าของโปรไฟล์เลือกเปิดให้สมาชิกเห็น และกิจกรรมในเครือข่าย'}
+          </p>
         </div>
         {isOwner && onSaveProfile && (
           <button
             type="button"
             onClick={openEditModal}
-            className="inline-flex items-center gap-1.5 shrink-0 rounded-2xl bg-indigo-600 px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm hover:bg-indigo-700 transition-colors cursor-pointer"
+            className="inline-flex min-h-[40px] items-center gap-1.5 shrink-0 rounded-2xl bg-indigo-600 px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm hover:bg-indigo-700 transition-colors cursor-pointer"
           >
             <Edit3 className="h-4 w-4" />
+            {/* มือถือเป็นปุ่มไอคอนอย่างเดียว — ให้โปรแกรมอ่านหน้าจอรู้ชื่อปุ่ม */}
+            <span className="sr-only sm:hidden">แก้ไขโปรไฟล์</span>
             <span className="hidden sm:inline">แก้ไขข้อมูล</span>
           </button>
         )}
       </div>
 
       {/* ─── 2. TAB NAVIGATION BAR ─── */}
-      <div className="bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/80 shadow-xs grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+      {/* มือถือ: แถวเดียวเลื่อนแนวนอน (ไม่ตัดเป็น 2 แถวไม่เท่ากัน) · sm+: กริดเต็มความกว้างเหมือนเดิม */}
+      <div
+        role="tablist"
+        aria-label="ส่วนของโปรไฟล์"
+        className="bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/80 shadow-xs flex gap-1.5 overflow-x-auto snap-x snap-mandatory scroll-px-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-flow-col sm:auto-cols-fr sm:overflow-visible"
+      >
         {[
           { id: 'overview' as const, label: 'ข้อมูลส่วนตัว', icon: UserIcon },
-          { id: 'privacy' as const, label: 'ความเป็นส่วนตัว', icon: Shield },
+          // การตั้งค่าความเป็นส่วนตัวเป็นของเจ้าของเท่านั้น — คนอื่นกดสวิตช์ได้แต่ไม่มีความหมาย (API ผูกกับผู้ล็อกอิน)
+          { id: 'privacy' as const, label: 'ความเป็นส่วนตัว', icon: Shield, ownerOnly: true },
           {
             id: 'gallery' as const,
             label: 'อัลบั้มของฉัน',
@@ -392,7 +412,7 @@ export function ProfileCard({
             badge: `${lifetimePoints}`,
           },
         ]
-          // อัลบั้มเป็นของส่วนตัว — ดูโปรไฟล์คนอื่นไม่เห็นแท็บนี้
+          // อัลบั้ม/ความเป็นส่วนตัวเป็นของส่วนตัว — ดูโปรไฟล์คนอื่นไม่เห็นแท็บเหล่านี้
           .filter((tab) => !('ownerOnly' in tab) || isOwner)
           .map((tab) => {
           const Icon = tab.icon;
@@ -400,17 +420,20 @@ export function ProfileCard({
           return (
             <button
               key={tab.id}
+              ref={(el) => { tabRefs.current[tab.id] = el; }}
               type="button"
+              role="tab"
+              aria-selected={isActive}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex min-w-0 items-center justify-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer text-center ${
+              className={`flex shrink-0 snap-start whitespace-nowrap min-h-[40px] items-center justify-center gap-1.5 sm:gap-2 px-3 py-2.5 sm:min-w-0 sm:shrink rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 cursor-pointer text-center ${
                 isActive
                   ? 'bg-white text-indigo-900 shadow-sm shadow-indigo-950/5 scale-[1.01]'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
               }`}
             >
               <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-indigo-600' : 'text-slate-400'}`} />
-              {/* ชื่อเต็มยาวเกินช่องบนมือถือ (2 คอลัมน์) จนถูกตัดเป็น "อัลบั้มของ…" — ใช้ชื่อสั้นแทน */}
-              <span className="truncate sm:hidden">{'shortLabel' in tab ? tab.shortLabel : tab.label}</span>
+              {/* มือถือใช้ชื่อสั้น ให้แถวแท็บสั้นที่สุด */}
+              <span className="sm:hidden">{'shortLabel' in tab ? tab.shortLabel : tab.label}</span>
               <span className="truncate hidden sm:inline">{tab.label}</span>
               {tab.badge && (
                 <span
@@ -582,7 +605,7 @@ export function ProfileCard({
                           type="button"
                           disabled={isSavingStatus}
                           onClick={() => handleChangeStudentStatus('studying')}
-                          className="mt-1.5 text-[11px] text-slate-400 underline underline-offset-2 hover:text-slate-600 disabled:opacity-50"
+                          className="-mx-1 mt-0.5 inline-flex min-h-[36px] items-center px-1 text-left text-[11px] text-slate-400 underline underline-offset-2 hover:text-slate-600 disabled:opacity-50"
                         >
                           ยังไม่จบ? เปลี่ยนกลับเป็นนักศึกษาปัจจุบัน
                         </button>

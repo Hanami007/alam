@@ -126,7 +126,7 @@ export function MyAlbum({ onCountsChange }: { onCountsChange?: (tagged: number, 
           <h3 className="flex items-center gap-2 text-sm font-bold text-amber-900">
             <Tag className="h-4 w-4" /> มีคนแท็กคุณ {data.pendingTags.length} รูป — ยืนยันว่าเป็นคุณไหม?
           </h3>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {data.pendingTags.map((p) => (
               <div key={p.tagId} className="flex gap-3 rounded-2xl border border-amber-100 bg-white p-3">
                 <button type="button" onClick={() => setViewing({ imageUrl: p.imageUrl, caption: photoCaption(p) })} className="shrink-0">
@@ -162,7 +162,7 @@ export function MyAlbum({ onCountsChange }: { onCountsChange?: (tagged: number, 
         </section>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,260px)_1fr]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,260px)_1fr]">
         {/* 2. รูปทำเนียบ */}
         <Section icon={UserRound} title="รูปทำเนียบของฉัน" subtitle="หาจากคลังภาพอัตโนมัติด้วยรหัสนักศึกษา">
           {data.portrait ? (

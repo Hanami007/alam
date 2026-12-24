@@ -34,8 +34,9 @@ export function PrivacyToggle({
       }
       disabled={disabled}
       onClick={() => onChange(!visible)}
-      className={`inline-flex items-center gap-1 rounded-full border font-bold transition-colors cursor-pointer disabled:opacity-50 ${
-        size === 'md' ? 'px-3 py-1.5 text-xs' : 'px-2 py-0.5 text-[10px]'
+      // before: ขยายพื้นที่แตะรอบปุ่มให้สูง ~36px บนมือถือ โดยหน้าตาปุ่มยังเล็กเท่าเดิม
+      className={`relative inline-flex items-center gap-1 rounded-full border font-bold transition-colors cursor-pointer disabled:opacity-50 before:absolute before:-inset-x-1 before:content-[''] ${
+        size === 'md' ? 'px-3 py-1.5 text-xs before:-inset-y-1' : 'px-2 py-0.5 text-[10px] before:-inset-y-[7px]'
       } ${
         visible
           ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25'

@@ -25,7 +25,7 @@ export function GalleryWidget({ unlockedGenerations, userGeneration }: GalleryWi
           <ImageIcon className="h-4 w-4 text-purple-400" />
           <span>คลังภาพเก่า</span>
         </h3>
-        <Link href="/gallery" className="text-xs font-medium text-pink-500 hover:underline">
+        <Link href="/gallery" className="-my-2.5 -mr-2 inline-flex min-h-9 items-center px-2 text-xs font-medium text-pink-500 hover:underline">
           ดูทั้งหมด
         </Link>
       </div>

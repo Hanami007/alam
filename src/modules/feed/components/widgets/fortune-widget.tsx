@@ -19,7 +19,7 @@ export function FortuneWidget({ fortuneText, isSpinning, onSpin }: FortuneWidget
         <button
           onClick={onSpin}
           disabled={isSpinning}
-          className="rounded-full bg-purple-100 px-2.5 py-1 text-xs font-bold text-purple-700 hover:bg-purple-200 transition-colors flex items-center gap-1 active:scale-95"
+          className="relative rounded-full bg-purple-100 px-2.5 py-1 text-xs font-bold text-purple-700 hover:bg-purple-200 transition-colors flex items-center gap-1 active:scale-95 after:absolute after:-inset-x-1 after:-inset-y-1.5"
         >
           <Dices className={`h-3 w-3 ${isSpinning ? 'animate-spin' : ''}`} />
           <span>สุ่มดวง</span>

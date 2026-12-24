@@ -155,7 +155,7 @@ export function StickerManager() {
       </p>
 
       {/* เพิ่มสติกเกอร์ */}
-      <div className="grid gap-3 rounded-2xl bg-slate-50/80 p-4 sm:grid-cols-[auto_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-2xl bg-slate-50/80 p-4 sm:grid-cols-[auto_minmax(0,1fr)]">
         <button
           type="button"
           onClick={() => fileRef.current?.click()}

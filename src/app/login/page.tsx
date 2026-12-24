@@ -132,12 +132,18 @@ function LoginForm() {
       <form onSubmit={handleLogin} className="space-y-4">
         {/* Student ID / Email Input */}
         <div className="space-y-1.5">
-          <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+          <label htmlFor="login-identifier" className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
             <User className="h-3.5 w-3.5 text-indigo-600" /> รหัสนักศึกษา / อีเมล
           </label>
           <div className="relative">
             <input
+              id="login-identifier"
+              name="username"
               type="text"
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
               placeholder="กรอกรหัสนักศึกษา หรืออีเมลที่ใช้สมัคร"
@@ -149,12 +155,15 @@ function LoginForm() {
 
         {/* Password Input */}
         <div className="space-y-1.5">
-          <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+          <label htmlFor="login-password" className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
             <Lock className="h-3.5 w-3.5 text-indigo-600" /> รหัสผ่าน
           </label>
           <div className="relative">
             <input
+              id="login-password"
+              name="password"
               type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="กรอกรหัสผ่านของคุณ"
@@ -164,7 +173,9 @@ function LoginForm() {
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 transition-colors"
+              aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+              aria-pressed={showPassword}
+              className="absolute right-1 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 transition-colors"
             >
               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
@@ -197,7 +208,7 @@ function LoginForm() {
           ยังไม่มีบัญชีสมาชิกใช่หรือไม่?{' '}
           <Link
             href="/register"
-            className="font-bold text-indigo-600 hover:text-indigo-800 underline transition-colors"
+            className="inline-flex min-h-[36px] items-center px-1 font-bold text-indigo-600 hover:text-indigo-800 underline transition-colors"
           >
             สมัครสมาชิกใหม่ที่นี่
           </Link>

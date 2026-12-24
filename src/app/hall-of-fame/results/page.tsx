@@ -231,7 +231,7 @@ export default function HofResultsPage() {
         <div>
           <Link
             href="/hall-of-fame"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-800 transition-colors mb-3"
+            className="-mt-2.5 mb-0.5 inline-flex min-h-[36px] items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-800 transition-colors"
           >
             <ArrowLeft className="h-3.5 w-3.5" /> กลับไปยัง Hall of Fame
           </Link>

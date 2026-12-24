@@ -41,14 +41,14 @@ export function BirthdayWidget({ alumni, wishedIds, onSendWish, dateLabel }: Bir
         alumni.map((item) => (
           <div
             key={item.id}
-            className="flex items-center justify-between rounded-2xl border border-pink-100/60 bg-white p-2 shadow-2xs hover:border-pink-200 transition-all"
+            className="flex items-center justify-between gap-2 rounded-2xl border border-pink-100/60 bg-white p-2 shadow-2xs hover:border-pink-200 transition-all"
           >
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-pink-400 to-rose-400 font-bold text-white text-xs shadow-2xs">
                 {item.avatar}
               </div>
-              <div>
-                <p className="text-xs font-bold text-slate-800">{item.name}</p>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-800 break-words">{item.name}</p>
                 <p className="flex items-center gap-1 text-xs text-slate-400">{item.gen} • <Cake className="h-3.5 w-3.5" aria-hidden /> {item.date}</p>
               </div>
             </div>
@@ -56,7 +56,7 @@ export function BirthdayWidget({ alumni, wishedIds, onSendWish, dateLabel }: Bir
             <button
               onClick={(e) => onSendWish(item.id, e)}
               disabled={wishedIds[item.id]}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold transition-all ${wishedIds[item.id]
+              className={`relative shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold transition-all after:absolute after:-inset-x-1 after:-inset-y-2 ${wishedIds[item.id]
                   ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
                   : 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-2xs hover:opacity-90 active:scale-95'
                 }`}
