@@ -28,6 +28,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { InstallAppDialog } from '@/components/pwa/install-app-dialog';
+import { promptInstall, useInstallState } from '@/components/pwa/install-prompt';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { ResearchTracker } from './research-tracker';
@@ -200,6 +201,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [avatarOpen, setAvatarOpen] = useState(false);
   // คู่มือ "เพิ่มไปยังหน้าจอโฮม" (PWA)
   const [installOpen, setInstallOpen] = useState(false);
+  const { installed: appInstalled } = useInstallState();
+  // กดครั้งเดียว: เบราว์เซอร์ที่สั่งติดตั้งจากเว็บได้ (Android Chrome, Edge ฯลฯ) เด้งหน้าต่างติดตั้งของเบราว์เซอร์เลย
+  // ที่เหลือ (iPhone, LINE, Firefox) เปิดคู่มือ — ต้องเรียกตรงจาก onClick เพราะเบราว์เซอร์ต้องการ user gesture
+  async function openInstall() {
+    if ((await promptInstall()) === 'unavailable') setInstallOpen(true);
+  }
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -725,17 +732,19 @@ export function AppShell({ children }: { children: ReactNode }) {
                           จัดการระบบ Admin
                         </Link>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAvatarOpen(false);
-                          setInstallOpen(true);
-                        }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-foreground transition-colors hover:bg-primary-light hover:text-primary font-medium cursor-pointer"
-                      >
-                        <Smartphone className="h-4 w-4 text-primary" />
-                        เพิ่มไปยังหน้าจอโฮม
-                      </button>
+                      {!appInstalled && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAvatarOpen(false);
+                            void openInstall();
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-foreground transition-colors hover:bg-primary-light hover:text-primary font-medium cursor-pointer"
+                        >
+                          <Smartphone className="h-4 w-4 text-primary" />
+                          เพิ่มไปยังหน้าจอโฮม
+                        </button>
+                      )}
                     </div>
 
                     <div className="pt-1">
@@ -873,17 +882,19 @@ export function AppShell({ children }: { children: ReactNode }) {
                         จัดการระบบ Admin
                       </Link>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAvatarOpen(false);
-                        setInstallOpen(true);
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-white hover:bg-white/20 transition-colors font-medium cursor-pointer"
-                    >
-                      <Smartphone className="h-4 w-4 text-indigo-200" />
-                      เพิ่มไปยังหน้าจอโฮม
-                    </button>
+                    {!appInstalled && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAvatarOpen(false);
+                          void openInstall();
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-white hover:bg-white/20 transition-colors font-medium cursor-pointer"
+                      >
+                        <Smartphone className="h-4 w-4 text-indigo-200" />
+                        เพิ่มไปยังหน้าจอโฮม
+                      </button>
+                    )}
                     <button
                       onClick={() => {
                         setAvatarOpen(false);
@@ -960,15 +971,17 @@ export function AppShell({ children }: { children: ReactNode }) {
                       </Link>
                     );
                   })}
-                <button
-                  type="button"
-                  onClick={() => setInstallOpen(true)}
-                  className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-border bg-card px-4 text-sm font-semibold text-foreground transition-colors hover:bg-slate-50 cursor-pointer"
-                >
-                  <Smartphone className="h-5 w-5 text-indigo-500" aria-hidden />
-                  <span className="flex-1 text-left">เพิ่มไปยังหน้าจอโฮม</span>
-                  <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
-                </button>
+                {!appInstalled && (
+                  <button
+                    type="button"
+                    onClick={() => void openInstall()}
+                    className="flex min-h-12 w-full items-center gap-3 rounded-2xl border border-border bg-card px-4 text-sm font-semibold text-foreground transition-colors hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Smartphone className="h-5 w-5 text-indigo-500" aria-hidden />
+                    <span className="flex-1 text-left">เพิ่มไปยังหน้าจอโฮม</span>
+                    <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleLogout}

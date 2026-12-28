@@ -1,55 +1,18 @@
 'use client';
 
-import { useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import { CheckCircle2, EllipsisVertical, Info, Share, SquarePlus, X } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
+import { promptInstall, useInstallState } from './install-prompt';
 
 /**
  * คู่มือ "เพิ่มไปยังหน้าจอโฮม" (ติดตั้งเว็บเป็นไอคอนแอป) — manifest อยู่ที่ app/manifest.ts
+ * ปุ่มในเมนู/แถบหน้าฟีดเรียก promptInstall() ก่อน เปิดหน้าต่างนี้เมื่อเบราว์เซอร์สั่งติดตั้งจากเว็บไม่ได้ (install-prompt.ts)
  *
  * - Android/Chrome (และ Edge/Chrome บนคอม) ส่ง event beforeinstallprompt มา → มีปุ่ม "ติดตั้งแอป" กดทีเดียว
  * - iPhone/iPad ไม่มี event นี้ ต้องทำเองผ่านปุ่มแชร์ของ Safari → แสดงขั้นตอน
  * - เปิดจากแอป LINE/Facebook/Instagram ติดตั้งไม่ได้ ต้องเปิดในเบราว์เซอร์ก่อน → เตือนไว้บนสุด
  */
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
-}
-
-// beforeinstallprompt ยิงครั้งเดียวตอนโหลดหน้า — ต้องดักไว้ตั้งแต่ตอน import (app-shell import ไฟล์นี้ทุกหน้า)
-// ไม่ preventDefault: ให้เบราว์เซอร์แสดงแถบชวนติดตั้งของตัวเองได้ตามปกติ แค่เก็บ event ไว้ใช้กับปุ่มของเรา
-let deferredPrompt: BeforeInstallPromptEvent | null = null;
-const promptListeners = new Set<() => void>();
-if (typeof window !== 'undefined') {
-  window.addEventListener('beforeinstallprompt', (e) => {
-    deferredPrompt = e as BeforeInstallPromptEvent;
-    promptListeners.forEach((l) => l());
-  });
-  window.addEventListener('appinstalled', () => {
-    deferredPrompt = null;
-    promptListeners.forEach((l) => l());
-  });
-}
-
-function subscribePrompt(listener: () => void) {
-  promptListeners.add(listener);
-  return () => promptListeners.delete(listener);
-}
-
-function subscribeStandalone(listener: () => void) {
-  const mq = window.matchMedia('(display-mode: standalone)');
-  mq.addEventListener('change', listener);
-  return () => mq.removeEventListener('change', listener);
-}
-
-function isStandaloneNow() {
-  return (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    // Safari บน iOS ใช้ navigator.standalone แทน display-mode
-    Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
-  );
-}
 
 type Platform = 'ios' | 'android';
 const PLATFORMS: readonly Platform[] = ['ios', 'android'];
@@ -107,24 +70,16 @@ export function InstallAppDialog({ onClose }: { onClose: () => void }) {
   }
   const [installing, setInstalling] = useState(false);
   const [promptFailed, setPromptFailed] = useState(false);
-  const installEvent = useSyncExternalStore(subscribePrompt, () => deferredPrompt, () => null);
-  const standalone = useSyncExternalStore(subscribeStandalone, isStandaloneNow, () => false);
+  const { canPrompt, standalone } = useInstallState();
   const inApp = inAppBrowserName(ua);
 
   async function install() {
-    if (!installEvent) return;
     setInstalling(true);
-    try {
-      await installEvent.prompt();
-      const { outcome } = await installEvent.userChoice;
-      if (outcome === 'accepted') onClose();
-    } catch {
-      // event ใช้ได้ครั้งเดียว (หรือเบราว์เซอร์แสดงแถบของตัวเองไปแล้ว) — ให้ทำตามขั้นตอนด้านล่างแทน
-      setPromptFailed(true);
-    } finally {
-      deferredPrompt = null;
-      setInstalling(false);
-    }
+    const outcome = await promptInstall();
+    setInstalling(false);
+    if (outcome === 'accepted') onClose();
+    // ใช้ไม่ได้ (event ถูกใช้ไปแล้ว/เบราว์เซอร์ไม่ยอม) — ให้ทำตามขั้นตอนด้านล่างแทน
+    else if (outcome === 'unavailable') setPromptFailed(true);
   }
 
   const guide = STEPS[platform];
@@ -184,7 +139,8 @@ export function InstallAppDialog({ onClose }: { onClose: () => void }) {
                   </p>
                 )}
 
-                {installEvent && !promptFailed && (
+                {/* promptInstall ล้าง event ทันทีที่กด — คงปุ่มไว้ระหว่างรอหน้าต่างของเบราว์เซอร์ */}
+                {(canPrompt || installing) && !promptFailed && (
                   <button
                     type="button"
                     onClick={install}

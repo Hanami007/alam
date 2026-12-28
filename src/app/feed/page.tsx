@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { FeedList, FEED_PAGE } from '@/modules/feed/components/feed-list';
 import { AppShell } from '@/components/layout/app-shell';
+import { InstallAppBanner } from '@/components/pwa/install-app-banner';
 import { api } from '@/lib/api-client';
 import { Sparkles } from 'lucide-react';
 
@@ -70,6 +71,8 @@ export default function FeedPage() {
 
   return (
     <AppShell>
+      {/* มือถือ: ชวนติดตั้งแอปไว้บนหน้าจอ (ซ่อนเองเมื่อติดตั้งแล้ว/กดปิด) */}
+      <InstallAppBanner />
       {loading ? (
         <div className="space-y-6 animate-pulse">
           {/* Skeleton Banner */}
