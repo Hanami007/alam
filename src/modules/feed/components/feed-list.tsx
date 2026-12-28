@@ -71,6 +71,7 @@ import { ModalPortal } from '@/components/ui/modal-portal';
 import { PostImagePicker } from './post-image-picker';
 import { PostImageGrid } from './post-image-grid';
 import { PostEditDialog, type PostEditResult } from './post-edit-dialog';
+import { LikersDialog } from './likers-dialog';
 import { CommentTextarea } from './comment-textarea';
 import { ExpandableText } from './expandable-text';
 import { StickerFace } from '@/modules/shop/components/shop-parts';
@@ -185,6 +186,13 @@ const commentSnippet = (c: Pick<Comment, 'content' | 'sticker'>) =>
   c.content?.trim() || (c.sticker ? `[สติกเกอร์ ${c.sticker.name}]` : '');
 /** body ของ API ฟีด: { postId } หรือ { pollId } ตามชนิด */
 const targetBody = (p: Pick<Post, 'kind' | 'id'>) => (p.kind === 'poll' ? { pollId: p.id } : { postId: p.id });
+
+/** "คุณ และอีก 2 คนส่งความรัก" — likes นับรวมตัวเราแล้ว จึงลบ 1 ตอนบอกจำนวนคนอื่น */
+function likeSummaryText(likes: number, isLiked: boolean): string {
+  if (!isLiked) return `${likes} คนส่งความรัก`;
+  const others = likes - 1;
+  return others > 0 ? `คุณ และอีก ${others} คนส่งความรัก` : 'คุณส่งความรัก';
+}
 
 interface WallFortune {
   id: number;
@@ -475,6 +483,8 @@ export function FeedList({
   const [savingCommentEdit, setSavingCommentEdit] = useState(false);
   const [confirmDeleteCommentId, setConfirmDeleteCommentId] = useState<number | null>(null);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
+  // ป๊อปอัปรายชื่อคนที่ส่งความรัก (เก็บ body เป้าหมาย { postId } | { pollId })
+  const [likersTarget, setLikersTarget] = useState<ReturnType<typeof targetBody> | null>(null);
   // สติกเกอร์ในคอมเมนต์ — โหลดคลังของฉันครั้งแรกที่เปิดกล่องเลือก
   const [stickerPickerPostId, setStickerPickerPostId] = useState<string | null>(null);
   const [myStickers, setMyStickers] = useState<FeedSticker[] | null>(null);
@@ -1859,7 +1869,18 @@ export function FeedList({
               {post.images && post.images.length > 0 && <PostImageGrid images={post.images} title={heading} />}
 
               <div className="mt-4 flex items-center justify-between border-b border-slate-100 pb-3 text-xs text-slate-400">
-                <span>{post.likes > 0 ? `${post.likes} คนส่งความรัก` : 'ยังไม่มีคนส่งความรัก'}</span>
+                {post.likes > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setLikersTarget(targetBody(post))}
+                    className="hover:text-rose-600 hover:underline cursor-pointer transition-colors"
+                  >
+                    {likeSummaryText(post.likes, Boolean(post.isLiked))}
+                    <span className="sr-only"> — ดูรายชื่อ</span>
+                  </button>
+                ) : (
+                  <span>ยังไม่มีคนส่งความรัก</span>
+                )}
                 <span>{commentCountOf(post)} ความคิดเห็น</span>
               </div>
 
@@ -2656,9 +2677,19 @@ export function FeedList({
                       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-500">
                         <Heart className="h-3.5 w-3.5 fill-current" />
                       </span>
-                      <span className="font-medium text-slate-600">
-                        {post.likes > 0 ? `${isLiked ? 'คุณ และอีก ' : ''}${post.likes} คนส่งความรัก` : 'ส่งความรักคนแรก'}
-                      </span>
+                      {post.likes > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setLikersTarget(targetBody(post))}
+                          className="truncate font-medium text-slate-600 hover:text-rose-600 hover:underline cursor-pointer transition-colors"
+                        >
+                          {likeSummaryText(post.likes, isLiked)}
+                          {/* ชื่อปุ่มต้องมีข้อความที่ตาเห็น (WCAG 2.5.3) — เติมคำอธิบายแบบ sr-only แทน aria-label */}
+                          <span className="sr-only"> — ดูรายชื่อ</span>
+                        </button>
+                      ) : (
+                        <span className="font-medium text-slate-600">ส่งความรักคนแรก</span>
+                      )}
                     </div>
 
                     <button
@@ -2774,6 +2805,10 @@ export function FeedList({
       )}
 
       {renderCommentModal()}
+
+      {likersTarget && (
+        <LikersDialog target={likersTarget} currentUserId={currentUserId} onClose={() => setLikersTarget(null)} />
+      )}
 
       {/* ===== CUTE FLOATING TOAST NOTIFICATION ===== */}
       {/* ย้ายไป body และอยู่เหนือป๊อปอัปความคิดเห็น — ผลการส่ง/แก้/ลบความคิดเห็นแจ้งตอนป๊อปอัปเปิดอยู่ */}

@@ -1,4 +1,5 @@
 import { pool } from '@/lib/db';
+import { alumniMemberSql } from '@/lib/member-roles';
 import { isSafeNasRelativePath } from '@/services/nas/synology-api.service';
 import { notificationDbService } from '@/modules/notifications/services/notification.service';
 import { galleryDbService } from '@/modules/gallery/services/gallery.service';
@@ -202,7 +203,7 @@ export class NasTagService {
     const { rows } = await pool.query(
       `SELECT u.id, u.name, u.nickname, g.label AS generation
        FROM ms_users u LEFT JOIN ms_generations g ON g.id = u.generation_id
-       WHERE u.status = 'approved' AND u.role = 'alumni'
+       WHERE u.status = 'approved' AND ${alumniMemberSql('u')}
          AND (u.name ILIKE $1 OR u.nickname ILIKE $1 OR ($2 <> '' AND u.student_id LIKE $2 || '%'))
        ORDER BY u.name LIMIT 8`,
       // ค้นด้วยรหัสนักศึกษาเฉพาะเมื่อพิมพ์ตัวเลข (Postgres ไม่รับอักขระ \0 จึงใช้เงื่อนไขแทน)

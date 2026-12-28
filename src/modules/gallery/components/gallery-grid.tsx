@@ -347,6 +347,11 @@ export function GalleryGrid({
                     {lightbox.subtitle && <p className="text-xs text-indigo-300 font-semibold">{lightbox.subtitle}</p>}
                   </div>
                   <div className="flex items-center gap-2">
+                    {lightbox.code3 && (
+                      <span className="inline-flex items-center rounded-xl bg-white/10 px-3.5 py-1.5 text-xs font-bold tabular-nums text-white border border-white/20">
+                        รหัส {lightbox.code3}
+                      </span>
+                    )}
                     {lightbox.year && (
                       <span className="inline-flex items-center gap-1 rounded-xl bg-indigo-500/30 px-3.5 py-1.5 text-xs font-bold text-indigo-300 border border-indigo-500/40">
                         <Calendar className="h-3.5 w-3.5" aria-hidden /> ปีการศึกษา 25{lightbox.year}
@@ -814,6 +819,7 @@ export function GalleryGrid({
                                 subtitle: `ทำเนียบรุ่นภาควิชาวิทยาการคอมพิวเตอร์ แม่โจ้`,
                                 year: photo.year,
                                 image: photo.photoUrl,
+                                code3: photo.isPlaceholder ? undefined : photo.personCode || undefined,
                                 path: photo.isPlaceholder ? undefined : photo.rawPath,
                               });
                             }
@@ -858,11 +864,14 @@ export function GalleryGrid({
                           )}
                         </div>
 
-                        {/* Generation and Year info ONLY */}
+                        {/* รุ่น · ปี + รหัส 3 หลักท้ายจากชื่อไฟล์ (ไม่มีรหัส = เว้นบรรทัดว่างไว้ ให้การ์ดสูงเท่ากัน) */}
                         <div className="mt-2.5 text-center">
                           <h4 className="font-bold text-slate-900 text-xs sm:text-sm">
                             {photo.generationLabel} · {photo.yearLabel}
                           </h4>
+                          <p className="mt-0.5 h-4 text-xs font-semibold tabular-nums text-indigo-500">
+                            {!photo.isPlaceholder && photo.personCode ? `รหัส ${photo.personCode}` : ''}
+                          </p>
                         </div>
                       </div>
                     </div>

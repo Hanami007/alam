@@ -6,7 +6,11 @@ import { researchService, RESEARCH_PERIOD, VISIT_DEDUPE_MINUTES } from './resear
  * ผู้ใช้ทุกคนเป็นรหัสสุ่มคงที่ ไม่มีชื่อ อีเมล วันเกิด หรือข้อความ
  */
 
-const ROLE_LABEL: Record<string, string> = { alumni: 'สมาชิก', teacher: 'อาจารย์', admin: 'แอดมิน' };
+/**
+ * บทบาทแบบหยาบเท่านั้น — ไม่แยกอาจารย์/บุคลากร และไม่ใส่บทบาทที่สอง (เช่น "สมาชิก + อาจารย์")
+ * เพราะแต่ละกลุ่มมีไม่กี่คน ใส่ร่วมกับรุ่น/วันสมัครแล้วชี้ตัวคนได้ (บัญชีอาจารย์ไม่มีรุ่นในไฟล์นี้ — research.service)
+ */
+const ROLE_LABEL: Record<string, string> = { alumni: 'สมาชิก', teacher: 'อาจารย์ / บุคลากร', admin: 'แอดมิน' };
 const STATUS_LABEL: Record<string, string> = { alumni: 'ศิษย์เก่า', studying: 'นักศึกษาปัจจุบัน' };
 
 /** รหัสอ้างอิงห้ามมี user id ดิบ — อวยพรวันเกิดเก็บเป็น "birthday:<ผู้รับ>:<วันที่>" ตัดผู้รับออก (มีในคอลัมน์ผู้รับแล้ว) */
@@ -123,7 +127,7 @@ export async function buildResearchWorkbook(from: string, to: string) {
   const us = wb.addWorksheet('users');
   us.columns = [
     { header: 'user_code', key: 'code', width: 12 },
-    { header: 'role', key: 'role', width: 10 },
+    { header: 'role', key: 'role', width: 18 },
     { header: 'student_status', key: 'status', width: 16 },
     { header: 'generation', key: 'gen', width: 10 },
     { header: 'registered_date', key: 'registered', width: 14 },

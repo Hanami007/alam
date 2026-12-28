@@ -3,6 +3,7 @@ import { cached, CACHE_KEYS } from '@/lib/server-cache';
 import { pool } from '@/lib/db';
 import { checkLength, FIELD_LIMITS } from '@/lib/field-limits';
 import { DEFAULT_COMMENT_EMOJI } from '@/lib/reactions';
+import { alumniMemberSql } from '@/lib/member-roles';
 import { MAX_POST_IMAGES, deletePostImageFile, savePostImageFromDataUrl } from '@/lib/upload-storage';
 import { notificationDbService } from '@/modules/notifications/services/notification.service';
 import { ShopError, shopService, type ShopSticker } from '@/modules/shop/services/shop.service';
@@ -740,6 +741,41 @@ export class FeedDbService {
   }
 
   /**
+   * รายชื่อคนที่กดส่งความรัก (reaction) โพสต์/โพล — ใหม่สุดก่อน
+   * นับเฉพาะ type='reaction' ให้ตรงกับตัวเลข likes บนการ์ด (getPosts)
+   */
+  async getLikers(target: FeedTarget, limit = 200) {
+    const t = TARGET_SQL[target.kind];
+    const { rows: post } = await pool.query(
+      `SELECT 1 FROM ${t.table} WHERE id = $1 AND ${t.live} AND NOT is_hidden`,
+      [target.id]
+    );
+    if (post.length === 0) throw new Error(t.notFound);
+
+    const { rows } = await pool.query(
+      `SELECT u.id, u.name, u.avatar_url, gen.label AS generation,
+              COUNT(*) OVER ()::int AS total
+       FROM tr_post_interactions pi
+       JOIN ms_users u ON u.id = pi.user_id
+       LEFT JOIN ms_generations gen ON gen.id = u.generation_id
+       WHERE pi.${t.fk} = $1 AND pi.type = 'reaction'
+       ORDER BY pi.created_at DESC, pi.id DESC
+       LIMIT $2`,
+      [target.id, limit]
+    );
+    return {
+      total: rows[0]?.total ?? 0,
+      likers: rows.map((r) => ({
+        id: r.id as number,
+        name: r.name as string,
+        avatarUrl: (r.avatar_url as string | null) ?? null,
+        generation: (r.generation as string | null) ?? null,
+        // ไม่ส่งเวลาที่กด (created_at ใช้แค่เรียงลำดับ) — ไม่ให้ไล่ดูได้ว่าใครออนไลน์ช่วงไหน
+      })),
+    };
+  }
+
+  /**
    * โหวต Poll — คืน error string ถ้าโหวตแล้ว, โพลปิด หรือตัวเลือกไม่ใช่ของโพลนี้
    * เจ้าของโพลโหวตโพลตัวเองได้ แต่ไม่ได้แต้ม (กันสร้างโพลแล้วโหวตเองเพื่อปั๊มแต้ม)
    */
@@ -1205,7 +1241,7 @@ export class FeedDbService {
               gen.label AS generation
        FROM ms_users u
        LEFT JOIN ms_generations gen ON gen.id = u.generation_id
-       WHERE u.status = 'approved' AND u.role = 'alumni'
+       WHERE u.status = 'approved' AND ${alumniMemberSql('u')}
        ORDER BY u.lifetime_points DESC, u.name
        LIMIT $1`,
       [limit]
@@ -1270,7 +1306,7 @@ export class FeedDbService {
               gen.label as generation
        FROM ms_users u
        LEFT JOIN ms_generations gen ON gen.id = u.generation_id
-       WHERE u.status = 'approved' AND u.role = 'alumni'
+       WHERE u.status = 'approved' AND ${alumniMemberSql('u')}
          AND u.id != $1
        ORDER BY RANDOM()
        LIMIT $2`,

@@ -19,7 +19,10 @@ import { displayFacebook, displayLineId, facebookProfileUrl, lineAddFriendUrl } 
 import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/components/ui/content-warning-modal';
 import { formatPhone, formatPhoneInput, PHONE_INPUT_MAX_LENGTH } from '@/lib/phone';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
+import { formatThaiDate } from '@/lib/thai-date';
 import { canSelfGraduate, selfGraduationOpensLabel, selfGraduationOpensYearBE, studyYearOf } from '@/lib/student-id';
+import { isAlsoAlumni, staffBadge } from '@/lib/member-roles';
+import { DualRoleCard } from './dual-role-card';
 
 interface ActivityItem {
   description: string;
@@ -37,6 +40,8 @@ interface ProfileCardProps {
   isOwner?: boolean;
   lookupOptions?: { generations: any[]; provinces: any[]; careerTypes: any[] };
   onSaveProfile?: (data: Record<string, any>) => Promise<void>;
+  /** โหลดโปรไฟล์ใหม่แบบเงียบ (หลังบันทึกบทบาทที่สอง) — ไม่ส่ง = ไม่แสดงการ์ดบทบาทที่สอง */
+  onReload?: () => void | Promise<void>;
 }
 
 interface EditProfileForm {
@@ -83,7 +88,7 @@ export type ProfileTab = 'overview' | 'privacy' | 'gallery' | 'activity';
 
 export function ProfileCard({
   user, albumCounts: initialAlbumCounts, activityLog = [], isOwner = false,
-  lookupOptions, onSaveProfile,
+  lookupOptions, onSaveProfile, onReload,
 }: ProfileCardProps) {
   const [activeTab, setActiveTab] = useState<ProfileTab>('overview');
   const tabRefs = useRef<Partial<Record<ProfileTab, HTMLButtonElement | null>>>({});
@@ -274,7 +279,9 @@ export function ProfileCard({
         position: editForm.position.trim(),
         company: editForm.company.trim(),
         bio: editForm.bio.trim(),
-        generationOptionId: editForm.generationOptionId || undefined,
+        // อาจารย์ที่ยังไม่ผูกรหัสไม่มีช่องเลือกรุ่น — ไม่ส่งรุ่นไปเลย (รุ่นมาจากรหัสที่แอดมินยืนยันเท่านั้น)
+        generationOptionId:
+          user.role === 'teacher' && !user.has_student_id ? undefined : editForm.generationOptionId || undefined,
         provinceOptionId: editForm.provinceOptionId || undefined,
         workProvinceId: editForm.workProvinceId || undefined,
         careerOptionId: editForm.careerOptionId || undefined,
@@ -343,6 +350,16 @@ export function ProfileCard({
   const level = Math.floor(lifetimePoints / POINTS_PER_LEVEL) + 1;
   const progressInLevel = lifetimePoints % POINTS_PER_LEVEL;
   const progressPct = Math.round((progressInLevel / POINTS_PER_LEVEL) * 100);
+
+  // บทบาทที่สอง: ป้ายอาจารย์/บุคลากร (ศิษย์เก่าขึ้นเมื่อแอดมินยืนยัน) · อาจารย์ที่ยังไม่ผูกรหัส = ไม่มีรุ่น/สถานะนักศึกษา
+  const roleInput = {
+    role: user.role,
+    staffPosition: user.staff_position,
+    dualRoleStatus: user.dual_role_status,
+    hasStudentId: user.has_student_id,
+  };
+  const staffLabel = staffBadge(roleInput);
+  const teacherOnly = user.role === 'teacher' && !isAlsoAlumni(roleInput);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 animate-slide-up relative">
@@ -502,8 +519,8 @@ export function ProfileCard({
                     <div className="min-w-0 flex-1">
                       <dt className="text-xs font-bold text-slate-500 uppercase tracking-wider">รุ่นการศึกษา & สถานะ</dt>
                       <dd className="text-slate-800 font-medium text-xs sm:text-sm mt-0.5">
-                        {user.role === 'teacher' ? (
-                          'อาจารย์ / บุคลากร'
+                        {teacherOnly ? (
+                          staffLabel
                         ) : (
                           <>
                             {user.generation || 'ยังไม่ระบุ'} • {user.student_status === 'alumni' ? 'ศิษย์เก่า' : 'นักศึกษาปัจจุบัน'}
@@ -511,15 +528,26 @@ export function ProfileCard({
                           </>
                         )}
                       </dd>
-                      {user.leader_generation && (
-                        <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700">
-                          <Crown className="h-3.5 w-3.5" aria-hidden />
-                          Head {user.leader_generation}
-                        </span>
+                      {/* ป้ายบทบาทที่สอง (ยืนยันแล้วเท่านั้น — src/lib/member-roles.ts) + Head */}
+                      {((staffLabel && !teacherOnly) || user.leader_generation) && (
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {staffLabel && !teacherOnly && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                              <Building2 className="h-3.5 w-3.5" aria-hidden />
+                              {staffLabel}ในสาขา
+                            </span>
+                          )}
+                          {user.leader_generation && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-700">
+                              <Crown className="h-3.5 w-3.5" aria-hidden />
+                              Head {user.leader_generation}
+                            </span>
+                          )}
+                        </div>
                       )}
 
-                      {/* เจ้าของโปรไฟล์ยืนยันสถานะเอง — ระบบไม่เปลี่ยนให้อัตโนมัติ */}
-                      {isOwner && onSaveProfile && user.student_status !== 'alumni' && !isConfirmingGraduation && (
+                      {/* เจ้าของโปรไฟล์ยืนยันสถานะเอง — ระบบไม่เปลี่ยนให้อัตโนมัติ (อาจารย์ที่ยังไม่ผูกรหัสนักศึกษาไม่มีสถานะนี้) */}
+                      {isOwner && onSaveProfile && !teacherOnly && user.student_status !== 'alumni' && !isConfirmingGraduation && (
                         <div className="mt-2">
                           {graduationAllowed ? (
                             <>
@@ -559,7 +587,7 @@ export function ProfileCard({
                         </div>
                       )}
 
-                      {isOwner && onSaveProfile && isConfirmingGraduation && (
+                      {isOwner && onSaveProfile && !teacherOnly && isConfirmingGraduation && (
                         <div className="mt-2 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3 space-y-2">
                           <label className="block text-xs font-bold text-slate-600">
                             จบการศึกษาปี พ.ศ.
@@ -600,7 +628,7 @@ export function ProfileCard({
                         </div>
                       )}
 
-                      {isOwner && onSaveProfile && user.student_status === 'alumni' && (
+                      {isOwner && onSaveProfile && !teacherOnly && user.student_status === 'alumni' && (
                         <button
                           type="button"
                           disabled={isSavingStatus}
@@ -716,6 +744,25 @@ export function ProfileCard({
             </section>
           </div>
 
+          {/* บทบาทที่สอง (อาจารย์/บุคลากร · ศิษย์เก่า) — เจ้าของขอเอง แอดมินยืนยัน · key: เริ่มใหม่ตามข้อมูลที่โหลดมาล่าสุด */}
+          {isOwner && onReload && (
+            <DualRoleCard
+              key={`${user.role}|${user.staff_position ?? ''}|${user.dual_role_status ?? ''}|${user.pending_student_id ?? ''}|${user.has_student_id ? 1 : 0}`}
+              role={user.role}
+              studentStatus={user.student_status}
+              staffPosition={user.staff_position ?? null}
+              dualRoleStatus={user.dual_role_status ?? null}
+              pendingStudentId={user.pending_student_id ?? null}
+              hasStudentId={Boolean(user.has_student_id)}
+              generation={user.generation || null}
+              onChanged={onReload}
+              onNotify={(message, type) => {
+                setToastMessage({ message, type });
+                setTimeout(() => setToastMessage(null), type === 'success' ? 3000 : 3500);
+              }}
+            />
+          )}
+
           {/* สรุปสถิติภาพรวม 4 กล่องเท่ากัน */}
           <section className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex items-center gap-3.5">
@@ -782,7 +829,7 @@ export function ProfileCard({
                   [
                     { key: 'showEmail', label: 'อีเมล', value: user.email },
                     { key: 'showStudentId', label: 'รหัสนักศึกษา', value: user.student_id },
-                    { key: 'showBirthDate', label: 'วันเกิด', value: user.birth_date, hint: 'ใช้ในวิดเจ็ตอวยพรวันเกิดหน้าฟีดด้วย' },
+                    { key: 'showBirthDate', label: 'วันเกิด', value: formatThaiDate(user.birth_date), hint: 'วิดเจ็ตอวยพรหน้าฟีดแสดงแค่วัน/เดือน' },
                     { key: 'showFacebook', label: 'Facebook', value: user.facebook_url },
                     { key: 'showLineId', label: 'LINE ID', value: user.line_id },
                   ] as const
@@ -1111,24 +1158,26 @@ export function ProfileCard({
                 </div>
               </div>
 
-              {/* Generation & Hometown Province */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
-                    <GraduationCap className="h-3.5 w-3.5 text-indigo-500" /> รุ่นการศึกษา
-                  </label>
-                  <SelectMenu
-                    value={editForm.generationOptionId}
-                    onChange={(generationOptionId) => setEditForm((prev) => ({ ...prev, generationOptionId }))}
-                    options={[
-                      { value: '', label: 'ไม่ระบุ' },
-                      ...(lookupOptions?.generations || []).map((g) => ({ value: String(g.id), label: g.label })),
-                    ]}
-                    disabled={Boolean(user.generation_option_id)}
-                    title={user.generation_option_id ? 'เปลี่ยนรุ่นได้โดยผู้ดูแลระบบเท่านั้น' : undefined}
-                    triggerClassName="rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-800 hover:border-indigo-300 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100 transition-all disabled:bg-slate-100 disabled:text-slate-500 disabled:hover:border-slate-200"
-                  />
-                </div>
+              {/* Generation & Hometown Province — อาจารย์ที่ยังไม่ผูกรหัสไม่มีรุ่น (ได้จากรหัสที่แอดมินยืนยันเท่านั้น) */}
+              <div className={`grid grid-cols-1 gap-4 ${teacherOnly ? '' : 'sm:grid-cols-2'}`}>
+                {!teacherOnly && (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
+                      <GraduationCap className="h-3.5 w-3.5 text-indigo-500" /> รุ่นการศึกษา
+                    </label>
+                    <SelectMenu
+                      value={editForm.generationOptionId}
+                      onChange={(generationOptionId) => setEditForm((prev) => ({ ...prev, generationOptionId }))}
+                      options={[
+                        { value: '', label: 'ไม่ระบุ' },
+                        ...(lookupOptions?.generations || []).map((g) => ({ value: String(g.id), label: g.label })),
+                      ]}
+                      disabled={Boolean(user.generation_option_id)}
+                      title={user.generation_option_id ? 'เปลี่ยนรุ่นได้โดยผู้ดูแลระบบเท่านั้น' : undefined}
+                      triggerClassName="rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-800 hover:border-indigo-300 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100 transition-all disabled:bg-slate-100 disabled:text-slate-500 disabled:hover:border-slate-200"
+                    />
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-indigo-500" /> จังหวัดภูมิลำเนา

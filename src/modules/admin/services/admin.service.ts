@@ -1,6 +1,11 @@
 import { pool } from '@/lib/db';
+import { CACHE_KEYS, invalidateCache } from '@/lib/server-cache';
 import { deletePostImageFile } from '@/lib/upload-storage';
+import { isStaffPosition, STAFF_POSITION_LABEL, type StaffPosition } from '@/lib/member-roles';
+import { parseStudentId } from '@/lib/student-id';
 import { leaderService } from '@/modules/member/services/leader.service';
+import { notificationDbService } from '@/modules/notifications/services/notification.service';
+import { lookupDbService } from '@/services/db/lookup.service';
 import { compareRosterName, type RosterNameMatch } from './roster-name';
 
 export interface AdminOverviewStats {
@@ -52,6 +57,41 @@ export interface AdminMemberSummary {
   createdAt: string;
   /** เป็นหัวหน้ารุ่นของรุ่นตัวเองอยู่ (ms_generations.leader_user_id) */
   isGenerationLeader: boolean;
+  /** บทบาทที่สอง (migration 063) — ป้ายรวมคำนวณที่ src/lib/member-roles.ts */
+  staffPosition: string | null;
+  dualRoleStatus: string | null;
+}
+
+/** คำขอบทบาทที่สองที่รอแอดมินยืนยัน (ดู dual-role.service ฝั่งสมาชิก) */
+export interface PendingDualRole {
+  id: number;
+  name: string;
+  email: string | null;
+  avatarUrl: string | null;
+  /** alumni = ขอเป็นอาจารย์/บุคลากร · teacher = ขอผูกรหัสนักศึกษา (เป็นศิษย์เก่าด้วย) */
+  role: 'alumni' | 'teacher';
+  staffPosition: StaffPosition | null;
+  /** รหัสนักศึกษาของบัญชี (ศิษย์เก่า) */
+  studentId: string | null;
+  /** รหัสที่อาจารย์ขอผูก */
+  pendingStudentId: string | null;
+  /** รุ่นปัจจุบัน (ศิษย์เก่า) / รุ่นที่จะได้จากรหัสที่ขอ (อาจารย์) */
+  generation: string | null;
+  requestedAt: string | null;
+  /** รหัสที่อาจารย์ขออยู่ในรายชื่อนักศึกษาทางการ (ms_student_roster) */
+  inRoster: boolean;
+  rosterName: string | null;
+  rosterNameMatch: RosterNameMatch | null;
+}
+
+const DUAL_ROLE_DUPLICATE_ID =
+  'รหัสนักศึกษานี้เป็นของบัญชีอื่นในระบบแล้ว — ปฏิเสธคำขอนี้ (ถ้าเป็นคนเดียวกัน ให้สมาชิกเข้าสู่ระบบด้วยบัญชีศิษย์เก่านั้นแล้วขอบทบาทอาจารย์/บุคลากรที่หน้าโปรไฟล์แทน)';
+const DUAL_ROLE_STALE = 'คำขอถูกแก้ไขหลังจากที่คุณเปิดดู — โหลดรายการใหม่แล้วตรวจอีกครั้ง';
+
+/** ค่าของคำขอที่แอดมินเห็นในคิวตอนกดตัดสิน — ไม่ตรงกับแถวปัจจุบัน = สมาชิกแก้คำขอไปแล้ว ห้ามตัดสินแทน */
+export interface DualRoleExpected {
+  staffPosition: string | null;
+  pendingStudentId: string | null;
 }
 
 export class AdminDbService {
@@ -153,6 +193,7 @@ export class AdminDbService {
         SELECT
           u.id, u.student_id, u.name, u.email, u.phone, u.role, u.status, u.student_status,
           u.company, u.position, u.avatar_url, u.total_points, u.created_at,
+          u.staff_position, u.dual_role_status,
           gen.label as generation, prov.label as province, ct.label as career_type
         FROM ms_users u
         LEFT JOIN ms_generations gen ON gen.id = u.generation_id
@@ -180,6 +221,8 @@ export class AdminDbService {
         avatarUrl: r.avatar_url,
         totalPoints: r.total_points,
         createdAt: r.created_at,
+        staffPosition: r.staff_position ?? null,
+        dualRoleStatus: r.dual_role_status ?? null,
       }));
     } catch (err) {
       console.error('[AdminDbService] getAllUsers error:', err);
@@ -216,6 +259,288 @@ export class AdminDbService {
       );
     } catch (e) {
       console.error('[AdminDbService] setStudentStatus audit log error:', e);
+    }
+    return { success: true };
+  }
+
+  /**
+   * คำขอบทบาทที่สองที่รอยืนยัน (สมาชิกยื่นเองที่หน้าโปรไฟล์ — dual-role.service) เรียงจากคำขอเก่าสุด
+   * อาจารย์ขอผูกรหัส: แนบผลเทียบกับรายชื่อนักศึกษาทางการไว้ช่วยแอดมินตรวจ (ไม่ใช่เกณฑ์ตัดสิน)
+   */
+  async getPendingDualRoles(): Promise<PendingDualRole[]> {
+    const { rows } = await pool.query(`
+      SELECT u.id, u.name, u.email, u.avatar_url, u.role, u.staff_position, u.student_id, u.pending_student_id,
+             u.dual_role_requested_at, gen.label AS generation,
+             ros.full_name AS roster_name, (ros.student_id IS NOT NULL) AS in_roster
+      FROM ms_users u
+      LEFT JOIN ms_generations gen ON gen.id = u.generation_id
+      LEFT JOIN ms_student_roster ros ON ros.student_id = u.pending_student_id
+      WHERE u.dual_role_status = 'pending' AND u.status = 'approved' AND u.role IN ('alumni', 'teacher')
+      ORDER BY u.dual_role_requested_at ASC NULLS FIRST, u.id
+    `);
+    return rows.map((r) => {
+      const requested = r.role === 'teacher' && r.pending_student_id ? parseStudentId(r.pending_student_id) : null;
+      return {
+        id: r.id,
+        name: r.name,
+        email: r.email ?? null,
+        avatarUrl: r.avatar_url ?? null,
+        role: r.role,
+        staffPosition: isStaffPosition(r.staff_position) ? r.staff_position : null,
+        studentId: r.student_id ?? null,
+        pendingStudentId: r.pending_student_id ?? null,
+        generation: requested ? `รุ่น ${requested.generationNumber}` : (r.generation ?? null),
+        requestedAt: r.dual_role_requested_at ?? null,
+        inRoster: Boolean(r.in_roster),
+        rosterName: r.roster_name ?? null,
+        rosterNameMatch: r.roster_name ? compareRosterName(r.name, r.roster_name) : null,
+      };
+    });
+  }
+
+  /**
+   * แอดมินยืนยัน/ปฏิเสธคำขอบทบาทที่สอง — ทำใน transaction เดียว + audit log + แจ้งผลสมาชิก
+   * - ศิษย์เก่าขอเป็นอาจารย์/บุคลากร: ยืนยัน = ป้ายขึ้น · ปฏิเสธ = rejected (คงตำแหน่งที่ขอไว้ให้เจ้าของเห็นว่าอะไรไม่ผ่าน)
+   * - อาจารย์ขอผูกรหัส: ยืนยัน = ย้ายไป student_id + รุ่นจากรหัส (กติกาเดียวกับหน้าสมัคร) + สถานะศิษย์เก่า
+   *   ปฏิเสธ = rejected และล้างรหัสที่ขอ
+   * expected = ตำแหน่ง/รหัสที่แอดมินเห็นในคิว — ต้องตรงกับแถวตอนล็อก ไม่งั้นไม่ตัดสิน (สมาชิกแก้คำขอระหว่างนั้น)
+   */
+  async decideDualRole(
+    userId: number,
+    approve: boolean,
+    adminId: number,
+    expected: DualRoleExpected
+  ): Promise<{ success: boolean; error?: string }> {
+    let notice: { title: string; message: string } | null = null;
+    let generationsChanged = false;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `SELECT name, role, student_id, staff_position, dual_role_status, pending_student_id
+         FROM ms_users WHERE id = $1 FOR UPDATE`,
+        [userId]
+      );
+      const u = rows[0];
+      if (!u || u.dual_role_status !== 'pending') {
+        await client.query('ROLLBACK');
+        return { success: false, error: 'ไม่พบคำขอที่รอยืนยัน (สมาชิกอาจยกเลิกไปแล้ว หรือมีแอดมินตัดสินไปแล้ว)' };
+      }
+      if (
+        (u.staff_position ?? null) !== (expected.staffPosition ?? null) ||
+        (u.pending_student_id ?? null) !== (expected.pendingStudentId ?? null)
+      ) {
+        await client.query('ROLLBACK');
+        return { success: false, error: DUAL_ROLE_STALE };
+      }
+      const decided = approve ? 'approved' : 'rejected';
+      let metadata: Record<string, unknown>;
+
+      const position: unknown = u.staff_position;
+      if (u.role === 'alumni' && isStaffPosition(position)) {
+        const label = STAFF_POSITION_LABEL[position];
+        await client.query(
+          `UPDATE ms_users SET dual_role_status = $2, dual_role_reviewed_by = $3, dual_role_reviewed_at = now()
+           WHERE id = $1`,
+          [userId, decided, adminId]
+        );
+        metadata = { name: u.name, kind: 'staff_position', staffPosition: u.staff_position };
+        notice = approve
+          ? {
+              title: `ยืนยันบทบาท${label}แล้ว`,
+              message: `ผู้ดูแลระบบยืนยันแล้วว่าคุณเป็น${label}ในสาขา ป้าย "${label}" แสดงในโปรไฟล์ของคุณแล้ว`,
+            }
+          : {
+              title: `คำขอเป็น${label}ไม่ผ่านการยืนยัน`,
+              message: `ผู้ดูแลระบบยังยืนยันไม่ได้ว่าคุณเป็น${label}ในสาขา หากข้อมูลถูกต้องส่งคำขอใหม่ได้ที่หน้าโปรไฟล์ หรือติดต่อผู้ดูแลระบบ`,
+            };
+      } else if (u.role === 'teacher' && u.pending_student_id) {
+        const requestedId: string = u.pending_student_id;
+        if (approve) {
+          if (u.student_id) {
+            await client.query('ROLLBACK');
+            return { success: false, error: 'บัญชีนี้ผูกรหัสนักศึกษาอยู่แล้ว' };
+          }
+          const parsed = parseStudentId(requestedId);
+          if (!parsed) {
+            await client.query('ROLLBACK');
+            return { success: false, error: 'รหัสนักศึกษาที่ขอไม่ถูกต้องตามกติกาของสาขา — ปฏิเสธคำขอนี้แทน' };
+          }
+          const { rows: taken } = await client.query(
+            `SELECT 1 FROM ms_users WHERE student_id = $1 AND id <> $2 LIMIT 1`,
+            [requestedId, userId]
+          );
+          if (taken.length > 0) {
+            await client.query('ROLLBACK');
+            return { success: false, error: DUAL_ROLE_DUPLICATE_ID };
+          }
+          // รุ่นคำนวณจากรหัสแบบเดียวกับหน้าสมัคร (ยังไม่มีรุ่นนี้ = สร้างให้) · ปีเข้า/ปีจบเติมเฉพาะที่ยังว่าง
+          // แคชรายการรุ่นล้างหลัง COMMIT (ข้างล่าง) — ล้างตอนนี้แล้วมีคนโหลดแทรก แคชจะได้รายการที่ยังไม่มีรุ่นใหม่
+          const generationId = await lookupDbService.resolveGenerationId(parsed, client, { invalidate: false });
+          generationsChanged = true;
+          await client.query(
+            `UPDATE ms_users
+             SET student_id = $2, generation_id = $3, student_status = 'alumni',
+                 admission_year = COALESCE(admission_year, $4),
+                 expected_graduation_year = COALESCE(expected_graduation_year, $5),
+                 pending_student_id = NULL, dual_role_status = 'approved',
+                 dual_role_reviewed_by = $6, dual_role_reviewed_at = now()
+             WHERE id = $1`,
+            [userId, requestedId, generationId, parsed.entryYearBE, parsed.expectedGraduationYearBE, adminId]
+          );
+          notice = {
+            title: 'ผูกรหัสนักศึกษาแล้ว',
+            message: `ผู้ดูแลระบบยืนยันรหัสนักศึกษา ${requestedId} แล้ว โปรไฟล์ของคุณแสดงเป็นศิษย์เก่ารุ่น ${parsed.generationNumber} ด้วย`,
+          };
+        } else {
+          await client.query(
+            `UPDATE ms_users
+             SET pending_student_id = NULL, dual_role_status = 'rejected',
+                 dual_role_reviewed_by = $2, dual_role_reviewed_at = now()
+             WHERE id = $1`,
+            [userId, adminId]
+          );
+          notice = {
+            title: 'คำขอผูกรหัสนักศึกษาไม่ผ่านการยืนยัน',
+            message: `ผู้ดูแลระบบยังยืนยันรหัสนักศึกษา ${requestedId} ไม่ได้ หากรหัสถูกต้องส่งคำขอใหม่ได้ที่หน้าโปรไฟล์ หรือติดต่อผู้ดูแลระบบ`,
+          };
+        }
+        metadata = { name: u.name, kind: 'alumni_link', studentId: requestedId };
+      } else {
+        await client.query('ROLLBACK');
+        return { success: false, error: 'คำขอนี้ไม่สมบูรณ์ — ให้สมาชิกส่งคำขอใหม่' };
+      }
+
+      // SAVEPOINT: บันทึกประวัติพังต้องไม่ทำให้ทั้ง transaction ถูกยกเลิกเงียบๆ (แบบเดียวกับ deleteUser)
+      await client.query('SAVEPOINT audit_log');
+      try {
+        await client.query(
+          `INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id, metadata)
+           VALUES ($1, $2, 'user', $3, $4)`,
+          [adminId, approve ? 'approve_dual_role' : 'reject_dual_role', userId, JSON.stringify(metadata)]
+        );
+        await client.query('RELEASE SAVEPOINT audit_log');
+      } catch (auditErr) {
+        await client.query('ROLLBACK TO SAVEPOINT audit_log');
+        console.error('[AdminDbService] decideDualRole audit log error:', auditErr);
+      }
+
+      await client.query('COMMIT');
+    } catch (err: any) {
+      await client.query('ROLLBACK');
+      // ชน UNIQUE ของ student_id (มีคนสมัครด้วยรหัสนี้พร้อมกันพอดี)
+      if (err?.code === '23505') return { success: false, error: DUAL_ROLE_DUPLICATE_ID };
+      console.error('[AdminDbService] decideDualRole error:', err);
+      return { success: false, error: 'บันทึกผลการยืนยันไม่สำเร็จ' };
+    } finally {
+      client.release();
+    }
+
+    if (generationsChanged) invalidateCache(CACHE_KEYS.generations);
+    if (notice) {
+      try {
+        await notificationDbService.createNotification(userId, 'system', notice.title, notice.message, '/profile');
+      } catch (e) {
+        console.error('[AdminDbService] decideDualRole notify error:', e);
+      }
+    }
+    return { success: true };
+  }
+
+  /**
+   * แอดมินถอนบทบาทที่สองที่ยืนยันไปแล้ว (หน้ารายชื่อสมาชิก) — transaction เดียว + audit log + แจ้งสมาชิก
+   * - ศิษย์เก่าที่ยืนยันเป็นอาจารย์/บุคลากรแล้ว: ล้างตำแหน่ง ป้ายหายจากโปรไฟล์
+   * - อาจารย์ที่ผูกรหัสนักศึกษาแล้ว: ล้างรหัส รุ่น ปีเข้า/ปีจบ (และตำแหน่ง Head ของรุ่นถ้ามี — ไม่มีรุ่นแล้ว)
+   *   คง staff_position และ student_status ไว้ (บัญชีอาจารย์จาก SSO ถูกสร้างพร้อม student_status 'alumni' อยู่แล้ว)
+   * สมาชิกส่งคำขอใหม่ได้ที่หน้าโปรไฟล์เหมือนเดิม
+   */
+  async revokeDualRole(adminId: number, userId: number): Promise<{ success: boolean; error?: string }> {
+    let notice: { title: string; message: string } | null = null;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `SELECT name, role, student_id, staff_position, dual_role_status FROM ms_users WHERE id = $1 FOR UPDATE`,
+        [userId]
+      );
+      const u = rows[0];
+      let metadata: Record<string, unknown>;
+
+      if (u?.role === 'alumni' && u.dual_role_status === 'approved') {
+        const position: unknown = u.staff_position;
+        const label = isStaffPosition(position) ? STAFF_POSITION_LABEL[position] : 'อาจารย์/บุคลากร';
+        await client.query(
+          `UPDATE ms_users
+           SET staff_position = NULL, dual_role_status = NULL,
+               dual_role_reviewed_by = $2, dual_role_reviewed_at = now()
+           WHERE id = $1`,
+          [userId, adminId]
+        );
+        metadata = { name: u.name, kind: 'staff_position', staffPosition: u.staff_position };
+        notice = {
+          title: `ถอนบทบาท${label}แล้ว`,
+          message: `ผู้ดูแลระบบถอนบทบาท${label}ในสาขาแล้ว ป้าย "${label}" จะไม่แสดงในโปรไฟล์ของคุณ หากข้อมูลนี้ไม่ถูกต้องส่งคำขอใหม่ได้ที่หน้าโปรไฟล์`,
+        };
+      } else if (u?.role === 'teacher' && u.student_id) {
+        const studentId: string = u.student_id;
+        // ไม่มีรุ่นแล้ว เป็น Head ของรุ่นต่อไม่ได้ — ต้องปลดก่อนล้างรุ่น: FK (leader_user_id, id) → ms_users (id, generation_id)
+        // ไม่ยอมให้เปลี่ยน generation_id ของคนที่ยังเป็น Head อยู่
+        const { rows: leaderOf } = await client.query(
+          `UPDATE ms_generations SET leader_user_id = NULL WHERE leader_user_id = $1 RETURNING label`,
+          [userId]
+        );
+        await client.query(
+          `UPDATE ms_users
+           SET student_id = NULL, generation_id = NULL, admission_year = NULL, expected_graduation_year = NULL,
+               pending_student_id = NULL, dual_role_status = NULL,
+               dual_role_reviewed_by = $2, dual_role_reviewed_at = now()
+           WHERE id = $1`,
+          [userId, adminId]
+        );
+        metadata = {
+          name: u.name,
+          kind: 'alumni_link',
+          studentId,
+          ...(leaderOf[0] ? { removedLeaderOf: leaderOf[0].label } : {}),
+        };
+        notice = {
+          title: 'ยกเลิกการผูกรหัสนักศึกษาแล้ว',
+          message: `ผู้ดูแลระบบยกเลิกการผูกรหัสนักศึกษา ${studentId} แล้ว โปรไฟล์ของคุณจะไม่แสดงเป็นศิษย์เก่า${
+            leaderOf[0] ? ` และพ้นจากตำแหน่ง Head ${leaderOf[0].label}` : ''
+          } หากรหัสนี้ถูกต้องส่งคำขอผูกใหม่ได้ที่หน้าโปรไฟล์`,
+        };
+      } else {
+        await client.query('ROLLBACK');
+        return { success: false, error: 'ไม่มีบทบาทที่สองที่ยืนยันแล้วให้ถอน' };
+      }
+
+      // SAVEPOINT: บันทึกประวัติพังต้องไม่ทำให้ทั้ง transaction ถูกยกเลิกเงียบๆ (แบบเดียวกับ decideDualRole)
+      await client.query('SAVEPOINT audit_log');
+      try {
+        await client.query(
+          `INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id, metadata)
+           VALUES ($1, 'revoke_dual_role', 'user', $2, $3)`,
+          [adminId, userId, JSON.stringify(metadata)]
+        );
+        await client.query('RELEASE SAVEPOINT audit_log');
+      } catch (auditErr) {
+        await client.query('ROLLBACK TO SAVEPOINT audit_log');
+        console.error('[AdminDbService] revokeDualRole audit log error:', auditErr);
+      }
+
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      console.error('[AdminDbService] revokeDualRole error:', err);
+      return { success: false, error: 'ถอนบทบาทที่สองไม่สำเร็จ' };
+    } finally {
+      client.release();
+    }
+
+    try {
+      await notificationDbService.createNotification(userId, 'system', notice.title, notice.message, '/profile');
+    } catch (e) {
+      console.error('[AdminDbService] revokeDualRole notify error:', e);
     }
     return { success: true };
   }
@@ -465,7 +790,8 @@ export class AdminDbService {
       LEFT JOIN ms_generations gen ON gen.id = u.generation_id
       WHERE u.status = 'approved'
         AND u.birth_date IS NOT NULL
-        AND u.show_birth_date
+        -- ไม่ขึ้นกับ show_birth_date: วิดเจ็ตแสดงแค่วัน/เดือน (ไม่มีปีเกิด) ส่วน show_birth_date คุมการแสดง
+        -- วันเกิดเต็มในหน้าโปรไฟล์ — ผู้ใช้เลือกให้ปิดวันเกิดทุกคนแต่วิดเจ็ตยังอยู่ (28 ธ.ค. 2569, migration 062)
         -- "วันนี้" ตามเวลาไทย — DB ใช้ UTC ถ้าใช้ CURRENT_DATE ช่วง 00:00–06:59 น. จะได้วันเกิดของเมื่อวาน
         AND to_char(u.birth_date, 'MM-DD') = to_char(now() AT TIME ZONE 'Asia/Bangkok', 'MM-DD')
       ORDER BY u.name

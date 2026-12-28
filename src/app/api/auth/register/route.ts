@@ -1,5 +1,5 @@
 import { pool } from '@/lib/db';
-import { CACHE_KEYS, invalidateCache } from '@/lib/server-cache';
+import { lookupDbService } from '@/services/db/lookup.service';
 import { notificationDbService } from '@/modules/notifications/services/notification.service';
 import { hashPassword } from '@/lib/auth';
 import { publicErrorMessage } from '@/lib/api-error';
@@ -136,38 +136,8 @@ export async function POST(req: Request) {
     const passwordHash = await hashPassword(password);
 
     // คำนวณรุ่นอัตโนมัติจากรหัสนักศึกษา — เซิร์ฟเวอร์คำนวณเองเสมอ ไม่เชื่อ generationOptionId จาก client
-    // (10 หลัก: 66xxxxxxxx → รุ่น 29, 8 หลัก: 47xxxxxx → รุ่น 30)
-    const genNumber = parsedId.generationNumber;
-    const genCode = `gen-${genNumber}`;
-    let resolvedGenerationId: number;
-    const { rows: autoGenRows } = await pool.query(
-      `SELECT id FROM ms_generations WHERE code = $1 LIMIT 1`,
-      [genCode]
-    );
-    if (autoGenRows.length > 0) {
-      resolvedGenerationId = autoGenRows[0].id;
-    } else {
-      // ยังไม่มีตัวเลือกรุ่นนี้ในระบบ (เช่นรุ่นใหม่ที่ยังไม่เคยมีใครสมัครมาก่อน) — สร้างให้เองทันที
-      // แทนที่จะปล่อยให้สมัครไม่ได้แล้วต้องรอโปรแกรมเมอร์มา insert เพิ่มด้วยมือทุกปีไปตลอดกาล
-      // ON CONFLICT กันแถวซ้ำกรณีมีคนรุ่นเดียวกันสมัครพร้อมกันหลายคน (race condition)
-      const { rows: createdGenRows } = await pool.query(
-        `INSERT INTO ms_generations (code, label, gen_number, entry_year_be, student_id_prefix, year_start, year_end)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         ON CONFLICT (code) DO UPDATE SET code = EXCLUDED.code
-         RETURNING id`,
-        [
-          genCode,
-          `รุ่น ${genNumber}`,
-          genNumber,
-          parsedId.entryYearBE,
-          String(genNumber + 37),
-          parsedId.entryYearBE - 543,
-          parsedId.entryYearBE - 543 + 4,
-        ]
-      );
-      resolvedGenerationId = createdGenRows[0].id;
-      invalidateCache(CACHE_KEYS.generations); // รุ่นใหม่ต้องขึ้นในตัวเลือกทันที
-    }
+    // ยังไม่มีรุ่นนี้ในระบบ = สร้างให้ทันที (ใช้ร่วมกับแอดมินยืนยันรหัสของอาจารย์ — ดู lookup.service)
+    const resolvedGenerationId = await lookupDbService.resolveGenerationId(parsedId);
 
     // ปีเข้าศึกษา/ปีจบ คำนวณจากรุ่น (ไม่ใช่ 2500 + 2 หลักแรก ซึ่งผิดกับรหัส 8 หลัก) — ใช้แสดงผลเท่านั้น
     const parsedAdmissionYear = parsedId.entryYearBE;

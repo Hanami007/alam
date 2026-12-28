@@ -48,6 +48,15 @@ export interface UserProfileData {
   showFacebook: boolean;
   showLineId: boolean;
   createdAt: string;
+  /**
+   * บทบาทที่สอง (migration 063 · src/lib/member-roles.ts) — คนอื่นเห็นเฉพาะที่ยืนยันแล้ว (redactPrivateFields)
+   * staffPosition: อาจารย์/บุคลากร · dualRoleStatus: สถานะบทบาทที่สอง · pendingStudentId: รหัสที่อาจารย์ขอผูก
+   */
+  staffPosition: string | null;
+  dualRoleStatus: string | null;
+  pendingStudentId: string | null;
+  /** มีรหัสนักศึกษาผูกอยู่ — ใช้ตัดสินป้ายศิษย์เก่าของอาจารย์ (studentId อาจถูกซ่อนตามการตั้งค่า) */
+  hasStudentId: boolean;
 }
 
 /** ฟิลด์ข้อมูลส่วนตัวที่เจ้าของเลือกเปิด/ปิดได้ทีละฟิลด์ (ไอคอนเขียว/แดง) */
@@ -81,6 +90,13 @@ export function redactPrivateFields<T extends Record<string, any>>(
   if (!privacy.showLineId) out.lineId = null;
   // เบอร์โทรไม่มี toggle ให้เปิด — คนอื่นไม่เห็นเลย (แอดมิน/เจ้าของไม่ผ่านฟังก์ชันนี้)
   out.phone = null;
+  // บทบาทที่สอง: คนอื่นเห็นเฉพาะที่แอดมินยืนยันแล้ว — คำขอที่รอ/ไม่ผ่าน และรหัสที่อาจารย์ขอผูก เป็นของเจ้าของกับแอดมิน
+  out.pendingStudentId = null;
+  if (out.dualRoleStatus !== 'approved') {
+    out.dualRoleStatus = null;
+    // ตำแหน่งของศิษย์เก่ายังไม่ถูกยืนยัน = ไม่แสดง · อาจารย์เลือกตำแหน่งเองได้ (ไม่ต้องยืนยัน) จึงคงไว้
+    if (out.role !== 'teacher') out.staffPosition = null;
+  }
   return out as T;
 }
 
@@ -112,10 +128,11 @@ export class UserDbService {
       SELECT
         u.id, u.student_id, u.email, u.name, u.nickname, u.role, u.status, u.student_status,
         u.expected_graduation_year, u.total_points, u.lifetime_points, u.avatar_url, u.company, u.position, u.bio,
-        u.show_hometown_on_map, u.show_workplace_on_map, u.is_available_for_mentorship, u.birth_date, u.created_at,
+        u.show_hometown_on_map, u.show_workplace_on_map, u.is_available_for_mentorship, to_char(u.birth_date, 'YYYY-MM-DD') AS birth_date, u.created_at,
         u.generation_id, u.hometown_location_id, u.work_location_id, u.career_type_id,
         u.facebook_url, u.line_id, u.phone, u.show_contact_on_map,
         u.show_email, u.show_birth_date, u.show_student_id, u.show_facebook, u.show_line_id,
+        u.staff_position, u.dual_role_status, u.pending_student_id,
         gen.label as generation,
         gen.entry_year_be as generation_entry_year,
         prov.label as province,
@@ -172,6 +189,10 @@ export class UserDbService {
       showFacebook: Boolean(r.show_facebook),
       showLineId: Boolean(r.show_line_id),
       createdAt: r.created_at,
+      staffPosition: r.staff_position ?? null,
+      dualRoleStatus: r.dual_role_status ?? null,
+      pendingStudentId: r.pending_student_id ?? null,
+      hasStudentId: Boolean(r.student_id),
       leaderGeneration: await leaderService.getLeaderGeneration(r.id),
     };
   }
@@ -368,9 +389,22 @@ export class UserDbService {
       if (genRes.rows.length > 0) requestedGenId = genRes.rows[0].id;
     }
     if (requestedGenId !== null) {
-      const { rows: cur } = await pool.query(`SELECT generation_id FROM ms_users WHERE id = $1`, [userId]);
+      const { rows: cur } = await pool.query(
+        `SELECT generation_id, role, (student_id IS NOT NULL) AS has_student_id FROM ms_users WHERE id = $1`,
+        [userId]
+      );
       const currentGenId = cur[0]?.generation_id ?? null;
-      if (currentGenId === null) {
+      // อาจารย์ที่ยังไม่ผูกรหัสนักศึกษาไม่มีรุ่น — รุ่นได้จากรหัสที่แอดมินยืนยันเท่านั้น (dual-role.service)
+      // ทาง label (ฟอร์ม yearbook) แค่ไม่อัปเดตรุ่น เหมือนกรณีข้างล่าง
+      // ส่งค่ารุ่นเดิมซ้ำ (ฟอร์มแก้โปรไฟล์ส่งทุกครั้ง) = ไม่เปลี่ยน → ไม่ error ไม่งั้นบันทึกช่องอื่นไม่ได้เลย
+      if (cur[0]?.role === 'teacher' && !cur[0]?.has_student_id) {
+        if (
+          data.generationOptionId !== undefined &&
+          (currentGenId === null || Number(currentGenId) !== Number(requestedGenId))
+        ) {
+          throw new Error('บัญชีอาจารย์/บุคลากรตั้งรุ่นเองไม่ได้ — ถ้าเคยเรียนที่สาขานี้ ผูกรหัสนักศึกษาที่หน้าโปรไฟล์ แล้วรอแอดมินยืนยัน');
+        }
+      } else if (currentGenId === null) {
         updates.push(`generation_id = $${idx++}`);
         values.push(requestedGenId);
       } else if (Number(currentGenId) !== Number(requestedGenId) && data.generationOptionId !== undefined) {

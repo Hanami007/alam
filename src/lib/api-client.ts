@@ -157,6 +157,17 @@ export const api = {
         body: JSON.stringify({ currentPassword, newPassword }),
       }),
     getActivity: () => fetchJson<any[]>('/api/user/activity'),
+    // บทบาทที่สอง (อาจารย์/บุคลากร · ศิษย์เก่า) — ดู src/modules/profile/services/dual-role.service.ts
+    requestDualRole: (data: { staffPosition?: 'teacher' | 'staff'; studentId?: string }) =>
+      fetchJson<{ success: boolean; state: import('@/modules/profile/services/dual-role.service').DualRoleState }>(
+        '/api/user/dual-role',
+        { method: 'POST', body: JSON.stringify(data) }
+      ),
+    cancelDualRole: () =>
+      fetchJson<{ success: boolean; state: import('@/modules/profile/services/dual-role.service').DualRoleState }>(
+        '/api/user/dual-role',
+        { method: 'DELETE' }
+      ),
   },
 
   // Admin Management API
@@ -186,6 +197,22 @@ export const api = {
       fetchJson<any>('/api/admin/verify', {
         method: 'POST',
         body: JSON.stringify({ userId, decision, remark }),
+      }),
+    getDualRoles: () =>
+      fetchJson<import('@/modules/admin/services/admin.service').PendingDualRole[]>('/api/admin/dual-roles'),
+    /** expected = ตำแหน่ง/รหัสที่แอดมินเห็นในคิว — สมาชิกแก้คำขอหลังจากนั้น server ตอบ 400 ให้โหลดใหม่ */
+    decideDualRole: (
+      userId: number,
+      decision: 'approved' | 'rejected',
+      expected: import('@/modules/admin/services/admin.service').DualRoleExpected
+    ) =>
+      fetchJson<{ success: boolean }>('/api/admin/dual-roles', {
+        method: 'PATCH',
+        body: JSON.stringify({ userId, decision, expected }),
+      }),
+    revokeDualRole: (userId: number) =>
+      fetchJson<{ success: boolean }>(`/api/admin/dual-roles?userId=${encodeURIComponent(String(userId))}`, {
+        method: 'DELETE',
       }),
     getAuditLogs: () => fetchJson<any>('/api/admin/audit-logs'),
     createAnnouncement: (data: { title: string; body: string; category?: string; pinned?: boolean }) =>

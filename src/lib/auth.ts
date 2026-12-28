@@ -157,7 +157,7 @@ export async function getSessionUser(sessionId: string): Promise<UserSession | n
   const { rows } = await pool.query(
     `SELECT u.id, u.student_id, u.email, u.name, u.role, u.status, u.student_status,
             u.total_points, u.lifetime_points, u.avatar_url, u.company, u.position, u.bio, u.is_available_for_mentorship,
-            u.show_hometown_on_map, u.show_workplace_on_map, u.birth_date,
+            u.show_hometown_on_map, u.show_workplace_on_map, to_char(u.birth_date, 'YYYY-MM-DD') AS birth_date,
             gen.label as generation, prov.label as province, ct.label as career_type
      FROM sys_sessions s
      JOIN ms_users u ON u.id = s.user_id

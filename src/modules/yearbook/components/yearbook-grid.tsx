@@ -37,6 +37,7 @@ import { resizeImageToDataUrl } from '@/lib/image-resize';
 import { FIELD_LIMITS } from '@/lib/field-limits';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
+import { studyCycleYearBE } from '@/lib/student-id';
 import { StickerFace, StickerScatter, TitleTag, type ScatterPiece } from '@/modules/shop/components/shop-parts';
 
 /**
@@ -135,9 +136,9 @@ export function YearbookGrid() {
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [isGenSelectOpen]);
-  // รุ่นที่มีโฟลเดอร์จริงอยู่บน NAS เท่านั้น (ไม่รวมรุ่นสาธิต/ทดสอบใน lookup_options ที่ไม่มีโฟลเดอร์จริง)
-  // ใช้เป็นตัวเลือกในดรอปดาวน์กรองของหน้าหนังสือรุ่นโดยเฉพาะ ตามที่ผู้ใช้ระบุให้อิงตามข้อมูลจริงจาก NAS
-  const [nasGenerationNumbers, setNasGenerationNumbers] = useState<number[]>([]);
+  // เลขรุ่นจากตาราง ms_generations (รุ่น 1 ถึงรุ่นปัจจุบัน) ใช้เป็นตัวเลือกในดรอปดาวน์กรองของหน้านี้
+  // เดิมอิงโฟลเดอร์บน NAS ซึ่งมีแค่รุ่น 20 ขึ้นไป ทำให้กรองรุ่นเก่า (1-19) ไม่ได้
+  const [dbGenerationNumbers, setDbGenerationNumbers] = useState<number[]>([]);
 
   // Generation Dropdown Selector State
   const [isGenModalOpen, setIsGenModalOpen] = useState(false);
@@ -184,7 +185,6 @@ export function YearbookGrid() {
         const meP = api.auth.me().catch(() => null);
         const listP = api.admin.getYearbookList().catch(() => null);
         const lookupP = fetch('/api/lookup/register-data').then((r) => r.json()).catch(() => null);
-        const nasP = fetch('/api/nas/generations').then((r) => r.json()).catch(() => null);
 
         const meRes = await meP;
         if (meRes?.user) {
@@ -237,12 +237,19 @@ export function YearbookGrid() {
             new Set<string>(lookupRes.generations.map((g: any) => String(g.label)))
           );
           setRealGenerationOptions(labels);
-        }
 
-        // ดึงเลขรุ่นจริงที่มีโฟลเดอร์อยู่บน NAS มาใช้เป็นตัวเลือกในดรอปดาวน์กรองของหน้านี้โดยเฉพาะ
-        const nasRes = await nasP;
-        if (nasRes?.generations && Array.isArray(nasRes.generations)) {
-          setNasGenerationNumbers(nasRes.generations);
+          // ตัวกรองรุ่น: รุ่น 1 ถึงรุ่นปัจจุบัน — ตัดรุ่นที่ปีเข้าศึกษา (พ.ศ.) ยังมาไม่ถึงออก (ตารางเตรียมรุ่นล่วงหน้าไว้)
+          // ปีชั้นเรียนตามเวลาไทย (ขึ้นปีใหม่ 1 เม.ย.) — เกณฑ์เดียวกับการนับชั้นปีทั้งระบบ
+          const currentYearBE = studyCycleYearBE();
+          setDbGenerationNumbers(
+            lookupRes.generations
+              .filter((g: any) => {
+                const entryYear = Number(g?.extra?.entry_year_be);
+                return !Number.isFinite(entryYear) || entryYear <= 0 || entryYear <= currentYearBE;
+              })
+              .map((g: any) => Number(g?.extra?.gen_number))
+              .filter((n: number) => Number.isInteger(n) && n > 0)
+          );
         }
       } catch (err) {
         console.error('Error fetching yearbook data:', err);
@@ -488,11 +495,20 @@ export function YearbookGrid() {
     }
   };
 
-  // แสดงเฉพาะรุ่นที่มีโฟลเดอร์จริงอยู่บน NAS เท่านั้น (ไม่รวมรุ่นสาธิต/ทดสอบใน lookup_options ที่ไม่มี
-  // โฟลเดอร์จริงรองรับ) เรียงจากรุ่นน้อยไปมากตามที่ผู้ใช้ระบุ
+  // จำนวนสมาชิกในหนังสือรุ่นแยกตามเลขรุ่น — แสดงข้างตัวเลือกรุ่น
+  const memberCountByGeneration = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const a of alumniList) {
+      if (a.generationNumber > 0) counts.set(a.generationNumber, (counts.get(a.generationNumber) ?? 0) + 1);
+    }
+    return counts;
+  }, [alumniList]);
+
+  // รุ่น 1 ถึงปัจจุบันจาก ms_generations + รุ่นที่มีสมาชิกอยู่จริง (กันรุ่นหล่นหายถ้าโหลดตารางรุ่นไม่สำเร็จ)
+  // เรียงจากรุ่นน้อยไปมาก
   const availableGenerations = useMemo(() => {
-    return Array.from(new Set(nasGenerationNumbers)).sort((a, b) => a - b);
-  }, [nasGenerationNumbers]);
+    return Array.from(new Set([...dbGenerationNumbers, ...memberCountByGeneration.keys()])).sort((a, b) => a - b);
+  }, [dbGenerationNumbers, memberCountByGeneration]);
 
   const generations = useMemo(() => {
     return [
@@ -694,7 +710,7 @@ export function YearbookGrid() {
                 </button>
               </div>
 
-              {/* รายการรุ่นที่มีโฟลเดอร์จริงบน NAS เรียงจากรุ่นน้อยไปมาก */}
+              {/* รายการรุ่น 1 ถึงปัจจุบัน เรียงจากรุ่นน้อยไปมาก พร้อมจำนวนสมาชิกที่ลงหนังสือรุ่นแล้ว */}
               <div className="overflow-y-auto p-1 flex flex-col gap-1.5 flex-1 mt-3 scrollbar-hide">
                 {availableGenerations.length === 0 && (
                   <p className="text-xs text-slate-400 text-center py-4">ยังไม่มีข้อมูลรุ่นในระบบ</p>
@@ -719,6 +735,9 @@ export function YearbookGrid() {
                         }`}
                       >
                         <span className="font-black text-xs sm:text-sm">รุ่น {genNum}</span>
+                        <span className={`ml-auto text-[11px] font-semibold ${isSelected ? 'text-white/80' : 'text-indigo-400'}`}>
+                          {memberCountByGeneration.get(genNum) ?? 0} คน
+                        </span>
                       </button>
                     );
                   })}

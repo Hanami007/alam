@@ -13,12 +13,20 @@ import { createPortal } from 'react-dom';
  *
  * ใช้ครอบ element ตัวนอกสุดของป๊อปอัป (div ที่เป็น `fixed inset-0`)
  */
+// ป๊อปอัปซ้อนกันได้ (เช่น รายชื่อคนส่งความรักเปิดทับป๊อปอัปความคิดเห็น) — นับจำนวนที่เปิดอยู่ร่วมกัน
+// ล็อกตอนอันแรกเปิด และคืนค่าเดิมตอนอันสุดท้ายปิดเท่านั้น (เดิมแต่ละอันจำค่าของตัวเอง ถ้าปิดพร้อมกันตอนเปลี่ยนหน้า
+// ลำดับ cleanup ทำให้อันที่จำ 'hidden' ไว้คืนค่าทีหลัง หน้าใหม่เลยเลื่อนไม่ได้)
+let openModalCount = 0;
+let overflowBeforeLock = '';
+
 export function ModalPortal({ children }: { children: ReactNode }) {
   useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    if (openModalCount++ === 0) {
+      overflowBeforeLock = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
     return () => {
-      document.body.style.overflow = previous;
+      if (--openModalCount === 0) document.body.style.overflow = overflowBeforeLock;
     };
   }, []);
 

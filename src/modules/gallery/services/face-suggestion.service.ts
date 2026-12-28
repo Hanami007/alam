@@ -1,4 +1,5 @@
 import { pool } from '@/lib/db';
+import { alumniMemberSql } from '@/lib/member-roles';
 import { notificationDbService } from '@/modules/notifications/services/notification.service';
 import { parsePhotoPath } from './nas-tag.service';
 
@@ -46,7 +47,7 @@ export async function importFaceSuggestions(
         continue;
       }
       const { rows: member } = await client.query(
-        `SELECT id FROM ms_users WHERE student_id = $1 AND status = 'approved' AND role = 'alumni'`,
+        `SELECT id FROM ms_users WHERE student_id = $1 AND status = 'approved' AND ${alumniMemberSql('ms_users')}`,
         [row.studentId]
       );
       if (!member[0]) {

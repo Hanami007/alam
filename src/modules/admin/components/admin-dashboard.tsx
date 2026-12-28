@@ -40,9 +40,12 @@ import { AdminStats } from './admin-stats';
 import { StickerManager } from './sticker-manager';
 import { RosterImport } from './roster-import';
 import { PointCampaigns } from './point-campaigns';
+import { DualRoleQueue } from './dual-role-queue';
 import { AdminFeedbackProvider, useAdminFeedback } from './admin-feedback';
+import type { PendingDualRole } from '@/modules/admin/services/admin.service';
 import { api } from '@/lib/api-client';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
+import { staffBadge } from '@/lib/member-roles';
 
 type AdminTab =
   | 'home'
@@ -122,6 +125,7 @@ function fetchAdminData() {
     api.admin.getVerifications(),
     api.admin.getAllUsers(),
     api.admin.getHofCampaign(),
+    api.admin.getDualRoles(),
   ]);
 }
 
@@ -151,13 +155,17 @@ function AdminConsole() {
   const [members, setMembers] = useState<AdminMember[]>([]);
   const [actionLoadingId, setActionLoadingId] = useState<number | null>(null);
   const [hofCampaign, setHofCampaign] = useState<{ id: number; status: 'open' | 'closed'; title: string } | null>(null);
+  // คำขอบทบาทที่สอง (อาจารย์/บุคลากร · ศิษย์เก่า) — แสดงในเมนูอนุมัติสมาชิก ใต้คิวผู้สมัคร
+  const [pendingDualRoles, setPendingDualRoles] = useState<PendingDualRole[]>([]);
+  const [dualRoleLoadingId, setDualRoleLoadingId] = useState<number | null>(null);
 
   const applyAdminData = useCallback((results: Awaited<ReturnType<typeof fetchAdminData>>) => {
-    const [statsRes, usersRes, membersRes, hofRes] = results;
+    const [statsRes, usersRes, membersRes, hofRes, dualRolesRes] = results;
     if (statsRes.status === 'fulfilled' && statsRes.value) setStats(statsRes.value);
     if (usersRes.status === 'fulfilled' && Array.isArray(usersRes.value)) setPendingUsers(usersRes.value);
     if (membersRes.status === 'fulfilled' && Array.isArray(membersRes.value)) setMembers(membersRes.value);
     if (hofRes.status === 'fulfilled' && hofRes.value?.campaign) setHofCampaign(hofRes.value.campaign);
+    if (dualRolesRes.status === 'fulfilled' && Array.isArray(dualRolesRes.value)) setPendingDualRoles(dualRolesRes.value);
     setLoading(false);
     setHasLoadedStats(true);
   }, []);
@@ -260,8 +268,62 @@ function AdminConsole() {
     }
   }
 
-  // โพสต์ในระบบเผยแพร่อัตโนมัติ ไม่มีคิวอนุมัติจริง — งานค้างจริงคือสมาชิกรออนุมัติและรายงานเนื้อหา
-  const pendingUserCount = pendingUsers.length;
+  async function handleDualRoleDecision(request: PendingDualRole, decision: 'approved' | 'rejected') {
+    if (dualRoleLoadingId !== null) return; // ตัดสินทีละคำขอ (ปุ่มในคิวปิดอยู่แล้ว กันกดซ้อนอีกชั้น)
+    // ผูกรหัสให้อาจารย์ = บัญชีได้รุ่นและสิทธิ์คลังภาพของรหัสนั้น ต้องยืนยันก่อน (ศิษย์เก่าขอป้ายตำแหน่ง กดครั้งเดียวได้)
+    if (decision === 'approved' && request.role === 'teacher') {
+      const ok = await confirm({
+        title: `ผูกรหัส ${request.pendingStudentId} กับบัญชี${staffBadge({ role: 'teacher', staffPosition: request.staffPosition })} ${request.name}?`,
+        message: `บัญชีนี้จะแสดงเป็นศิษย์เก่า${request.generation ?? ''} และเข้าถึงคลังภาพของรหัสนี้ได้`,
+        confirmLabel: 'ยืนยันผูกรหัส',
+      });
+      if (!ok) return;
+    }
+    setDualRoleLoadingId(request.id);
+    try {
+      await api.admin.decideDualRole(request.id, decision, {
+        staffPosition: request.staffPosition,
+        pendingStudentId: request.pendingStudentId,
+      });
+      setPendingDualRoles((prev) => prev.filter((r) => r.id !== request.id));
+      notify(decision === 'approved' ? `ยืนยันคำขอของ ${request.name} แล้ว` : `ปฏิเสธคำขอของ ${request.name} แล้ว`, 'success');
+      // ป้ายในรายชื่อสมาชิก (และรหัส/รุ่นของอาจารย์ที่ผูกรหัส) เปลี่ยนตาม — โหลดรายชื่อใหม่เงียบๆ
+      api.admin.getAllUsers().then((list) => Array.isArray(list) && setMembers(list)).catch(() => {});
+    } catch (err: any) {
+      notify(err.message || 'บันทึกผลไม่สำเร็จ', 'error');
+      // คำขออาจถูกแก้/ยกเลิก/ตัดสินไปแล้ว — โหลดคิวใหม่ให้เห็นสถานะจริง แทนแถวเดิมที่ค้างอยู่
+      await api.admin
+        .getDualRoles()
+        .then((list) => Array.isArray(list) && setPendingDualRoles(list))
+        .catch(() => {});
+    } finally {
+      setDualRoleLoadingId(null);
+    }
+  }
+
+  /**
+   * ถอนบทบาทที่สองที่ยืนยันแล้ว (modal รายละเอียดสมาชิก ถามยืนยันมาแล้ว) — คืนข้อมูลสมาชิกหลังถอนให้ modal แสดงต่อ
+   * error โยนต่อให้ MemberList แสดงใต้ปุ่ม
+   */
+  async function handleRevokeDualRole(member: AdminMember): Promise<AdminMember> {
+    const teacherLink = member.role === 'teacher';
+    await api.admin.revokeDualRole(member.id);
+    notify(teacherLink ? `ยกเลิกการผูกรหัสของ ${member.name} แล้ว` : `ถอนบทบาทที่สองของ ${member.name} แล้ว`, 'success');
+    const patched: AdminMember = teacherLink
+      ? { ...member, studentId: null, generation: null, dualRoleStatus: null, isGenerationLeader: false }
+      : { ...member, staffPosition: null, dualRoleStatus: null };
+    // ป้าย/รุ่น/Head เปลี่ยน — โหลดรายชื่อใหม่ (โหลดไม่ได้ = แก้แถวนี้ในหน้าเอง)
+    const list = await api.admin.getAllUsers().catch(() => null);
+    if (Array.isArray(list)) {
+      setMembers(list);
+      return list.find((m) => m.id === member.id) ?? patched;
+    }
+    setMembers((prev) => prev.map((m) => (m.id === member.id ? patched : m)));
+    return patched;
+  }
+
+  // โพสต์ในระบบเผยแพร่อัตโนมัติ ไม่มีคิวอนุมัติจริง — งานค้างจริงคือสมาชิกรออนุมัติ คำขอบทบาทที่สอง และรายงานเนื้อหา
+  const pendingUserCount = pendingUsers.length + pendingDualRoles.length;
   const totalPendingActions = pendingUserCount + pendingReportCount;
 
   const urgentCounts: Partial<Record<AdminTab, number>> = { users: pendingUserCount, reports: pendingReportCount };
@@ -356,6 +418,7 @@ function AdminConsole() {
               loaded={hasLoadedStats}
               stats={stats}
               pendingUsers={pendingUsers}
+              pendingDualRoleCount={pendingDualRoles.length}
               pendingReportCount={pendingReportCount}
               totalPendingActions={totalPendingActions}
               hofCampaign={hofCampaign}
@@ -380,6 +443,7 @@ function AdminConsole() {
               onDelete={handleDeleteMember}
               onChangeStudentStatus={handleChangeStudentStatus}
               onToggleGenerationLeader={handleToggleGenerationLeader}
+              onRevokeDualRole={handleRevokeDualRole}
             />
           )}
 
@@ -396,12 +460,20 @@ function AdminConsole() {
           {activeTab === 'audit' && <AuditLog />}
 
           {activeTab === 'users' && (
-            <VerificationQueue
-              users={pendingUsers}
-              loaded={hasLoadedStats}
-              actionLoadingId={actionLoadingId}
-              onDecide={handleUserVerification}
-            />
+            <>
+              <VerificationQueue
+                users={pendingUsers}
+                loaded={hasLoadedStats}
+                actionLoadingId={actionLoadingId}
+                onDecide={handleUserVerification}
+              />
+              <DualRoleQueue
+                requests={pendingDualRoles}
+                loaded={hasLoadedStats}
+                actionLoadingId={dualRoleLoadingId}
+                onDecide={handleDualRoleDecision}
+              />
+            </>
           )}
         </div>
       </div>
@@ -415,6 +487,7 @@ function AdminHome({
   loaded,
   stats,
   pendingUsers,
+  pendingDualRoleCount,
   pendingReportCount,
   totalPendingActions,
   hofCampaign,
@@ -424,6 +497,7 @@ function AdminHome({
   loaded: boolean;
   stats: any;
   pendingUsers: any[];
+  pendingDualRoleCount: number;
   pendingReportCount: number;
   totalPendingActions: number;
   hofCampaign: { id: number; status: 'open' | 'closed'; title: string } | null;
@@ -438,13 +512,21 @@ function AdminHome({
     { label: 'บัญชีสมาชิกทั้งหมด', value: memberCount, icon: Users, color: 'text-sky-600 bg-sky-50', tab: 'members' },
   ];
 
+  const applicantHint =
+    pendingUsers.length > 0
+      ? pendingUsers.slice(0, 3).map((u) => u.name).join(', ') + (pendingUsers.length > 3 ? ' และคนอื่นๆ' : '')
+      : pendingDualRoleCount > 0
+        ? ''
+        : 'ไม่มีผู้สมัครค้าง';
   const tasks = [
     {
       tab: 'users' as const,
       icon: UserCheck,
-      count: pendingUsers.length,
+      count: pendingUsers.length + pendingDualRoleCount,
       title: 'สมาชิกรออนุมัติ',
-      hint: pendingUsers.length > 0 ? pendingUsers.slice(0, 3).map((u) => u.name).join(', ') + (pendingUsers.length > 3 ? ' และคนอื่นๆ' : '') : 'ไม่มีผู้สมัครค้าง',
+      hint: [applicantHint, pendingDualRoleCount > 0 ? `คำขอยืนยันบทบาทที่สอง ${pendingDualRoleCount} รายการ` : '']
+        .filter(Boolean)
+        .join(' · '),
     },
     {
       tab: 'reports' as const,

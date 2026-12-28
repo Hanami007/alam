@@ -101,13 +101,14 @@ export default function RegisterPage() {
   const [isAvailableForMentorship, setIsAvailableForMentorship] = useState<boolean>(true);
 
   // การแสดงข้อมูลส่วนตัวรายฟิลด์ (ไอคอนเขียว = สมาชิกคนอื่นเห็น, แดง = ซ่อน)
-  // ซ่อนเป็นค่าเริ่มต้น ยกเว้นวันเกิด (วิดเจ็ตอวยพรหน้าฟีด แสดงแค่วัน/เดือน) และ Facebook/LINE
+  // อีเมล รหัสนักศึกษา วันเกิด ซ่อนเป็นค่าเริ่มต้น (ผู้ใช้เลือก 28 ธ.ค. 2569 — วิดเจ็ตอวยพรหน้าฟีดยังแสดง
+  // วัน/เดือนเกิดโดยไม่ขึ้นกับตัวเลือกนี้) · Facebook/LINE เปิดเป็นค่าเริ่มต้น
   // (กรอกไว้ให้เพื่อนติดต่อ — เดิมซ่อนเป็นค่าเริ่มต้น กรอกแล้วไม่มีใครเห็น ผู้ใช้เลือกให้เปิด 15 ธ.ค. 2569)
   // ไม่ยินยอมเผยแพร่ในเครือข่าย (consentPublicNetwork) = ไม่ส่งช่องทางติดต่อไปแสดง ดูตอนส่งฟอร์ม
   const [fieldVisibility, setFieldVisibility] = useState({
     showEmail: false,
     showStudentId: false,
-    showBirthDate: true,
+    showBirthDate: false,
     showFacebook: true,
     showLineId: true,
   });
@@ -674,7 +675,7 @@ export default function RegisterPage() {
                       <label className="text-xs font-semibold text-slate-300">
                         วันเกิด{' '}
                         <span className="text-[10px] font-normal text-slate-400">
-                          (ถ้าแสดง จะขึ้นในวิดเจ็ต &ldquo;สุขสันต์วันเกิด&rdquo; หน้าฟีดเมื่อถึงวันจริง)
+                          (วัน/เดือนเกิดจะขึ้นในวิดเจ็ต &ldquo;สุขสันต์วันเกิด&rdquo; หน้าฟีดเมื่อถึงวันจริง ไม่แสดงปี)
                         </span>
                       </label>
                         <PrivacyToggle

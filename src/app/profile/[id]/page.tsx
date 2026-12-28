@@ -49,6 +49,11 @@ export default function DynamicMemberProfilePage() {
             avatar_url: u.avatarUrl || u.avatar_url || '',
             facebook_url: u.facebookUrl ?? u.facebook_url ?? '',
             line_id: u.lineId ?? u.line_id ?? '',
+            // ป้ายบทบาท — API ส่งให้คนอื่นเฉพาะที่แอดมินยืนยันแล้ว (redactPrivateFields)
+            role: u.role,
+            staff_position: u.staffPosition ?? null,
+            dual_role_status: u.dualRoleStatus ?? null,
+            has_student_id: Boolean(u.hasStudentId),
           });
         } else {
           setUser(null);

@@ -20,7 +20,8 @@ function parseCodeFromFilename(name: string, year: number): { studentId: string;
   if (full) return { studentId: full[1], personCode: full[1].slice(-3) };
   const short = name.match(/(?:^|\D)(\d{3})(?!\d)/);
   if (short) return { studentId: `${year}04101${short[1]}`, personCode: short[1] };
-  return { studentId: name.replace(/\.[^/.]+$/, ''), personCode: '000' };
+  // ไม่มีรหัสในชื่อไฟล์ → personCode ว่าง (หน้าเว็บเว้นว่างไว้ ไม่แต่งเลขขึ้นมาเอง)
+  return { studentId: name.replace(/\.[^/.]+$/, ''), personCode: '' };
 }
 
 export interface ParsedNasPhoto {
@@ -32,7 +33,7 @@ export interface ParsedNasPhoto {
   yearLabel: string;         // "ปี 2565"
   generationNumber: number;  // 28
   generationLabel: string;   // "รุ่น 28"
-  personCode: string;        // "302"
+  personCode: string;        // "302" — เลข 3 หลักท้ายจากชื่อไฟล์, "" = ชื่อไฟล์ไม่มีรหัส
   subfolder: string;         // "ธรรมเนียบ"
   photoUrl: string;          // "/api/nas/image/..."
   /** รูปตัวอย่างตอนต่อ NAS ไม่ได้ (ไม่มีไฟล์จริง) — ห้ามแท็ก */
