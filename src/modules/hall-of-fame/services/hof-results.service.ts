@@ -114,7 +114,7 @@ const RESULT_GROUP = `GROUP BY hcand.id, hc.id`;
  * อันดับ 1–3 ของแต่ละรุ่น นับสดจาก tr_hof_votes — ใช้ทั้งตอนประกาศผล (finalizeCampaign) และพรีวิวสดหน้าแอดมิน
  * เรียงแบบเดียวกับอันดับรวม (โหวตมาก → แต้มมาก) แล้วตัดสินเสมอด้วยชื่อ → id ผู้เข้าชิง (ผลไม่สลับไปมา)
  * นับเฉพาะศิษย์เก่า (student_status = 'alumni' เหมือน TOP 10) ที่มีรุ่น และได้อย่างน้อย 1 โหวต
- * $1 = campaign id (int[]) · backfill รอบเก่าใน migration 063 ใช้กติกาเดียวกัน — แก้ที่นี่ให้แก้ที่นั่นด้วย
+ * $1 = campaign id (int[]) · backfill รอบเก่าใน migration 066 ใช้กติกาเดียวกัน — แก้ที่นี่ให้แก้ที่นั่นด้วย
  */
 const GENERATION_TOP3_SQL = `
   SELECT * FROM (
@@ -422,19 +422,24 @@ export class HofResultsService {
         WHERE campaign_id = $1`, [campaignId]);
 
       // บันทึกอันดับ + snapshot ณ วันประกาศ (คะแนนไม่เก็บ นับสดจาก tr_hof_votes)
-      for (let i = 0; i < top10.length; i++) {
-        const r = top10[i];
-        await client.query(`
-          UPDATE tr_hof_candidates SET final_rank = $2,
-            snapshot_name = $3, snapshot_avatar = $4, snapshot_company = $5,
-            snapshot_position = $6, snapshot_generation = $7, snapshot_generation_id = $8
-          WHERE id = $1
-        `, [
-          r.candidate_id, i + 1,
-          r.snapshot_name, r.snapshot_avatar, r.snapshot_company,
-          r.snapshot_position, r.snapshot_generation, r.snapshot_generation_id,
-        ]);
-      }
+      // คำสั่งเดียวทั้ง 10 อันดับ (เดิม UPDATE ทีละแถวในลูป) — unnest คู่ array เป็นแถว อันดับ = ลำดับใน array
+      await client.query(`
+        UPDATE tr_hof_candidates c SET final_rank = v.rank,
+          snapshot_name = v.name, snapshot_avatar = v.avatar, snapshot_company = v.company,
+          snapshot_position = v.position, snapshot_generation = v.generation,
+          snapshot_generation_id = v.generation_id
+        FROM unnest($1::int[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int[])
+          WITH ORDINALITY AS v(id, name, avatar, company, position, generation, generation_id, rank)
+        WHERE c.id = v.id
+      `, [
+        top10.map((r) => r.candidate_id),
+        top10.map((r) => r.snapshot_name),
+        top10.map((r) => r.snapshot_avatar),
+        top10.map((r) => r.snapshot_company),
+        top10.map((r) => r.snapshot_position),
+        top10.map((r) => r.snapshot_generation),
+        top10.map((r) => r.snapshot_generation_id),
+      ]);
 
       // อันดับ 1–3 ของแต่ละรุ่น + snapshot (คนติดแค่ในรุ่นก็ต้องเก็บชื่อ ณ วันประกาศ)
       // คนที่ติด TOP 10 ด้วยมี snapshot จากขั้นบนแล้ว → คงไว้ ไม่เขียนทับ

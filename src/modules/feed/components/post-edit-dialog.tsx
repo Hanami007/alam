@@ -63,7 +63,7 @@ export interface PostEditResult {
   pollChanged: boolean;
 }
 
-// ต้องตรงกับ ms_post_categories (FK) — "ฝึกงาน" มาจาก migration 1750000061000
+// ต้องตรงกับ ms_post_categories (FK) — "ฝึกงาน" มาจาก migration 1750000065000
 const NORMAL_CATEGORIES = ['ทั่วไป', 'กิจกรรม', 'ประชาสัมพันธ์', 'ประกาศ', 'ถาม-ตอบ', 'ฝึกงาน'];
 const POLL_CATEGORIES = ['โพลสำรวจความเห็น', 'กิจกรรม', 'ถาม-ตอบ', 'ฝึกงาน', 'ทั่วไป'];
 // หมวดเฉพาะแอดมิน (ms_post_categories.admin_only) — แอดมินโพสต์/แก้ประกาศจากหน้าวอลล์ได้เลย
@@ -230,7 +230,7 @@ export function PostEditDialog({
               </span>
               <textarea
                 value={body}
-                rows={4}
+                rows={6}
                 maxLength={bodyMax}
                 onChange={(e) => setBody(e.target.value)}
                 className={cx(inputClass, 'resize-y py-2.5')}

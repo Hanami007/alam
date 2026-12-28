@@ -72,7 +72,8 @@ export function HofTicketBar({
               <div className={`flex min-w-0 flex-1 items-center px-2.5 py-2 sm:px-3 ${usedName ? 'sm:pr-[76px]' : ''}`}>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold">{title}</p>
-                  <p className={`text-xs ${usedName ? 'text-fg-muted' : ''}`}>{sub}</p>
+                  {/* คำแนะนำต้องอ่านครบบนจอแคบ — ให้ขึ้นบรรทัดใหม่ ไม่ตัด "…" */}
+                  <p className={`break-words text-xs ${usedName ? 'text-fg-muted' : ''}`}>{sub}</p>
                 </div>
               </div>
               {/* ตราปั๊ม "ใช้แล้ว" เอียงๆ แบบตั๋วจริง (มือถือแคบ: ข้อความ "โหวตให้ …" บอกอยู่แล้ว) */}

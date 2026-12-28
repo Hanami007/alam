@@ -88,8 +88,9 @@ export default function RegisterPage() {
   const [isAvailableForMentorship, setIsAvailableForMentorship] = useState<boolean>(false);
 
   // การแสดงข้อมูลส่วนตัวรายฟิลด์ (สวิตช์ "แสดง" = สมาชิกคนอื่นเห็น, "ซ่อน" = เห็นเฉพาะตัวเองและผู้ดูแลระบบ)
-  // ซ่อนเป็นค่าเริ่มต้น ยกเว้น Facebook/LINE (กรอกไว้ให้เพื่อนติดต่อ — เดิมซ่อนเป็นค่าเริ่มต้น กรอกแล้วไม่มีใครเห็น
-  // ผู้ใช้เลือกให้เปิด 15 ธ.ค. 2569) วันเกิดเปลี่ยนเป็นซ่อนตั้งแต่ปรับดีไซน์ 24 ธ.ค. 2569 (PDPA: ไม่เปิดข้อมูลส่วนตัวให้ล่วงหน้า)
+  // อีเมล รหัสนักศึกษา วันเกิด ซ่อนเป็นค่าเริ่มต้น (PDPA: ไม่เปิดข้อมูลส่วนตัวให้ล่วงหน้า — วันเกิดซ่อนตั้งแต่ปรับดีไซน์ 24 ธ.ค. 2569,
+  // ผู้ใช้ยืนยันอีกครั้ง 28 ธ.ค. 2569 · วิดเจ็ตอวยพรหน้าฟีดยังแสดงวัน/เดือนเกิดโดยไม่ขึ้นกับตัวเลือกนี้)
+  // Facebook/LINE เปิดเป็นค่าเริ่มต้น (กรอกไว้ให้เพื่อนติดต่อ — เดิมซ่อนเป็นค่าเริ่มต้น กรอกแล้วไม่มีใครเห็น ผู้ใช้เลือกให้เปิด 15 ธ.ค. 2569)
   // ไม่ยินยอมเผยแพร่ในเครือข่าย (consentPublicNetwork) = ไม่ส่งช่องทางติดต่อไปแสดง ดูตอนส่งฟอร์ม
   const [fieldVisibility, setFieldVisibility] = useState({
     showEmail: false,
@@ -521,6 +522,8 @@ export default function RegisterPage() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={avatarUrl || DEFAULT_AVATAR}
+                    width={80}
+                    height={80}
                     alt={avatarUrl ? 'รูปโปรไฟล์ที่เลือก' : 'ยังไม่ได้เลือกรูปโปรไฟล์'}
                     className="h-20 w-20 shrink-0 rounded-full border border-line bg-surface-2 object-cover"
                   />
@@ -674,6 +677,8 @@ export default function RegisterPage() {
                       type="email"
                       required
                       autoComplete="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
                       maxLength={FIELD_LIMITS.email}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
@@ -707,7 +712,7 @@ export default function RegisterPage() {
                   </FieldHead>
                   <DatePicker value={birthDate} onChange={setBirthDate} placeholder="เลือกวันเกิด" disableFuture />
                   <p className="text-xs text-fg-muted">
-                    ไม่บังคับ · ถ้าเลือก &ldquo;แสดง&rdquo; ชื่อคุณจะขึ้นในวิดเจ็ต &ldquo;สุขสันต์วันเกิด&rdquo; หน้าฟีดเมื่อถึงวันเกิด
+                    ไม่บังคับ · วัน/เดือนเกิดจะขึ้นในวิดเจ็ต &ldquo;สุขสันต์วันเกิด&rdquo; หน้าฟีดเมื่อถึงวันจริง (ไม่แสดงปี) · สวิตช์นี้คุมการแสดงวันเกิดในหน้าโปรไฟล์
                   </p>
                 </Field>
 
@@ -734,7 +739,7 @@ export default function RegisterPage() {
                         onClick={() => setShowPassword(!showPassword)}
                         aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
                         aria-pressed={showPassword}
-                        className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                        className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
                       >
                         {showPassword ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
                       </button>
@@ -781,7 +786,7 @@ export default function RegisterPage() {
                     type="tel"
                     required
                     aria-required="true"
-                    inputMode="numeric"
+                    inputMode="tel"
                     autoComplete="tel-national"
                     maxLength={PHONE_INPUT_MAX_LENGTH}
                     value={phone}
@@ -809,6 +814,9 @@ export default function RegisterPage() {
                     </FieldHead>
                     <input
                       id="register-facebook"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       type="text"
                       maxLength={FIELD_LIMITS.facebookUrl}
                       value={facebookUrl}
@@ -830,6 +838,9 @@ export default function RegisterPage() {
                     </FieldHead>
                     <input
                       id="register-line"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       type="text"
                       maxLength={FIELD_LIMITS.lineId + 1}
                       value={lineId}
@@ -1097,7 +1108,7 @@ export default function RegisterPage() {
 
             <p className="mt-6 border-t border-line pt-6 text-center text-sm text-fg-muted">
               มีบัญชีอยู่แล้ว?{' '}
-              <Link href="/login" className="font-semibold text-link underline underline-offset-4">
+              <Link href="/login" className="inline-flex min-h-10 items-center px-1 font-semibold text-link underline underline-offset-4">
                 เข้าสู่ระบบ
               </Link>
             </p>

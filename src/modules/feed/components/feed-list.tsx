@@ -1,6 +1,8 @@
 'use client';
 
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import { sizedSrc } from '@/lib/image-src';
 import { notifyPointsUpdated, notifyNewNotification } from '@/lib/events';
 import { FortuneWidget } from './widgets/fortune-widget';
 import { StatsWidget } from './widgets/stats-widget';
@@ -76,6 +78,8 @@ import { PollVotersDialog } from './poll-voters-dialog';
 import { PostImagePicker } from './post-image-picker';
 import { PostImageGrid } from './post-image-grid';
 import { PostEditDialog, categoryStyle, choiceChipClass, type PostEditResult } from './post-edit-dialog';
+import { CommentTextarea } from './comment-textarea';
+import { ExpandableText } from './expandable-text';
 import { StickerFace } from '@/modules/shop/components/shop-parts';
 import { RaritySticker } from '@/modules/shop/components/rarity-sticker';
 import type { StickerRarity } from '@/modules/shop/types';
@@ -194,12 +198,28 @@ const EMPTY_REQUEST_FORM = {
 
 /** ตัวระบุรายการในฟีดที่ไม่ซ้ำ (post-12 / poll-12) — ใช้เป็น key ของ state, element id และลิงก์ #post-N / #poll-N */
 const uidOf = (p: Pick<Post, 'kind' | 'id'>) => `${p.kind ?? 'post'}-${p.id}`;
+/** ฟีดโหลดทีละ 20 รายการ (ปุ่ม "โหลดเพิ่ม" ท้ายฟีด) — หน้า /feed ขอหน้าแรกด้วยค่านี้ */
+export const FEED_PAGE = 20;
+/** URL ของ /api/feed ตามหมวด + ช่วงที่ต้องการ (API รับ limit สูงสุด 100) */
+const feedApiUrl = (category: string | null, limit: number, offset = 0) => {
+  const qs = new URLSearchParams({ limit: String(Math.min(Math.max(limit, FEED_PAGE), 100)) });
+  if (offset > 0) qs.set('offset', String(offset));
+  if (category) qs.set('category', category);
+  return `/api/feed?${qs}`;
+};
 
 /** ข้อความสั้นของคอมเมนต์ไว้อ้างตอนตอบกลับ — คอมเมนต์สติกเกอร์อย่างเดียวบอกชื่อสติกเกอร์ */
 const commentSnippet = (c: Pick<Comment, 'content' | 'sticker'>) =>
   c.content?.trim() || (c.sticker ? `[สติกเกอร์ ${c.sticker.name}]` : '');
 /** body ของ API ฟีด: { postId } หรือ { pollId } ตามชนิด */
 const targetBody = (p: Pick<Post, 'kind' | 'id'>) => (p.kind === 'poll' ? { pollId: p.id } : { postId: p.id });
+
+/** "คุณ และอีก 2 คนส่งความรัก" — likes นับรวมตัวเราแล้ว จึงลบ 1 ตอนบอกจำนวนคนอื่น */
+function likeSummaryText(likes: number, isLiked: boolean): string {
+  if (!isLiked) return `${likes} คนส่งความรัก`;
+  const others = likes - 1;
+  return others > 0 ? `คุณ และอีก ${others} คนส่งความรัก` : 'คุณส่งความรัก';
+}
 
 interface WallFortune {
   id: number;
@@ -240,11 +260,62 @@ interface FeedListProps {
 
 const DEFAULT_FORTUNE = 'ยังไม่มีข้อความเซียมซีในระบบ ให้แอดมินเพิ่มได้ที่หน้าจัดการระบบ';
 
+/** จำนวนความคิดเห็นหลัก (ล่าสุด) ที่โชว์ก่อนกด "ดูความคิดเห็นทั้งหมด" */
+const VISIBLE_COMMENT_THREADS = 3;
+
+/** textarea ที่สูงตามเนื้อหา (rows = minRows ขั้นต่ำ) เกิน maxRows แล้วค่อยเลื่อนในกล่อง — ค่าว่าง (หลังส่ง) หดกลับเอง */
+function AutoGrowTextarea({
+  minRows = 1,
+  maxRows,
+  value,
+  ref,
+  ...props
+}: Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'rows'> & {
+  minRows?: number;
+  maxRows: number;
+  value: string;
+  ref?: (el: HTMLTextAreaElement | null) => void;
+}) {
+  const innerRef = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    const el = innerRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const cs = getComputedStyle(el);
+    const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5 || 20;
+    const border = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    const chrome = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + border;
+    const max = line * maxRows + chrome;
+    const wanted = el.scrollHeight + border;
+    el.style.height = `${Math.min(wanted, max)}px`;
+    el.style.overflowY = wanted > max ? 'auto' : 'hidden';
+  }, [value, maxRows]);
+  return (
+    <textarea
+      {...props}
+      ref={(el) => {
+        innerRef.current = el;
+        ref?.(el);
+      }}
+      rows={minRows}
+      value={value}
+    />
+  );
+}
+
+/** ตัวนับตัวอักษร — เหลืองเมื่อใกล้เต็ม แดงเมื่อเต็ม */
+function charCounterClass(length: number, limit: number) {
+  if (length >= limit) return 'font-semibold text-danger-fg';
+  if (length >= limit * 0.9) return 'font-medium text-warning-fg';
+  return 'text-fg-muted';
+}
+
 const EMOJI_REACTIONS = [
   { emoji: '💖', label: 'ส่งหัวใจ' },
   { emoji: '🥳', label: 'ยินดีด้วย' },
   { emoji: '💡', label: 'ไอเดียดี' },
   { emoji: '👏', label: 'สุดยอด' },
+  { emoji: '😂', label: 'ฮ่าๆ' },
   { emoji: '🥺', label: 'ซาบซึ้ง' },
 ];
 
@@ -254,8 +325,8 @@ const MENU_ITEM_BASE = 'flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 
 const MENU_ITEM = `${MENU_ITEM_BASE} text-fg hover:bg-surface-2`;
 /** ปุ่มส่งหัวใจ/คอมเมนต์/แชร์ใต้โพสต์: แคปซูลโปร่ง ชี้แล้วมีสีอ่อนประจำปุ่ม (ชมพู/ม่วง/ฟ้า แบบเว็บเดิม) */
 const POST_ACTION = 'group flex min-h-10 items-center justify-center gap-1.5 rounded-full text-sm transition-colors';
-/** ปุ่มตัวหนังสือเล็กใต้ความคิดเห็น (ถูกใจ · ตอบกลับ · แก้ไข · ลบ · รายงาน) — สูง 24px ตามขนาดเป้ากดขั้นต่ำ */
-const COMMENT_ACTION = 'inline-flex min-h-6 items-center gap-1 rounded-full px-2 text-xs font-semibold transition-colors disabled:opacity-50';
+/** ปุ่มตัวหนังสือเล็กใต้ความคิดเห็น (ถูกใจ · ตอบกลับ · แก้ไข · ลบ · รายงาน) — สูง 36px แตะง่ายบนมือถือ (ตัวหนังสือยังเล็กเท่าเดิม) */
+const COMMENT_ACTION = 'inline-flex min-h-9 items-center gap-1 rounded-full px-2 text-xs font-semibold transition-colors disabled:opacity-50';
 
 interface BurstParticle {
   id: number;
@@ -298,9 +369,13 @@ export function FeedList({
 
   // Feed State
   const [feedPosts, setFeedPosts] = useState<Post[]>(posts);
+  // หน้าล่าสุดที่โหลดได้เต็ม FEED_PAGE = น่าจะยังมีโพสต์เก่ากว่านี้ → โชว์ปุ่ม "โหลดเพิ่ม"
+  const [hasMore, setHasMore] = useState<boolean>(posts.length >= FEED_PAGE);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
 
   useEffect(() => {
     setFeedPosts(posts);
+    setHasMore(posts.length >= FEED_PAGE);
   }, [posts]);
 
   // เรียงฟีดตามวันเวลาที่โพสต์ (ล่าสุดอยู่บนสุด, ปักหมุดไว้บนสุดถ้ามี)
@@ -313,7 +388,11 @@ export function FeedList({
       return timeB - timeA;
     });
   }, [feedPosts]);
-  const [openComments, setOpenComments] = useState<Record<string, boolean>>({});
+  // ความคิดเห็นเปิดเป็นป๊อปอัปทีละโพสต์ (แบบ Facebook) — เดิมกางกล่องความคิดเห็นใต้การ์ดโพสต์
+  const [commentModalUid, setCommentModalUid] = useState<string | null>(null);
+  const commentModalScrollRef = useRef<HTMLDivElement | null>(null);
+  // ปุ่มที่กดเปิดป๊อปอัป — ปิดแล้วคืนโฟกัสให้ปุ่มเดิม (ผู้ใช้คีย์บอร์ด/โปรแกรมอ่านหน้าจอไม่หลงตำแหน่ง)
+  const commentModalOpenerRef = useRef<HTMLElement | null>(null);
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>({});
   const [submittingComment, setSubmittingComment] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -336,7 +415,7 @@ export function FeedList({
     // (React Strict Mode รัน effect ซ้ำ หรือ posts เปลี่ยนติดกัน) timer ถูกยกเลิกแต่รอบถัดไปข้ามไปหมด กล่องจึงไม่เปิด
     const timer = setTimeout(() => {
       handledHashRef.current = hash;
-      setOpenComments((prev) => ({ ...prev, [uid]: true }));
+      setCommentModalUid(uid);
       document.getElementById(uid)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 0);
     return () => clearTimeout(timer);
@@ -353,6 +432,45 @@ export function FeedList({
   const scheduleReactionPickerClose = () => {
     if (pickerCloseTimer.current) clearTimeout(pickerCloseTimer.current);
     pickerCloseTimer.current = setTimeout(() => setActiveReactionPicker(null), 300);
+  };
+
+  // มือถือไม่มี hover: กดค้างที่ปุ่มถูกใจ (~0.45 วิ) เพื่อเปิดแถบอีโมจิ — แตะปกติยังเป็นถูกใจ/ยกเลิกเหมือนเดิม
+  // (เดิมแถบเปิดได้จาก mouseenter อย่างเดียว บนมือถือแตะทีเดียวเลยทั้งกดถูกใจและเด้งแถบค้างไว้พร้อมกัน)
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressFired = useRef(false);
+  const cancelLongPress = () => {
+    if (longPressTimer.current) clearTimeout(longPressTimer.current);
+    longPressTimer.current = null;
+  };
+  /** props สำหรับปุ่มถูกใจ: hover เปิดแถบ (เมาส์เท่านั้น) + กดค้างเปิดแถบ (นิ้ว/ปากกา) */
+  const reactionTriggerProps = (open: () => void, scheduleClose: () => void) => ({
+    onPointerEnter: (e: React.PointerEvent) => {
+      if (e.pointerType === 'mouse') open();
+    },
+    onPointerLeave: (e: React.PointerEvent) => {
+      cancelLongPress();
+      if (e.pointerType === 'mouse') scheduleClose();
+    },
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.pointerType === 'mouse') return;
+      longPressFired.current = false;
+      cancelLongPress();
+      longPressTimer.current = setTimeout(() => {
+        longPressFired.current = true;
+        open();
+        navigator.vibrate?.(10);
+      }, 450);
+    },
+    onPointerUp: cancelLongPress,
+    onPointerCancel: cancelLongPress,
+    // กันเมนู "คัดลอก/เลือกข้อความ" ของมือถือเด้งตอนกดค้าง
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+  });
+  /** ใช้ต้น onClick ของปุ่มถูกใจ: ถ้าเพิ่งกดค้างเปิดแถบอีโมจิ ไม่ต้องนับเป็นการแตะถูกใจ */
+  const consumeLongPress = () => {
+    if (!longPressFired.current) return false;
+    longPressFired.current = false;
+    return true;
   };
   useEffect(() => () => {
     if (pickerCloseTimer.current) clearTimeout(pickerCloseTimer.current);
@@ -379,13 +497,28 @@ export function FeedList({
   // ค่าที่ผู้ใช้กดในหน้านี้ (ทับค่าจาก server) — ค่าตั้งต้นมาจาก commentLikeFromServer
   const [commentLikes, setCommentLikes] = useState<Record<number, CommentLikeState>>({});
   const [activeCommentReactionPicker, setActiveCommentReactionPicker] = useState<number | null>(null);
+  // แตะที่อื่นนอกแถบอีโมจิ = ปิดแถบ (มือถือไม่มี mouseleave ให้ปิดเอง)
+  useEffect(() => {
+    if (activeReactionPicker === null && activeCommentReactionPicker === null) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if ((e.target as Element | null)?.closest?.('[data-reaction-picker]')) return;
+      setActiveReactionPicker(null);
+      setActiveCommentReactionPicker(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [activeReactionPicker, activeCommentReactionPicker]);
   const [replyTargets, setReplyTargets] = useState<
     Record<string, { commentId: number; threadId: number; authorName: string; snippet: string } | null>
   >({});
   // เธรดที่กางคำตอบอยู่ (ค่าเริ่มต้นพับทุกเธรด โชว์แค่ความคิดเห็นหลัก) และคอมเมนต์ที่กำลังกระพริบหลังกดกล่องอ้างข้อความ
   const [expandedThreads, setExpandedThreads] = useState<Record<number, boolean>>({});
   const [flashCommentId, setFlashCommentId] = useState<number | null>(null);
-  const commentInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const commentInputRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  // โพสต์ที่กางความคิดเห็นเก่าทั้งหมดแล้ว (ค่าเริ่มต้นโชว์แค่ล่าสุด 3 กระทู้)
+  const [showAllComments, setShowAllComments] = useState<Record<string, boolean>>({});
+  // มือถือ: การ์ด "กิจกรรมวันนี้" (วิดเจ็ตคอลัมน์ขวา) พับไว้เป็นค่าเริ่มต้น
+  const [showMobileWidgets, setShowMobileWidgets] = useState(false);
   // id ชั่วคราวของความคิดเห็นที่กำลังส่ง — ติดลบไว้ ไม่ชนกับ id จริงใน DB
   const nextTempCommentId = useRef(-1);
   const [editingComment, setEditingComment] = useState<{ id: number; text: string } | null>(null);
@@ -464,7 +597,8 @@ export function FeedList({
   const composerContentMax = composerLongForm ? FIELD_LIMITS.postContent : FIELD_LIMITS.memberPostContent;
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [isFilteringFeed, setIsFilteringFeed] = useState<boolean>(false);
-  const feedUrl = selectedCategory ? `/api/feed?category=${encodeURIComponent(selectedCategory)}` : '/api/feed';
+  // โหลดใหม่ทั้งฟีด (หลังโหวต/แก้โพล) ให้ได้จำนวนเท่าที่โหลดไว้แล้ว ไม่หดกลับเหลือหน้าแรก
+  const feedUrl = feedApiUrl(selectedCategory, feedPosts.length);
   // เปิด/ปิดแถบหมวดหมู่ จำค่าไว้ในเบราว์เซอร์ (อ่าน storage ไม่ได้ = เปิดไว้)
   const [showCategoryFilter, setShowCategoryFilter] = useState<boolean>(() => {
     try {
@@ -507,13 +641,17 @@ export function FeedList({
     setSelectedCategory(category);
     if (category === null) {
       setFeedPosts(posts);
+      setHasMore(posts.length >= FEED_PAGE);
       return;
     }
     setIsFilteringFeed(true);
     try {
-      const res = await fetch(`/api/feed?category=${encodeURIComponent(category)}`);
+      const res = await fetch(feedApiUrl(category, FEED_PAGE));
       const data = await res.json();
-      if (Array.isArray(data)) setFeedPosts(data);
+      if (Array.isArray(data)) {
+        setFeedPosts(data);
+        setHasMore(data.length >= FEED_PAGE);
+      }
     } catch {
       setDeleteToast({ message: 'ไม่สามารถโหลดโพสต์ในหมวดหมู่นี้ได้', type: 'error' });
       setTimeout(() => setDeleteToast(null), 3500);
@@ -521,6 +659,27 @@ export function FeedList({
       setIsFilteringFeed(false);
     }
   }
+  /** ปุ่ม "โหลดเพิ่ม": ขอหน้าถัดไปต่อท้าย (ตัดตัวที่ซ้ำออก เผื่อมีโพสต์ใหม่แทรกระหว่างโหลด) */
+  async function handleLoadMore() {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const res = await fetch(feedApiUrl(selectedCategory, FEED_PAGE, feedPosts.length));
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data)) throw new Error(data?.error);
+      setFeedPosts((prev) => {
+        const seen = new Set(prev.map(uidOf));
+        return [...prev, ...data.filter((p: Post) => !seen.has(uidOf(p)))];
+      });
+      setHasMore(data.length >= FEED_PAGE);
+    } catch {
+      setDeleteToast({ message: 'โหลดโพสต์เพิ่มไม่สำเร็จ ลองใหม่อีกครั้ง', type: 'error' });
+      setTimeout(() => setDeleteToast(null), 3500);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
   // pop-up กลางจอเมื่อโพสต์/โพล/ความคิดเห็นมีคำไม่เหมาะสม และกล่องรายงานเนื้อหาที่หลุดตัวกรอง
   const [contentWarning, setContentWarning] = useState<ContentWarning | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
@@ -960,9 +1119,24 @@ export function FeedList({
     }, 2000);
   }
 
-  // Toggle Comment Box
-  function toggleCommentBox(uid: string) {
-    setOpenComments((prev) => ({ ...prev, [uid]: !prev[uid] }));
+  // ป๊อปอัปความคิดเห็น — เปิดแล้วเคอร์เซอร์อยู่ในช่องพิมพ์ทันที (autoFocus ใน renderCommentComposer)
+  function openCommentModal(uid: string) {
+    commentModalOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setCommentModalUid(uid);
+  }
+
+  function closeCommentModal() {
+    setCommentModalUid(null);
+    setStickerPickerPostId(null);
+    setEditingComment(null);
+    setConfirmDeleteCommentId(null);
+    commentModalOpenerRef.current?.focus({ preventScroll: true });
+    commentModalOpenerRef.current = null;
+  }
+
+  function commentCountOf(post: Post): number {
+    if (typeof post.comments === 'number') return post.comments;
+    return Array.isArray((post as any).comments) ? (post as any).comments.length : (post.commentsList?.length ?? 0);
   }
 
   function revertTempComment(uid: string, tempId: number, text: string) {
@@ -1038,6 +1212,13 @@ export function FeedList({
     );
     setCommentInputs((prev) => ({ ...prev, [uid]: '' }));
     setPendingStickers((prev) => ({ ...prev, [uid]: null }));
+    // ความคิดเห็นใหม่ต่อท้ายรายการ — เลื่อนป๊อปอัปลงไปให้เห็น (คำตอบในเธรดอยู่กลางรายการ ไม่เลื่อน)
+    if (!replyTarget) {
+      requestAnimationFrame(() => {
+        const el = commentModalScrollRef.current;
+        el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      });
+    }
 
     try {
       const res = await fetch('/api/feed/comment', {
@@ -1220,7 +1401,15 @@ export function FeedList({
           className="mt-0.5 shrink-0 rounded-full transition-[filter] enabled:cursor-pointer enabled:hover:brightness-95"
         >
           {comment.userAvatar ? (
-            <img src={comment.userAvatar} alt="" className={`${avatarSize} rounded-full object-cover`} />
+            <img
+              src={sizedSrc(comment.userAvatar, 32)}
+              width={32}
+              height={32}
+              loading="lazy"
+              decoding="async"
+              alt=""
+              className={`${avatarSize} rounded-full object-cover`}
+            />
           ) : (
             <span className={`flex ${avatarSize} items-center justify-center rounded-full bg-primary-soft font-semibold text-primary-soft-fg`}>
               {comment.author ? comment.author.substring(0, 2) : 'CS'}
@@ -1231,19 +1420,21 @@ export function FeedList({
           <div className="relative inline-block max-w-full">
             {isCommentPickerOpen && (
               <div
-                className="absolute left-0 -top-11 z-30 flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 shadow-pop animate-slide-up"
+                data-reaction-picker
+                className="absolute left-0 -top-12 z-30 flex items-center gap-0.5 rounded-full border border-line bg-surface px-1.5 py-0.5 shadow-pop animate-slide-up"
                 onClick={(e) => e.stopPropagation()}
               >
                 {COMMENT_REACTION_EMOJIS.map((item) => (
                   <button
                     key={item.emoji}
+                    type="button"
                     title={item.label}
                     aria-label={item.label}
                     onClick={() => {
                       setActiveCommentReactionPicker(null);
                       handleCommentReaction(comment, item.emoji);
                     }}
-                    className="text-lg transition-transform hover:-translate-y-0.5 hover:scale-125"
+                    className="flex h-9 w-9 items-center justify-center text-lg transition-transform hover:-translate-y-0.5 hover:scale-125"
                   >
                     {item.emoji}
                   </button>
@@ -1277,22 +1468,16 @@ export function FeedList({
               </div>
               {isEditing ? (
                 <div className="mt-1.5 w-[min(28rem,70vw)] max-w-full">
-                  <input
+                  <CommentTextarea
                     autoFocus
                     value={editingComment.text}
-                    maxLength={FIELD_LIMITS.comment}
-                    onChange={(e) => setEditingComment({ id: comment.id, text: e.target.value })}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleSaveCommentEdit(uidOf(post));
-                      } else if (e.key === 'Escape') {
-                        setEditingComment(null);
-                      }
-                    }}
-                    className={inputClass}
+                    onChange={(text) => setEditingComment({ id: comment.id, text })}
+                    onSubmit={() => handleSaveCommentEdit(uidOf(post))}
+                    onCancel={() => setEditingComment(null)}
+                    ariaLabel="แก้ไขความคิดเห็น"
+                    className={cx(inputClass, 'py-2')}
                   />
-                  <div className="mt-2 flex items-center gap-2">
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
                     <Button
                       size="sm"
                       onClick={() => handleSaveCommentEdit(uidOf(post))}
@@ -1303,7 +1488,10 @@ export function FeedList({
                     <Button size="sm" variant="secondary" onClick={() => setEditingComment(null)}>
                       ยกเลิก
                     </Button>
-                    <span className="text-xs text-fg-muted">กด Esc เพื่อยกเลิก</span>
+                    <span className="hidden text-xs text-fg-muted sm:inline">กด Esc เพื่อยกเลิก</span>
+                    <span className={`ml-auto text-xs tabular-nums ${charCounterClass(editingComment.text.length, FIELD_LIMITS.comment)}`}>
+                      {editingComment.text.length}/{FIELD_LIMITS.comment}
+                    </span>
                   </div>
                 </div>
               ) : (
@@ -1345,7 +1533,8 @@ export function FeedList({
 
           {/* แถวปุ่ม: เวลา · ถูกใจ · ตอบกลับ · แก้ไข · ลบ · รายงาน */}
           {!isEditing && (
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-0.5 gap-y-1">
+            // ปุ่มแต่ละอันสูง 36px (COMMENT_ACTION min-h-9) — แตะง่ายบนมือถือ ตัวหนังสือขนาดเท่าเดิม
+            <div className="flex flex-wrap items-center gap-x-0.5">
               <span className="px-2 text-xs text-fg-muted">
                 {isPending
                   ? 'กำลังส่ง…'
@@ -1355,13 +1544,17 @@ export function FeedList({
 
               <div className="relative">
                 <button
-                  onMouseEnter={() => setActiveCommentReactionPicker(comment.id)}
-                  onMouseLeave={() =>
-                    setTimeout(() => setActiveCommentReactionPicker((cur) => (cur === comment.id ? null : cur)), 300)
-                  }
+                  type="button"
+                  {...reactionTriggerProps(
+                    () => setActiveCommentReactionPicker(comment.id),
+                    () => setTimeout(() => setActiveCommentReactionPicker((cur) => (cur === comment.id ? null : cur)), 300)
+                  )}
                   // ความคิดเห็นที่ยังส่งไม่เสร็จยังไม่มี id จริงใน DB
                   disabled={isPending}
-                  onClick={() => handleCommentReaction(comment)}
+                  onClick={() => {
+                    if (consumeLongPress()) return;
+                    handleCommentReaction(comment);
+                  }}
                   className={cx(
                     COMMENT_ACTION,
                     cLike.likedByMe ? 'bg-[#DB2777]/10 text-link' : 'text-fg-muted hover:bg-[#DB2777]/10 hover:text-fg',
@@ -1434,10 +1627,13 @@ export function FeedList({
                       preview: comment.content,
                     })
                   }
-                  className={cx(COMMENT_ACTION, 'text-fg-muted hover:bg-surface-2 hover:text-fg')}
+                  // มือถือเหลือแค่ไอคอนธง (ข้อความเต็มทำให้ปุ่มตกบรรทัดเดี่ยวที่จอ 360px) — ชื่อปุ่มยังอยู่ใน aria-label
+                  className={cx(COMMENT_ACTION, 'min-w-9 justify-center text-fg-muted hover:bg-surface-2 hover:text-fg')}
                   title="รายงานความคิดเห็นไม่เหมาะสม"
+                  aria-label="รายงานความคิดเห็นไม่เหมาะสม"
                 >
-                  <Flag className="h-3 w-3" aria-hidden /> รายงาน
+                  <Flag className="h-3.5 w-3.5 sm:h-3 sm:w-3" aria-hidden />
+                  <span className="hidden sm:inline">รายงาน</span>
                 </button>
               )}
             </div>
@@ -1460,56 +1656,83 @@ export function FeedList({
     const ids = new Set(list.map((c) => c.id));
     // คำตอบที่ความคิดเห็นหลักหายไป (ไม่ควรเกิด เพราะลบแบบ CASCADE) แสดงเป็นความคิดเห็นหลักแทนการซ่อนเงียบ
     const roots = list.filter((c) => !c.parentId || !ids.has(c.parentId));
-    return roots.map((root) => {
-      const replies = list.filter((c) => c.parentId === root.id);
-      // ค่าเริ่มต้นโชว์แค่ความคิดเห็นหลัก คำตอบพับไว้ทั้งหมด (ผู้ใช้เลือก 15 ธ.ค. 2569)
-      // กดดู / ตอบในเธรดนี้ / กดกล่องอ้างข้อความ จะกางให้เอง
-      const expanded = expandedThreads[root.id] ?? false;
-      // คนที่ตอบในเธรด (ไม่ซ้ำ สูงสุด 3) โชว์รูปเล็กบนปุ่ม ให้รู้ว่าใครคุยอยู่
-      const repliers = [...new Map(replies.map((r) => [r.userId ?? r.author, r])).values()].slice(0, 3);
-      return (
-        <div key={root.id} className="space-y-2">
-          {renderCommentItem(post, root, false)}
-          {replies.length > 0 &&
-            (expanded ? (
-              <div className="ml-10 space-y-2 border-l-2 border-line pl-3">
-                {replies.map((reply) => renderCommentItem(post, reply, true))}
-                <button
-                  type="button"
-                  onClick={() => setExpandedThreads((prev) => ({ ...prev, [root.id]: false }))}
-                  className={cx(COMMENT_ACTION, 'text-fg-muted hover:bg-surface-2 hover:text-fg')}
-                >
-                  <ChevronUp className="h-3.5 w-3.5" aria-hidden /> ซ่อนการตอบกลับ
-                </button>
-              </div>
-            ) : (
+    // ความคิดเห็นใหม่ต่อท้ายรายการ → โชว์ VISIBLE_COMMENT_THREADS เธรดท้ายสุด (ล่าสุด ติดช่องพิมพ์)
+    // ที่เหลือพับไว้ใต้ปุ่ม "ดูความคิดเห็นทั้งหมด" แทนกล่องเลื่อนในกล่อง (มือถือเลื่อนแล้วติด/ตัดขอบ)
+    const uid = uidOf(post);
+    const showAll = showAllComments[uid] ?? false;
+    const hiddenCount = showAll ? 0 : Math.max(0, roots.length - VISIBLE_COMMENT_THREADS);
+    const toggleAll = roots.length > VISIBLE_COMMENT_THREADS && (
+      <button
+        type="button"
+        onClick={() => setShowAllComments((prev) => ({ ...prev, [uid]: !showAll }))}
+        aria-expanded={showAll}
+        className={buttonClass('secondary', 'md', 'w-full')}
+      >
+        {showAll ? (
+          <><ChevronUp className="h-4 w-4" aria-hidden /> ย่อความคิดเห็น</>
+        ) : (
+          <><ChevronDown className="h-4 w-4" aria-hidden /> ดูความคิดเห็นทั้งหมด ({list.length})</>
+        )}
+      </button>
+    );
+    return (
+      <>
+        {toggleAll}
+        {roots.slice(hiddenCount).map((root) => renderCommentThread(post, root, list))}
+      </>
+    );
+  }
+
+  /** ความคิดเห็นหลัก 1 อัน + คำตอบในเธรด */
+  function renderCommentThread(post: Post, root: Comment, list: Comment[]) {
+    const replies = list.filter((c) => c.parentId === root.id);
+    // ค่าเริ่มต้นโชว์แค่ความคิดเห็นหลัก คำตอบพับไว้ทั้งหมด (ผู้ใช้เลือก 15 ธ.ค. 2569)
+    // กดดู / ตอบในเธรดนี้ / กดกล่องอ้างข้อความ จะกางให้เอง
+    const expanded = expandedThreads[root.id] ?? false;
+    // คนที่ตอบในเธรด (ไม่ซ้ำ สูงสุด 3) โชว์รูปเล็กบนปุ่ม ให้รู้ว่าใครคุยอยู่
+    const repliers = [...new Map(replies.map((r) => [r.userId ?? r.author, r])).values()].slice(0, 3);
+    return (
+      <div key={root.id} className="space-y-2">
+        {renderCommentItem(post, root, false)}
+        {replies.length > 0 &&
+          (expanded ? (
+            <div className="ml-5 space-y-2 border-l-2 border-line pl-2 sm:ml-10 sm:pl-3">
+              {replies.map((reply) => renderCommentItem(post, reply, true))}
               <button
                 type="button"
-                onClick={() => setExpandedThreads((prev) => ({ ...prev, [root.id]: true }))}
-                aria-expanded={false}
-                className="ml-10 inline-flex min-h-7 items-center gap-2 rounded-full py-1 pl-1 pr-2.5 text-xs font-semibold text-link transition-colors hover:bg-primary-soft"
+                onClick={() => setExpandedThreads((prev) => ({ ...prev, [root.id]: false }))}
+                className={cx(COMMENT_ACTION, 'text-fg-muted hover:bg-surface-2 hover:text-fg')}
               >
-                <span className="flex -space-x-1.5" aria-hidden>
-                  {repliers.map((r) =>
-                    r.userAvatar ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img key={r.id} src={r.userAvatar} alt="" className="h-5 w-5 rounded-full object-cover ring-2 ring-surface" />
-                    ) : (
-                      <span
-                        key={r.id}
-                        className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary-soft-fg ring-2 ring-surface"
-                      >
-                        {(r.author || 'CS').substring(0, 1)}
-                      </span>
-                    )
-                  )}
-                </span>
-                <ChevronDown className="h-3.5 w-3.5" aria-hidden /> ดูการตอบกลับ {replies.length} รายการ
+                <ChevronUp className="h-3.5 w-3.5" aria-hidden /> ซ่อนการตอบกลับ
               </button>
-            ))}
-        </div>
-      );
-    });
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setExpandedThreads((prev) => ({ ...prev, [root.id]: true }))}
+              aria-expanded={false}
+              className="ml-5 inline-flex min-h-9 items-center gap-2 rounded-full py-1 pl-1 pr-2.5 text-xs font-semibold text-link transition-colors hover:bg-primary-soft sm:ml-10"
+            >
+              <span className="flex -space-x-1.5" aria-hidden>
+                {repliers.map((r) =>
+                  r.userAvatar ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img key={r.id} src={sizedSrc(r.userAvatar, 20)} width={20} height={20} loading="lazy" decoding="async" alt="" className="h-5 w-5 rounded-full object-cover ring-2 ring-surface" />
+                  ) : (
+                    <span
+                      key={r.id}
+                      className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary-soft-fg ring-2 ring-surface"
+                    >
+                      {(r.author || 'CS').substring(0, 1)}
+                    </span>
+                  )
+                )}
+              </span>
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden /> ดูการตอบกลับ {replies.length} รายการ
+            </button>
+          ))}
+      </div>
+    );
   }
 
   /** กดกล่องอ้างข้อความ → กางเธรดที่ข้อความนั้นอยู่ เลื่อนไปหา แล้วกระพริบให้เห็นว่าอันไหน */
@@ -1521,6 +1744,8 @@ export function FeedList({
     }
     const threadId = target.parentId ?? target.id;
     setExpandedThreads((prev) => ({ ...prev, [threadId]: true }));
+    // ข้อความอาจอยู่ในความคิดเห็นเก่าที่พับไว้ใต้ "ดูความคิดเห็นทั้งหมด"
+    setShowAllComments((prev) => ({ ...prev, [uidOf(post)]: true }));
     setFlashCommentId(targetId);
     // รอเธรดกางเสร็จ (เฟรมถัดไป) ค่อยเลื่อน
     requestAnimationFrame(() =>
@@ -1529,6 +1754,257 @@ export function FeedList({
       )
     );
     setTimeout(() => setFlashCommentId((cur) => (cur === targetId ? null : cur)), 1800);
+  }
+
+  /** แถบ "กำลังตอบกลับ" + ช่องพิมพ์ความคิดเห็น (สติกเกอร์/ส่ง) — อยู่ล่างสุดของป๊อปอัป เปิดแล้วพร้อมพิมพ์ทันที */
+  function renderCommentComposer(post: Post) {
+    const uid = uidOf(post);
+    const replyTarget = replyTargets[uid];
+    const pendingSticker = pendingStickers[uid];
+    const submit = () => {
+      handleAddComment(uid);
+      setReplyTargets((prev) => ({ ...prev, [uid]: null }));
+    };
+    return (
+      <>
+        {replyTarget && (
+          <div className="flex items-center justify-between gap-2 rounded-full bg-primary-soft py-1.5 pl-3.5 pr-1.5 animate-fade-in">
+            <span className="flex min-w-0 items-center gap-1 text-xs text-primary-soft-fg">
+              <Reply className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="shrink-0">กำลังตอบกลับ</span>
+              <span className="shrink-0 font-semibold">{replyTarget.authorName}</span>
+              {replyTarget.snippet && <span className="min-w-0 truncate">: {replyTarget.snippet}</span>}
+            </span>
+            <button
+              type="button"
+              onClick={() => setReplyTargets((prev) => ({ ...prev, [uid]: null }))}
+              className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-primary-soft-fg transition-colors hover:bg-surface"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden /> ยกเลิก
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-end gap-2">
+          <div className="mb-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-semibold text-on-primary" aria-hidden>
+            CS
+          </div>
+          <div className="relative min-w-0 flex-1">
+            {pendingSticker && (
+              <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full bg-primary-soft py-1 pl-1.5 pr-1.5 text-xs font-medium text-primary-soft-fg">
+                <StickerFace sticker={pendingSticker} size={28} />
+                {pendingSticker.name}
+                <button
+                  type="button"
+                  onClick={() => setPendingStickers((prev) => ({ ...prev, [uid]: null }))}
+                  className="ml-0.5 flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-surface"
+                  aria-label="เอาสติกเกอร์ออก"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              </div>
+            )}
+            {stickerPickerPostId === uid && (
+              // มือถือจอแคบ: เลื่อนกล่องไปชิดรูปโปรไฟล์ (-left-10) และจำกัดกว้างตามจอ — เดิมกว้าง 288px ตายตัว ล้นขอบขวาที่จอ 320–360px
+              <div className="absolute bottom-full -left-10 z-30 mb-2 w-[min(18rem,calc(100vw-3.5rem))] rounded-2xl border border-line bg-surface p-3 shadow-pop animate-slide-up sm:left-0 sm:w-72">
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="text-sm font-semibold text-fg">สติกเกอร์ของฉัน</p>
+                  <a href="/shop" className="-my-1 inline-flex min-h-8 items-center rounded-full px-2.5 text-xs font-semibold text-link transition-colors hover:bg-primary-soft">
+                    สุ่มเพิ่ม →
+                  </a>
+                </div>
+                {myStickers === null ? (
+                  <p className="py-4 text-center text-sm text-fg-muted">กำลังโหลด…</p>
+                ) : myStickers.length === 0 ? (
+                  <p className="py-4 text-center text-sm text-fg-muted">ยังไม่มีสติกเกอร์ ไปสุ่มที่เมนูละลายแต้มได้เลย</p>
+                ) : (
+                  <div className="grid max-h-48 grid-cols-4 gap-1.5 overflow-y-auto">
+                    {myStickers.map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        title={`${st.name} · เหลือ ${st.quantity ?? 0} ชิ้น`}
+                        onClick={() => {
+                          setPendingStickers((prev) => ({ ...prev, [uid]: st }));
+                          setStickerPickerPostId(null);
+                          commentInputRefs.current[uid]?.focus();
+                        }}
+                        className="relative flex items-center justify-center rounded-xl p-1 transition-[background-color,transform] hover:scale-105 hover:bg-surface-2"
+                      >
+                        <StickerFace sticker={st} size={48} />
+                        <span className="absolute bottom-0 right-0 rounded-full bg-fg px-1 text-xs font-medium leading-4 text-surface tabular-nums">
+                          ×{st.quantity ?? 0}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <p className="mt-2 text-xs text-fg-muted">ส่ง 1 ครั้งใช้ 1 ชิ้น ใช้แล้วหมดไป</p>
+              </div>
+            )}
+            <CommentTextarea
+              autoFocus
+              textareaRef={(el) => {
+                commentInputRefs.current[uid] = el;
+              }}
+              value={commentInputs[uid] || ''}
+              onChange={(text) => setCommentInputs((prev) => ({ ...prev, [uid]: text }))}
+              onSubmit={submit}
+              placeholder={replyTarget ? `ตอบกลับ ${replyTarget.authorName}...` : 'เขียนความคิดเห็น...'}
+              ariaLabel={replyTarget ? `ตอบกลับ ${replyTarget.authorName}` : 'เขียนความคิดเห็น'}
+              className={cx(inputClass, 'rounded-2xl py-2 pl-4 pr-20')}
+            >
+              <button
+                type="button"
+                aria-label="เลือกสติกเกอร์"
+                title="สติกเกอร์ (จากเมนูละลายแต้ม)"
+                onClick={() => toggleStickerPicker(uid)}
+                className={`absolute bottom-1 right-10 flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
+                  stickerPickerPostId === uid ? 'bg-primary-soft text-primary-soft-fg' : 'text-fg-muted hover:bg-surface-2 hover:text-fg'
+                }`}
+              >
+                <Smile className="h-4 w-4" aria-hidden />
+              </button>
+              {/* ปุ่มส่ง = ปุ่มหลักของช่องความคิดเห็น: วงกลมไล่สีแบรนด์ (ตัวหนังสือ/ไอคอนขาวบน bg-brand ผ่านทุกจุด) */}
+              <button
+                type="button"
+                aria-label="ส่งความคิดเห็น"
+                onClick={submit}
+                disabled={submittingComment[uid] || (!commentInputs[uid]?.trim() && !pendingSticker)}
+                className="absolute bottom-1 right-1 flex h-8 w-8 items-center justify-center rounded-full bg-brand text-on-primary shadow-glow-sm transition-[box-shadow,opacity,transform] hover:shadow-glow active:scale-95 disabled:opacity-40 disabled:shadow-none"
+              >
+                <Send className="h-4 w-4" aria-hidden />
+              </button>
+            </CommentTextarea>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  /**
+   * ป๊อปอัปความคิดเห็นแบบ Facebook: หัว = โพสต์ของใคร, กลาง = เนื้อโพสต์ + ความคิดเห็นทั้งหมด (เลื่อนได้),
+   * ล่าง = ช่องพิมพ์ติดขอบล่างเสมอ — มือถือขึ้นเป็นแผ่นจากขอบล่าง จอใหญ่อยู่กลางจอ
+   */
+  function renderCommentModal() {
+    const post = commentModalUid ? feedPosts.find((p) => uidOf(p) === commentModalUid) : undefined;
+    if (!post) return null;
+    const author = post.author || 'แอดมินระบบ';
+    // โพล: หัวเรื่อง = title หรือคำถาม แสดงรายละเอียดเฉพาะที่ไม่ซ้ำ (ตรรกะเดียวกับการ์ดโพลในฟีด)
+    const question = post.poll?.question?.trim() ?? '';
+    const heading = post.title?.trim() || question;
+    const body = post.body?.trim() ?? '';
+    const showBody = Boolean(body) && body !== heading && body !== question;
+
+    return (
+      <ModalPortal>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-overlay p-0 sm:items-center sm:p-4" onClick={closeCommentModal}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="comment-modal-title"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') closeCommentModal();
+            }}
+            className="flex h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-line bg-surface shadow-pop animate-slide-up sm:h-auto sm:max-h-[90dvh] sm:min-h-112 sm:rounded-2xl"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
+              <h2 id="comment-modal-title" className="min-w-0 truncate text-base font-semibold text-fg">
+                โพสต์ของ {author}
+              </h2>
+              <button
+                type="button"
+                onClick={closeCommentModal}
+                aria-label="ปิด"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              >
+                <X className="h-5 w-5" aria-hidden />
+              </button>
+            </div>
+
+            <div ref={commentModalScrollRef} className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+              <div className="flex items-center gap-3">
+                {/* รูป/ชื่อคนโพสต์ = โปรไฟล์ฉบับย่อ เหมือนบนการ์ดโพสต์ (ปุ่มรูปซ่อนจากโปรแกรมอ่านหน้าจอ เหลือปุ่มชื่อปุ่มเดียว) */}
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-hidden
+                  disabled={typeof post.authorId !== 'number'}
+                  onClick={() => typeof post.authorId === 'number' && setPeekUserId(post.authorId)}
+                  className="shrink-0 rounded-full transition-[filter] enabled:cursor-pointer enabled:hover:brightness-95"
+                >
+                  {post.authorAvatar ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={sizedSrc(post.authorAvatar, 40)}
+                      width={40}
+                      height={40}
+                      decoding="async"
+                      alt=""
+                      className="h-10 w-10 rounded-full object-cover ring-2 ring-surface shadow-sm"
+                    />
+                  ) : (
+                    <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary-soft text-sm font-semibold text-primary-soft-fg">
+                      {post.author ? post.author.substring(0, 2) : 'CS'}
+                    </span>
+                  )}
+                </button>
+                <div className="min-w-0">
+                  {typeof post.authorId === 'number' ? (
+                    <button
+                      type="button"
+                      onClick={() => setPeekUserId(post.authorId!)}
+                      aria-label={`ดูโปรไฟล์ย่อของ ${author}`}
+                      className="block max-w-full truncate text-left text-sm font-semibold text-fg underline-offset-2 hover:text-link hover:underline"
+                    >
+                      {author}
+                    </button>
+                  ) : (
+                    <p className="truncate text-sm font-semibold text-fg">{author}</p>
+                  )}
+                  <p className="text-xs text-fg-muted">
+                    {formatPostDateTime(post.created_at)}
+                    {post.category ? ` · ${post.category}` : ''}
+                  </p>
+                </div>
+              </div>
+
+              {heading && <h3 className="mt-3 text-lg font-bold leading-snug text-fg break-words">{heading}</h3>}
+              {showBody && (
+                <p className="mt-1.5 whitespace-pre-line break-words text-base leading-relaxed text-fg">{body}</p>
+              )}
+              {post.images && post.images.length > 0 && <PostImageGrid images={post.images} title={heading} />}
+
+              <div className="mt-4 flex items-center justify-between gap-3 border-b border-line pb-3 text-sm text-fg-muted">
+                {post.likes > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setLikersPost(post)}
+                    aria-haspopup="dialog"
+                    className="-ml-2 flex min-h-9 min-w-0 items-center gap-2 rounded-full px-2 py-1 text-left transition-colors hover:bg-surface-2 hover:text-fg"
+                  >
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#DB2777]/10 text-[#DB2777]" aria-hidden>
+                      <Heart className="h-3.5 w-3.5 fill-current" />
+                    </span>
+                    <span className="line-clamp-2 min-w-0 leading-snug">
+                      {likeSummaryText(post.likes, Boolean(post.isLiked))}
+                      <span className="sr-only"> — ดูรายชื่อ</span>
+                    </span>
+                  </button>
+                ) : (
+                  <span>ยังไม่มีคนส่งความรัก</span>
+                )}
+                <span className="shrink-0">{commentCountOf(post)} ความคิดเห็น</span>
+              </div>
+
+              <div className="space-y-3 pt-4">{renderCommentThreads(post)}</div>
+            </div>
+
+            <div className="space-y-2 border-t border-line bg-surface px-4 py-3 sm:px-5">{renderCommentComposer(post)}</div>
+          </div>
+        </div>
+      </ModalPortal>
+    );
   }
 
   async function handlePostEdited(uid: string, result: PostEditResult) {
@@ -1562,6 +2038,27 @@ export function FeedList({
     }
   }
 
+  /** วิดเจ็ตคอลัมน์ขวา — ใช้ทั้ง aside (จอใหญ่) และการ์ด "กิจกรรมวันนี้" (มือถือ) ข้อมูลมาจาก props ไม่ได้โหลดเอง */
+  function renderSideWidgets() {
+    return (
+      <>
+        <FortuneWidget
+          fortuneText={fortuneMessages[fortuneIndex % fortuneMessages.length]}
+          isSpinning={isSpinningFortune}
+          onSpin={handleSpinFortune}
+        />
+        <WeeklyTopWidget board={weeklyBoard} />
+        <StatsWidget
+          totalAlumni={stats?.totalAlumni ?? stats?.approvedUsers ?? 0}
+          outstandingAlumni={stats?.outstandingAlumni ?? 0}
+        />
+        <GalleryWidget unlockedGenerations={unlockedGenerations} userGeneration={userGeneration} />
+        <BirthdayWidget alumni={birthdayAlumni} wishedIds={wishedIds} onSendWish={handleSendWish} />
+        <LeaderboardWidget entries={leaderboard} />
+      </>
+    );
+  }
+
   // Share button link copy
   function handleShare(uid: string) {
     if (navigator.clipboard) {
@@ -1572,13 +2069,14 @@ export function FeedList({
   }
 
   return (
-    <div className="grid gap-8 xl:gap-x-16 xl:grid-cols-[minmax(0,1fr)_minmax(340px,30%)] mx-auto font-sans items-start px-2 sm:px-4 lg:pl-7 lg:pr-8 relative">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-8 xl:gap-x-16 xl:grid-cols-[minmax(0,1fr)_minmax(340px,30%)] mx-auto font-sans items-start px-2 sm:px-4 lg:pl-7 lg:pr-8 relative">
 
       {/* 360 Explosion & Gravity Fall Particle Overlay */}
       {likersPost && (
         <LikersDialog
           target={targetBody(likersPost)}
           title={likersPost.title || likersPost.poll?.question || likersPost.body?.slice(0, 80) || ''}
+          currentUserId={currentUserId}
           onClose={() => setLikersPost(null)}
         />
       )}
@@ -1610,12 +2108,12 @@ export function FeedList({
       <div className="space-y-4 min-w-0">
 
         {/* ===== POST REQUEST FORM CARD ===== */}
-        {/* กรอบ sticky: ช่องเหนือการ์ดเป็นกระจกฝ้า (glass บน ::before) ปิดโพสต์ที่เลื่อนผ่านไม่ให้โผล่ชัด แต่ยังเห็นแสงออโรร่าด้านหลัง
+        {/* กรอบ sticky (จอใหญ่ lg ขึ้นไป): ช่องเหนือการ์ดเป็นกระจกฝ้า (glass บน ::before) ปิดโพสต์ที่เลื่อนผ่านไม่ให้โผล่ชัด แต่ยังเห็นแสงออโรร่าด้านหลัง
             (เดิมพื้นทึบ bg-canvas + เงาไล่สีด้านล่าง กลายเป็นแถบสีเรียบตัดแสงออโรร่าเป็นเส้น)
-            ::before สูงแค่ช่องบน + มุมบนของการ์ด · จอกว้างไล่จางจากขอบบน (mask) ตอนอยู่กับที่จึงไม่เห็นเป็นแถบ · มือถือค้างใต้ header (สูง 57px) */}
-        {/* มือถือ (< sm) ไม่ค้าง: จอ 320×568 ช่องโพสต์ค้างกินจอ ~25% เหลือที่อ่านฟีดน้อย — เลื่อนขึ้นบนสุดเพื่อโพสต์แบบแอปทั่วไป */}
-        <div className="relative z-20 -mt-2 pt-2 before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:-z-10 before:hidden before:h-10 before:glass sm:sticky sm:top-[57px] sm:before:block lg:top-0 lg:-mt-4 lg:pt-4 lg:before:[mask-image:linear-gradient(to_bottom,transparent,#000_14px)]">
-        <div className={cx(cardClass, 'sm:max-h-[calc(100dvh-150px)] sm:overflow-y-auto lg:max-h-[calc(100dvh-32px)]')}>
+            ::before สูงแค่ช่องบน + มุมบนของการ์ด · ไล่จางจากขอบบน (mask) ตอนอยู่กับที่จึงไม่เห็นเป็นแถบ */}
+        {/* มือถือ/แท็บเล็ต (< lg) ไม่ค้าง: header + แถบเมนูล่างกินจอมากอยู่แล้ว — ฟอร์มไหลไปกับหน้า ไม่มีกล่องเลื่อนซ้อน */}
+        <div className="relative z-20 before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:-z-10 before:hidden before:h-10 before:glass lg:sticky lg:top-0 lg:-mt-4 lg:pt-4 lg:before:block lg:before:[mask-image:linear-gradient(to_bottom,transparent,#000_14px)]">
+        <div className={cx(cardClass, 'lg:max-h-[calc(100dvh-32px)] lg:overflow-y-auto')}>
           {/* ช่องพิมพ์โพสต์ — เดิมเป็นปุ่ม "ร้องขอสร้างโพสต์ / แอดมินจะรีวิว" ทั้งที่โพสต์ขึ้นทันที คนเลยไม่กล้าโพสต์ */}
           <div className="p-4">
             <div className="flex items-center gap-3">
@@ -1776,11 +2274,12 @@ export function FeedList({
               {/* Poll Specific: Dynamic Options List */}
               {requestForm.postType === 'poll' && (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-medium text-fg">
-                      ตัวเลือกคำตอบ (อย่างน้อย 2 ตัวเลือก) <span className="text-danger-fg" aria-hidden>*</span>
+                  <div className="flex items-start justify-between gap-2">
+                    {/* ดอกจันติดท้ายข้อความ (nbsp) ไม่หลุดไปลอยข้างตัวนับเมื่อขึ้นบรรทัดใหม่ */}
+                    <p className="min-w-0 text-sm font-medium text-fg">
+                      ตัวเลือกคำตอบ (อย่างน้อย&nbsp;2&nbsp;ตัวเลือก)&nbsp;<span className="text-danger-fg" aria-hidden>*</span>
                     </p>
-                    <span className="text-xs tabular-nums text-fg-muted">
+                    <span className="shrink-0 text-xs tabular-nums text-fg-muted" title="จำนวนตัวเลือก (สูงสุด 6)">
                       {requestForm.pollOptions.length}/6
                     </span>
                   </div>
@@ -1799,13 +2298,13 @@ export function FeedList({
                           aria-label={`ตัวเลือกที่ ${idx + 1}`}
                           onChange={(e) => handlePollOptionChange(idx, e.target.value)}
                           placeholder={`ตัวเลือกที่ ${idx + 1}...`}
-                          className={`${inputClass} flex-1`}
+                          className={`${inputClass} min-w-0 flex-1`}
                         />
                         {requestForm.pollOptions.length > 2 && (
                           <button aria-label="ลบตัวเลือกนี้"
                             type="button"
                             onClick={() => handleRemovePollOption(idx)}
-                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-danger-fg"
+                            className="-mr-1.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-danger-fg"
                             title="ลบตัวเลือกนี้"
                           >
                             <X className="h-4 w-4" aria-hidden />
@@ -1826,7 +2325,8 @@ export function FeedList({
                   )}
 
                   {/* Points per vote reward */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  {/* มือถือ: หัวข้ออยู่บรรทัดบน ปุ่ม 3 อันแบ่งความกว้างเท่ากันบรรทัดล่าง */}
+                  <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center sm:justify-between">
                     <span className="text-sm text-fg-muted">แต้มที่คนโหวตได้รับ</span>
                     <div className="flex gap-1.5">
                       {[3, 5, 10].map((pts) => {
@@ -1837,7 +2337,7 @@ export function FeedList({
                             type="button"
                             aria-pressed={active}
                             onClick={() => setRequestForm((f) => ({ ...f, pointsPerVote: pts }))}
-                            className={choiceChipClass(active, 'tabular-nums')}
+                            className={choiceChipClass(active, 'flex-1 justify-center whitespace-nowrap tabular-nums sm:flex-none')}
                           >
                             +{pts}
                           </button>
@@ -1854,10 +2354,11 @@ export function FeedList({
                   {requestForm.postType === 'poll' ? 'รายละเอียดเพิ่มเติม (ไม่บังคับ)' : 'เนื้อหาโพสต์'}{' '}
                   {requestForm.postType === 'normal' && <span className="text-danger-fg" aria-hidden>*</span>}
                 </label>
-                <textarea
+                <AutoGrowTextarea
                   id="composer-content"
                   required={requestForm.postType === 'normal'}
-                  rows={requestForm.postType === 'poll' ? 2 : 4}
+                  minRows={requestForm.postType === 'poll' ? 3 : 6}
+                  maxRows={12}
                   maxLength={composerContentMax}
                   value={requestForm.content}
                   onChange={(e) => setRequestForm((f) => ({ ...f, content: e.target.value }))}
@@ -1866,7 +2367,7 @@ export function FeedList({
                       ? 'อธิบายรายละเอียดของโพลนี้เพิ่มเติม...'
                       : 'เล่าให้เพื่อนๆ ฟังหน่อย...'
                   }
-                  className={cx(inputClass, 'resize-y py-2.5')}
+                  className={cx(inputClass, 'block resize-none py-2.5')}
                 />
                 <p className="mt-1 text-right text-xs tabular-nums text-fg-muted">
                   {requestForm.content.length}/{composerContentMax}
@@ -1990,6 +2491,38 @@ export function FeedList({
           </div>
         )}
 
+        {/* ===== มือถือ/แท็บเล็ต (< lg): วิดเจ็ตคอลัมน์ขวาพับรวมไว้ใต้ปุ่มเดียว (เดิมไปอยู่ท้ายโพสต์ทั้งหมด ไม่มีใครเลื่อนถึง)
+            การ์ดชั้นเดียว: ปุ่มหัวเป็นการ์ด วิดเจ็ตที่กางออกเป็นการ์ดของตัวเองต่อลงมา ไม่ซ้อนการ์ดในการ์ด ===== */}
+        <div className="space-y-3 lg:hidden">
+          <button
+            type="button"
+            aria-expanded={showMobileWidgets}
+            aria-controls="feed-mobile-widgets"
+            onClick={() => setShowMobileWidgets((v) => !v)}
+            className={cx(cardClass, 'flex min-h-12 w-full items-center justify-between gap-3 px-4 py-3 text-left')}
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              <IconTile icon={Sparkles} size="sm" />
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-fg">กิจกรรมวันนี้</span>
+                <span className="block truncate text-xs text-fg-muted">
+                  {birthdayAlumni.length > 0 ? `วันเกิด ${birthdayAlumni.length} คน · ` : ''}เซียมซี · โพสต์ยอดนิยม · คลังภาพ · ศิษย์เก่าดีเด่น
+                </span>
+              </span>
+            </span>
+            <ChevronDown
+              className={`h-5 w-5 shrink-0 text-fg-muted transition-transform duration-200 ${showMobileWidgets ? 'rotate-180' : ''}`}
+              aria-hidden
+            />
+          </button>
+          {/* render เฉพาะตอนกาง — ไม่สร้างวิดเจ็ตซ้ำกับ aside โดยไม่จำเป็น */}
+          {showMobileWidgets && (
+            <div id="feed-mobile-widgets" className="space-y-3">
+              {renderSideWidgets()}
+            </div>
+          )}
+        </div>
+
         {/* ===== POST CARDS ===== */}
         {isFilteringFeed ? (
           <p className="flex items-center justify-center gap-2 py-16 text-center text-sm text-fg-muted" aria-busy="true">
@@ -2041,7 +2574,11 @@ export function FeedList({
                       >
                         {post.authorAvatar ? (
                           <img
-                            src={post.authorAvatar}
+                            src={sizedSrc(post.authorAvatar, 44)}
+                            width={44}
+                            height={44}
+                            loading="lazy"
+                            decoding="async"
                             alt=""
                             className="h-10 w-10 sm:h-11 sm:w-11 shrink-0 aspect-square rounded-full object-cover ring-2 ring-surface shadow-sm"
                           />
@@ -2137,12 +2674,13 @@ export function FeedList({
                           e.stopPropagation();
                           setActivePostMenuId(isMenuOpen ? null : uidOf(post));
                         }}
-                        aria-label="ตัวเลือกเพิ่มเติม"
-                        aria-expanded={isMenuOpen}
-                        className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
+                        className={`flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
                           isMenuOpen ? 'bg-surface-2 text-fg' : 'text-fg-muted hover:bg-surface-2 hover:text-fg'
                         }`}
                         title="ตัวเลือกเพิ่มเติม"
+                        aria-label="ตัวเลือกเพิ่มเติม"
+                        aria-haspopup="menu"
+                        aria-expanded={isMenuOpen}
                       >
                         <MoreHorizontal className="h-5 w-5" aria-hidden />
                       </button>
@@ -2234,7 +2772,7 @@ export function FeedList({
                       {post.title && (
                         <h3 className="text-lg font-bold leading-snug text-fg break-words">{post.title}</h3>
                       )}
-                      <p className="text-base leading-relaxed text-fg whitespace-pre-line break-words">{post.body}</p>
+                      <ExpandableText text={post.body} className="text-base leading-relaxed text-fg" />
                       {post.images && post.images.length > 0 && <PostImageGrid images={post.images} title={post.title} />}
                     </div>
                   )}
@@ -2260,7 +2798,7 @@ export function FeedList({
                         <h3 className="text-lg font-bold leading-snug text-fg break-words">{heading}</h3>
                         {subQuestion && <p className="mt-1 text-base font-medium text-fg break-words">{subQuestion}</p>}
                         {showDetails && (
-                          <p className="mt-1.5 text-base leading-relaxed text-fg whitespace-pre-line break-words">{details}</p>
+                          <ExpandableText text={details ?? ''} className="mt-1.5 text-base leading-relaxed text-fg" />
                         )}
                         {post.images && post.images.length > 0 && <PostImageGrid images={post.images} title={heading} />}
 
@@ -2299,11 +2837,12 @@ export function FeedList({
                                   />
                                 )}
 
-                                <div className="relative flex items-center justify-between gap-3">
-                                  <div className="flex min-w-0 items-center gap-2.5">
+                                {/* ข้อความตัวเลือกแสดงเต็ม (ตัดบรรทัดได้) — % และจำนวนโหวตกินที่น้อยสุดทางขวา */}
+                                <div className="relative flex items-start justify-between gap-2 sm:gap-3">
+                                  <div className="flex min-w-0 flex-1 items-start gap-2.5">
                                     <span
                                       className={cx(
-                                        'flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition-colors',
+                                        'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition-colors',
                                         isMyChoice
                                           ? 'bg-brand text-on-primary'
                                           : hasVoted
@@ -2314,16 +2853,16 @@ export function FeedList({
                                     >
                                       {isMyChoice ? <Check className="h-3.5 w-3.5" /> : null}
                                     </span>
-                                    <span className={`min-w-0 break-words text-sm sm:text-base text-fg ${isMyChoice ? 'font-semibold' : 'font-medium'}`}>
+                                    <span className={`min-w-0 flex-1 break-words text-sm leading-6 text-fg sm:text-base ${isMyChoice ? 'font-semibold' : 'font-medium'}`}>
                                       {opt.text}
                                     </span>
                                   </div>
 
-                                  <div className="flex shrink-0 items-baseline gap-2">
+                                  <div className="flex shrink-0 flex-col items-end gap-0.5 pt-0.5 sm:flex-row sm:items-baseline sm:gap-2 sm:pt-0">
                                     {hasVoted && (
                                       <span className="text-sm font-bold tabular-nums text-fg">{percent}%</span>
                                     )}
-                                    <span className="text-xs tabular-nums text-fg-muted">{optVotes} โหวต</span>
+                                    <span className="whitespace-nowrap text-xs tabular-nums text-fg-muted">{optVotes} โหวต</span>
                                   </div>
                                 </div>
                               </button>
@@ -2373,11 +2912,9 @@ export function FeedList({
                           <Heart className="h-3.5 w-3.5 fill-current" />
                         </span>
                         <span className="line-clamp-2 min-w-0 leading-snug">
-                          {isLiked
-                            ? post.likes > 1
-                              ? `คุณ และอีก ${post.likes - 1} คนส่งความรัก`
-                              : 'คุณส่งความรัก'
-                            : `${post.likes} คนส่งความรัก`}
+                          {likeSummaryText(post.likes, isLiked)}
+                          {/* ชื่อปุ่มต้องมีข้อความที่ตาเห็น (WCAG 2.5.3) — เติมคำอธิบายแบบ sr-only แทน aria-label */}
+                          <span className="sr-only"> — ดูรายชื่อ</span>
                         </span>
                       </button>
                     ) : (
@@ -2390,15 +2927,11 @@ export function FeedList({
                     )}
 
                     <button
-                      onClick={() => toggleCommentBox(uidOf(post))}
+                      onClick={() => openCommentModal(uidOf(post))}
+                      aria-haspopup="dialog"
                       className="-mr-2 min-h-9 shrink-0 rounded-full px-2 py-1 transition-colors hover:bg-surface-2 hover:text-fg"
                     >
-                      {typeof post.comments === 'number'
-                        ? post.comments
-                        : Array.isArray((post as any).comments)
-                        ? (post as any).comments.length
-                        : (post.commentsList?.length ?? 0)}{' '}
-                      ความคิดเห็น
+                      {commentCountOf(post)} ความคิดเห็น
                     </button>
                   </div>
 
@@ -2406,16 +2939,18 @@ export function FeedList({
                   <div className="relative mt-3 grid grid-cols-3 gap-1.5 border-t border-line pt-3">
                     {activeReactionPicker === uidOf(post) && (
                       <div
+                        data-reaction-picker
                         onMouseEnter={() => openReactionPicker(uidOf(post))}
                         onMouseLeave={scheduleReactionPickerClose}
-                        className="absolute left-0 -top-14 z-20 flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1.5 shadow-pop animate-slide-up"
+                        className="absolute left-0 -top-14 z-20 flex items-center gap-0.5 rounded-full border border-line bg-surface px-1.5 py-1 shadow-pop animate-slide-up sm:gap-1 sm:px-2.5"
                       >
                         {EMOJI_REACTIONS.map((item) => (
                           <button
                             key={item.emoji}
+                            type="button"
                             onClick={(e) => handleSelectEmojiReaction(uidOf(post), item, e)}
                             aria-label={item.label}
-                            className="group/emoji relative p-1 text-xl sm:text-2xl transition-transform hover:-translate-y-1 hover:scale-125"
+                            className="group/emoji relative flex h-10 w-10 items-center justify-center text-xl sm:text-2xl transition-transform hover:-translate-y-1 hover:scale-125"
                           >
                             {item.emoji}
                             <span className="pointer-events-none absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-full bg-fg px-2.5 py-1 text-xs font-medium leading-none text-surface opacity-0 shadow-pop transition-opacity duration-150 group-hover/emoji:opacity-100">
@@ -2426,11 +2961,16 @@ export function FeedList({
                       </div>
                     )}
 
-                    {/* ส่งหัวใจ: ชี้/กดแล้วเป็นพื้นชมพูจาง (ตัวหนังสือยังเป็นสีโทเคน ผ่าน 4.5:1) */}
+                    {/* ส่งหัวใจ: ชี้/กดแล้วเป็นพื้นชมพูจาง (ตัวหนังสือยังเป็นสีโทเคน ผ่าน 4.5:1) · มือถือกดค้างเพื่อเลือกอีโมจิ */}
                     <button
-                      onClick={(e) => handleToggleLike(uidOf(post), e)}
-                      onMouseEnter={() => openReactionPicker(uidOf(post))}
-                      onMouseLeave={scheduleReactionPickerClose}
+                      type="button"
+                      onClick={(e) => {
+                        if (consumeLongPress()) return;
+                        handleToggleLike(uidOf(post), e);
+                      }}
+                      {...reactionTriggerProps(() => openReactionPicker(uidOf(post)), scheduleReactionPickerClose)}
+                      title="แตะเพื่อถูกใจ · กดค้างเพื่อเลือกอีโมจิ"
+                      style={{ WebkitTouchCallout: 'none' }}
                       aria-pressed={isLiked}
                       className={cx(
                         POST_ACTION,
@@ -2444,12 +2984,12 @@ export function FeedList({
                     </button>
 
                     <button
-                      onClick={() => toggleCommentBox(uidOf(post))}
-                      aria-expanded={Boolean(openComments[uidOf(post)])}
+                      onClick={() => openCommentModal(uidOf(post))}
+                      aria-haspopup="dialog"
                       className={cx(
                         POST_ACTION,
                         'font-medium',
-                        openComments[uidOf(post)]
+                        commentModalUid === uidOf(post)
                           ? 'bg-primary-soft text-primary-soft-fg'
                           : 'text-fg-muted hover:bg-primary-soft hover:text-primary-soft-fg',
                       )}
@@ -2476,160 +3016,32 @@ export function FeedList({
                       <span>{copiedId === uidOf(post) ? 'ก๊อปแล้ว' : 'แชร์'}</span>
                     </button>
                   </div>
-
-                  {/* ===== ความคิดเห็น — แยกด้วยเส้นแบ่ง ไม่ใช่กล่องซ้อน ===== */}
-                  {openComments[uidOf(post)] && (
-                    <div className="mt-3 space-y-3 border-t border-line pt-4">
-                      <div className="max-h-96 space-y-3 overflow-y-auto pr-1">
-                        {renderCommentThreads(post)}
-                      </div>
-
-                      {replyTargets[uidOf(post)] && (
-                        <div className="flex items-center justify-between gap-2 rounded-full bg-primary-soft py-1.5 pl-3.5 pr-1.5 animate-fade-in">
-                          <span className="flex min-w-0 items-center gap-1 text-xs text-primary-soft-fg">
-                            <Reply className="h-3.5 w-3.5 shrink-0" aria-hidden /> <span className="shrink-0">กำลังตอบกลับ</span>
-                            <span className="shrink-0 font-semibold">{replyTargets[uidOf(post)]?.authorName}</span>
-                            {replyTargets[uidOf(post)]?.snippet && (
-                              <span className="min-w-0 truncate">: {replyTargets[uidOf(post)]?.snippet}</span>
-                            )}
-                          </span>
-                          <button
-                            onClick={() => setReplyTargets((prev) => ({ ...prev, [uidOf(post)]: null }))}
-                            className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-primary-soft-fg transition-colors hover:bg-surface"
-                          >
-                            <X className="h-3.5 w-3.5" aria-hidden /> ยกเลิก
-                          </button>
-                        </div>
-                      )}
-
-                      {/* Comment Input */}
-                      <div className="flex items-end gap-2">
-                        <div className="mb-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-semibold text-on-primary" aria-hidden>
-                          CS
-                        </div>
-                        <div className="relative flex-1">
-                          {pendingStickers[uidOf(post)] && (
-                            <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full bg-primary-soft py-1 pl-1.5 pr-1.5 text-xs font-medium text-primary-soft-fg">
-                              <StickerFace sticker={pendingStickers[uidOf(post)]!} size={28} />
-                              {pendingStickers[uidOf(post)]!.name}
-                              <button
-                                onClick={() => setPendingStickers((prev) => ({ ...prev, [uidOf(post)]: null }))}
-                                className="ml-0.5 flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-surface"
-                                aria-label="เอาสติกเกอร์ออก"
-                              >
-                                <X className="h-3.5 w-3.5" aria-hidden />
-                              </button>
-                            </div>
-                          )}
-                          {stickerPickerPostId === uidOf(post) && (
-                            // มือถือจอแคบ: เลื่อนกล่องไปชิดรูปโปรไฟล์ (-left-10) และจำกัดกว้างตามจอ — เดิมกว้าง 288px ตายตัว ล้นขอบขวาที่จอ 320–360px
-                            <div className="absolute bottom-full -left-10 z-30 mb-2 w-[min(18rem,calc(100vw-3.5rem))] rounded-2xl border border-line bg-surface p-3 shadow-pop animate-slide-up sm:left-0 sm:w-72">
-                              <div className="mb-2 flex items-center justify-between">
-                                <p className="text-sm font-semibold text-fg">
-                                  สติกเกอร์ของฉัน
-                                </p>
-                                <a href="/shop" className="-my-1 inline-flex min-h-8 items-center rounded-full px-2.5 text-xs font-semibold text-link transition-colors hover:bg-primary-soft">
-                                  สุ่มเพิ่ม →
-                                </a>
-                              </div>
-                              {myStickers === null ? (
-                                <p className="py-4 text-center text-sm text-fg-muted">กำลังโหลด…</p>
-                              ) : myStickers.length === 0 ? (
-                                <p className="py-4 text-center text-sm text-fg-muted">
-                                  ยังไม่มีสติกเกอร์ ไปสุ่มที่เมนูละลายแต้มได้เลย
-                                </p>
-                              ) : (
-                                <div className="grid max-h-48 grid-cols-4 gap-1.5 overflow-y-auto">
-                                  {myStickers.map((st) => (
-                                    <button
-                                      key={st.id}
-                                      title={`${st.name} · เหลือ ${st.quantity ?? 0} ชิ้น`}
-                                      onClick={() => {
-                                        setPendingStickers((prev) => ({ ...prev, [uidOf(post)]: st }));
-                                        setStickerPickerPostId(null);
-                                        commentInputRefs.current[uidOf(post)]?.focus();
-                                      }}
-                                      className="relative flex items-center justify-center rounded-xl p-1 transition-[background-color,transform] hover:scale-105 hover:bg-surface-2"
-                                    >
-                                      <StickerFace sticker={st} size={48} />
-                                      <span className="absolute bottom-0 right-0 rounded-full bg-fg px-1 text-xs font-medium leading-4 text-surface tabular-nums">
-                                        ×{st.quantity ?? 0}
-                                      </span>
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                              <p className="mt-2 text-xs text-fg-muted">ส่ง 1 ครั้งใช้ 1 ชิ้น ใช้แล้วหมดไป</p>
-                            </div>
-                          )}
-                          <input
-                            ref={(el) => {
-                              commentInputRefs.current[uidOf(post)] = el;
-                            }}
-                            type="text"
-                            value={commentInputs[uidOf(post)] || ''}
-                            maxLength={FIELD_LIMITS.comment}
-                            onChange={(e) =>
-                              setCommentInputs((prev) => ({ ...prev, [uidOf(post)]: e.target.value }))
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleAddComment(uidOf(post));
-                                setReplyTargets((prev) => ({ ...prev, [uidOf(post)]: null }));
-                              }
-                            }}
-                            aria-label="เขียนความคิดเห็น"
-                            placeholder={replyTargets[uidOf(post)] ? `ตอบกลับ ${replyTargets[uidOf(post)]?.authorName}...` : 'เขียนความคิดเห็น...'}
-                            className={cx(inputClass, 'rounded-full pl-4 pr-20')}
-                          />
-                          <button
-                            aria-label="เลือกสติกเกอร์"
-                            title="สติกเกอร์ (จากเมนูละลายแต้ม)"
-                            onClick={() => toggleStickerPicker(uidOf(post))}
-                            className={`absolute bottom-1 right-10 flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
-                              stickerPickerPostId === uidOf(post) ? 'bg-primary-soft text-primary-soft-fg' : 'text-fg-muted hover:bg-surface-2 hover:text-fg'
-                            }`}
-                          >
-                            <Smile className="h-4 w-4" aria-hidden />
-                          </button>
-                          {/* ปุ่มส่ง = ปุ่มหลักของช่องความคิดเห็น: วงกลมไล่สีแบรนด์ (ตัวหนังสือ/ไอคอนขาวบน bg-brand ผ่านทุกจุด) */}
-                          <button aria-label="ส่งความคิดเห็น"
-                            onClick={() => {
-                              handleAddComment(uidOf(post));
-                              setReplyTargets((prev) => ({ ...prev, [uidOf(post)]: null }));
-                            }}
-                            disabled={submittingComment[uidOf(post)] || (!commentInputs[uidOf(post)]?.trim() && !pendingStickers[uidOf(post)])}
-                            className="absolute bottom-1 right-1 flex h-8 w-8 items-center justify-center rounded-full bg-brand text-on-primary shadow-glow-sm transition-[box-shadow,opacity,transform] hover:shadow-glow active:scale-95 disabled:opacity-40 disabled:shadow-none"
-                          >
-                            <Send className="h-4 w-4" aria-hidden />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
                 </div>
               </article>
             );
           })
         )}
+        {!isFilteringFeed && sortedFeedPosts.length > 0 && hasMore && (
+          <button
+            type="button"
+            onClick={handleLoadMore}
+            disabled={loadingMore}
+            aria-busy={loadingMore}
+            className={buttonClass('secondary', 'lg', 'w-full')}
+          >
+            {loadingMore ? (
+              <><span className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-primary" aria-hidden /> กำลังโหลด...</>
+            ) : (
+              'โหลดเพิ่ม'
+            )}
+          </button>
+        )}
       </div>
 
-      {/* ===== RIGHT SIDEBAR: จอกว้าง (xl) ค้างข้างฟีดและเลื่อนแยก · จอแคบอยู่ใต้ฟีด เลื่อนไปกับหน้าปกติ (เดิมเป็นกล่องเลื่อนซ้อน วิดเจ็ตล่างโดนตัด) ===== */}
-      <aside className="space-y-4 xl:sticky xl:top-4 xl:max-h-[calc(100dvh-32px)] xl:overflow-y-auto xl:pr-1">
-        <FortuneWidget
-          fortuneText={fortuneMessages[fortuneIndex % fortuneMessages.length]}
-          isSpinning={isSpinningFortune}
-          onSpin={handleSpinFortune}
-        />
-        <WeeklyTopWidget board={weeklyBoard} />
-        <StatsWidget
-          totalAlumni={stats?.totalAlumni ?? stats?.approvedUsers ?? 0}
-          outstandingAlumni={stats?.outstandingAlumni ?? 0}
-        />
-        <GalleryWidget unlockedGenerations={unlockedGenerations} userGeneration={userGeneration} />
-        <BirthdayWidget alumni={birthdayAlumni} wishedIds={wishedIds} onSendWish={handleSendWish} />
-        <LeaderboardWidget entries={leaderboard} />
+      {/* ===== RIGHT SIDEBAR: จอกว้าง (xl) ค้างข้างฟีดและเลื่อนแยก · lg–xl อยู่ใต้ฟีด เลื่อนไปกับหน้าปกติ
+          มือถือ/แท็บเล็ต (< lg) ซ่อน — วิดเจ็ตชุดเดียวกันอยู่ในการ์ด "กิจกรรมวันนี้" เหนือรายการโพสต์แทน ===== */}
+      <aside className="hidden space-y-4 lg:block xl:sticky xl:top-4 xl:max-h-[calc(100dvh-32px)] xl:overflow-y-auto xl:pr-1">
+        {renderSideWidgets()}
       </aside>
 
       {editingPost && (
@@ -2642,9 +3054,12 @@ export function FeedList({
         />
       )}
 
-      {/* ===== TOAST — มือถือยกขึ้นเหนือแถบเมนูล่าง ===== */}
-      {deleteToast && (
-        <div className="fixed inset-x-4 bottom-20 z-50 animate-slide-up sm:inset-x-auto sm:right-6 lg:bottom-6" role="status" aria-live="polite">
+      {renderCommentModal()}
+
+      {/* ===== TOAST — มือถือยกขึ้นเหนือแถบเมนูล่าง · ย้ายไป body และอยู่เหนือป๊อปอัปความคิดเห็น
+          (ผลการส่ง/แก้/ลบความคิดเห็นแจ้งตอนป๊อปอัปเปิดอยู่) ===== */}
+      {deleteToast && createPortal(
+        <div className="fixed inset-x-4 bottom-20 z-[80] animate-slide-up sm:inset-x-auto sm:right-6 lg:bottom-6" role="status" aria-live="polite">
           <div className="flex items-center gap-3 rounded-2xl border border-line bg-surface py-3 pl-3 pr-2 text-sm font-medium text-fg shadow-pop sm:max-w-md">
             {deleteToast.type === 'success' ? (
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-success-soft text-success-fg" aria-hidden>
@@ -2663,7 +3078,8 @@ export function FeedList({
               <X className="h-4 w-4" aria-hidden />
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       <ContentWarningModal warning={contentWarning} onClose={() => setContentWarning(null)} />

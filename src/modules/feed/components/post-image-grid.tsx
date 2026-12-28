@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
 
@@ -59,7 +60,7 @@ export function PostImageGrid({ images, title }: { images: string[]; title: stri
               >
                 {/* eslint-disable-next-line @next/next/no-img-element -- ไฟล์จาก /api/uploads/posts (ย่อแล้ว) */}
                 <img
-                  src={images[row[0]]}
+                  src={sizedSrc(images[row[0]], 640)}
                   alt={`${title} รูปที่ ${row[0] + 1}`}
                   loading="lazy"
                   decoding="async"
@@ -82,7 +83,7 @@ export function PostImageGrid({ images, title }: { images: string[]; title: stri
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element -- ไฟล์จาก /api/uploads/posts (ย่อแล้ว) */}
                     <img
-                      src={images[i]}
+                      src={sizedSrc(images[i], 320)}
                       alt={`${title} รูปที่ ${i + 1}`}
                       loading="lazy"
                       decoding="async"
@@ -113,7 +114,7 @@ export function PostImageGrid({ images, title }: { images: string[]; title: stri
           >
             {/* eslint-disable-next-line @next/next/no-img-element -- ไฟล์จาก /api/uploads/posts */}
             <img
-              src={images[openIndex]}
+              src={sizedSrc(images[openIndex], 640)}
               alt={`${title} รูปที่ ${openIndex + 1}`}
               className="max-h-[88dvh] max-w-full object-contain"
               onClick={(e) => e.stopPropagation()}

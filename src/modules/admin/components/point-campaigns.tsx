@@ -148,7 +148,7 @@ export function PointCampaigns() {
           </div>
         </div>
 
-        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+        <form onSubmit={submit} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <label className="grid gap-1.5 sm:col-span-2">
             <span className="text-sm font-medium text-fg">ชื่อรอบแจก (ขึ้นในแจ้งเตือน)</span>
             <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} className={inputClass} />
@@ -220,7 +220,7 @@ export function PointCampaigns() {
             {campaigns.map((c) => (
               <li
                 key={c.id}
-                className="grid gap-3 px-4 py-3 transition-colors hover:bg-surface-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-5"
+                className="grid grid-cols-[minmax(0,1fr)] gap-3 px-4 py-3 transition-colors hover:bg-surface-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-5"
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">

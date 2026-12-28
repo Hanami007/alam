@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { sizedSrc } from '@/lib/image-src';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Bell,
@@ -26,13 +27,17 @@ import {
   BookOpen,
   PartyPopper,
   Coins,
+  Smartphone,
 } from 'lucide-react';
+import { InstallAppDialog } from '@/components/pwa/install-app-dialog';
+import { promptInstall, useInstallState } from '@/components/pwa/install-prompt';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { ResearchTracker } from './research-tracker';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { IconTile, type TileTone } from '@/components/ui/primitives';
 import { AvatarRequiredGate } from '@/modules/profile/components/avatar-required-gate';
+import { getShared } from '@/lib/api-client';
 import {
   USER_POINTS_UPDATED_EVENT,
   NOTIFICATION_ADDED_EVENT,
@@ -116,6 +121,13 @@ const ACCOUNT_NAV: NavItem[] = [
   { href: '/admin', label: 'จัดการระบบ', icon: Settings, adminOnly: true },
 ];
 
+/** หน้าปัจจุบันอยู่ใต้เมนูนี้ไหม (เช่น /hall-of-fame/results ยังนับเป็นเมนู "ดีเด่น") */
+function isActivePath(pathname: string, href: string) {
+  // /profile/[id] คือโปรไฟล์ของคนอื่น — ไม่ไฮไลต์แท็บ "โปรไฟล์" (ของฉัน)
+  if (href === '/profile') return pathname === href;
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
 function NavSection({
   title,
   items,
@@ -178,7 +190,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  // ข้อความแจ้งเมื่อบันทึก "อ่านแล้ว" ไม่สำเร็จ (หน้าจอเปลี่ยนไปก่อนแล้ว จึงต้องคืนค่าเดิมและบอกผู้ใช้)
+  const [notifError, setNotifError] = useState<string | null>(null);
+  const notifErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showNotifError = useCallback((message: string) => {
+    setNotifError(message);
+    if (notifErrorTimer.current) clearTimeout(notifErrorTimer.current);
+    notifErrorTimer.current = setTimeout(() => setNotifError(null), 3500);
+  }, []);
   const [avatarOpen, setAvatarOpen] = useState(false);
+  // คู่มือ "เพิ่มไปยังหน้าจอโฮม" (PWA)
+  const [installOpen, setInstallOpen] = useState(false);
+  const { installed: appInstalled } = useInstallState();
+  // กดครั้งเดียว: เบราว์เซอร์ที่สั่งติดตั้งจากเว็บได้ (Android Chrome, Edge ฯลฯ) เด้งหน้าต่างติดตั้งของเบราว์เซอร์เลย
+  // ที่เหลือ (iPhone, LINE, Firefox) เปิดคู่มือ — ต้องเรียกตรงจาก onClick เพราะเบราว์เซอร์ต้องการ user gesture
+  async function openInstall() {
+    if ((await promptInstall()) === 'unavailable') setInstallOpen(true);
+  }
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -199,7 +227,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 
   const fetchUserProfile = useCallback(() => {
-    fetch('/api/user/profile')
+    // getShared: ถ้าหน้าที่เปิดอยู่ขอ /api/user/profile พร้อมกัน (หน้าโปรไฟล์) ใช้ผลเดียวกัน ไม่ยิงซ้ำ
+    getShared('/api/user/profile')
       .then((res) => {
         if (!res.ok) {
           setCurrentUser(null);
@@ -210,7 +239,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           }
           return null;
         }
-        return res.json();
+        return res.data;
       })
       .then((u) => {
         if (u && !u.error) {
@@ -319,13 +348,22 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   function handleMarkAllAsRead() {
     const hadRealUnread = notifications.some((n) => n.unread && n.dbId);
+    const unreadIds = new Set(notifications.filter((n) => n.unread).map((n) => n.id));
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
     if (hadRealUnread) {
       fetch('/api/notifications', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ all: true }),
-      }).catch(() => {});
+      })
+        .then((res) => {
+          if (!res.ok) throw new Error();
+        })
+        .catch(() => {
+          // บันทึกไม่สำเร็จ → คืนสถานะยังไม่อ่านให้รายการเดิม
+          setNotifications((prev) => prev.map((n) => (unreadIds.has(n.id) ? { ...n, unread: true } : n)));
+          showNotifError('ทำเครื่องหมายว่าอ่านแล้วไม่สำเร็จ ลองใหม่อีกครั้ง');
+        });
     }
   }
 
@@ -337,11 +375,20 @@ export function AppShell({ children }: { children: ReactNode }) {
     // แจ้งเตือนจริงจาก DB เท่านั้นที่ต้องยิง API บันทึกสถานะอ่านแล้ว — รายการจำลองในเบราว์เซอร์
     // (ไม่มี dbId) แค่เปลี่ยน state ฝั่ง client พอ
     if (target?.dbId) {
+      const wasUnread = target.unread;
       fetch('/api/notifications', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ notifId: target.dbId }),
-      }).catch(() => {});
+      })
+        .then((res) => {
+          if (!res.ok) throw new Error();
+        })
+        .catch(() => {
+          if (!wasUnread) return;
+          setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, unread: true } : n)));
+          showNotifError('บันทึกว่าอ่านแล้วไม่สำเร็จ');
+        });
     }
     if (target?.link) {
       setNotifOpen(false);
@@ -416,7 +463,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const avatarNode = (size: string, extra = '') =>
     currentUser?.avatar_url ? (
       // eslint-disable-next-line @next/next/no-img-element
-      <img src={currentUser.avatar_url} alt="" className={`${size} shrink-0 aspect-square rounded-full object-cover ${extra}`} />
+      <img src={sizedSrc(currentUser.avatar_url, 40)} width={40} height={40} alt="" className={`${size} shrink-0 aspect-square rounded-full object-cover ${extra}`} />
     ) : (
       <div className={`${size} flex shrink-0 aspect-square items-center justify-center rounded-full bg-surface-2 text-xs font-medium text-fg-muted ${extra}`}>
         {currentUser?.name?.substring(0, 2) || 'CS'}
@@ -478,6 +525,21 @@ export function AppShell({ children }: { children: ReactNode }) {
           จัดการระบบ Admin
         </Link>
       )}
+      {/* เพิ่มไปยังหน้าจอโฮม (PWA) — ติดตั้งแล้วไม่ต้องโชว์ */}
+      {!appInstalled && (
+        <button
+          type="button"
+          onClick={() => {
+            setAvatarOpen(false);
+            closeMobileNav();
+            void openInstall();
+          }}
+          className="flex w-full items-center gap-2.5 rounded-control px-3 py-2 text-fg transition-colors hover:bg-surface-2"
+        >
+          <Smartphone className="h-4 w-4 text-fg-muted" aria-hidden />
+          เพิ่มไปยังหน้าจอโฮม
+        </button>
+      )}
 
       <div className="px-3 pb-1 pt-2">
         <p className="mb-1.5 text-xs font-medium text-fg-muted">ธีม</p>
@@ -511,7 +573,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     { href: '/shop', label: 'ละลายแต้ม', icon: Coins },
     { href: '/hall-of-fame', label: 'ดีเด่น', icon: Star },
   ];
-  const inBottomNav = BOTTOM_NAV.some((item) => item.href === pathname);
+  const inBottomNav = BOTTOM_NAV.some((item) => isActivePath(pathname, item.href));
 
   return (
     // ไม่ใส่พื้นทึบที่กล่องนี้ — ให้แสงออโรร่าของ body (globals.css) ส่องผ่านได้
@@ -520,6 +582,16 @@ export function AppShell({ children }: { children: ReactNode }) {
       <ResearchTracker />
       {/* บังคับอัปโหลดรูปตัวเอง — บัญชีที่ยังไม่มีรูปที่อัปโหลดเองใช้งานต่อไม่ได้จนกว่าจะอัปโหลด (src/lib/avatar-policy.ts) */}
       {currentUser && <AvatarRequiredGate avatarUrl={currentUser.avatar_url} onLogout={handleLogout} />}
+      {installOpen && <InstallAppDialog onClose={() => setInstallOpen(false)} />}
+      {/* บันทึก "อ่านแล้ว" ไม่สำเร็จ — ล่างกลางจอแบบ toast อื่น (เหนือแถบเมนูล่างบนมือถือ) */}
+      {notifError && (
+        <div
+          role="alert"
+          className="fixed inset-x-3 bottom-24 z-[60] mx-auto max-w-sm rounded-card border border-line bg-surface px-4 py-3 text-sm font-medium text-danger-fg shadow-pop animate-slide-up lg:bottom-6"
+        >
+          {notifError}
+        </div>
+      )}
 
       {/* ─── แถบบนมือถือ (สูง 56px + เส้นขอบ 1px — หน้าฟีดใช้ top-[57px] อ้างอิงความสูงนี้) ─── */}
       <header className="glass sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line px-2 lg:hidden">
@@ -546,6 +618,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <div className="flex shrink-0 items-center gap-1.5 pr-1" ref={notifBtnMobileRef}>
           <button
+            type="button"
             onClick={() => setNotifOpen((v) => !v)}
             aria-label={`การแจ้งเตือน${unreadNotifCount > 0 ? ` ${unreadNotifCount} รายการใหม่` : ''}`}
             aria-expanded={notifOpen}
@@ -555,8 +628,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             <Bell className="h-5 w-5" aria-hidden />
             {unreadNotifCount > 0 && (
-              <span className="absolute right-1 top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-xs font-medium leading-none text-white tabular-nums">
-                {unreadNotifCount}
+              <span aria-hidden className="absolute right-1 top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-xs font-medium leading-none text-white tabular-nums">
+                {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
               </span>
             )}
           </button>
@@ -660,11 +733,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* ─── แถบเมนูข้าง: การ์ดกระจกลอยห่างขอบจอ 12px (แบบเดิม) · มือถือเป็นลิ้นชักลอยเลื่อนออกมา ─── */}
       <aside
-        className={`glass group/sidebar fixed bottom-3 left-3 top-3 z-50 flex w-[272px] flex-col rounded-3xl border border-line shadow-pop transition-[translate,width] duration-300 lg:z-40 lg:shadow-card ${
+        className={`glass group/sidebar fixed bottom-3 left-3 top-3 z-50 flex w-[272px] flex-col rounded-3xl border border-line shadow-pop transition-[translate,width,visibility] duration-300 lg:z-40 lg:shadow-card ${
           collapsed ? 'lg:w-[76px]' : 'lg:w-[256px]'
         } ${navCollapsed ? 'px-2 py-4' : 'p-4'} ${
           // ลอยห่างขอบ 12px + มีเงา — เลื่อนออกแค่ 100% จะยังโผล่ขอบที่ซ้ายจอบนมือถือ
-          mobileOpen ? 'translate-x-0' : '-translate-x-[calc(100%+2rem)] lg:translate-x-0'
+          // ปิดอยู่บนมือถือ = invisible ด้วย: แป้นพิมพ์/โปรแกรมอ่านหน้าจอไม่เข้าไปในเมนูที่มองไม่เห็น (transition visibility → ยังเห็นตอนเลื่อนออก)
+          mobileOpen ? 'translate-x-0' : '-translate-x-[calc(100%+2rem)] max-lg:invisible lg:translate-x-0'
         }`}
         aria-label="เมนูหลัก"
       >
@@ -689,8 +763,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <Bell className="h-5 w-5" aria-hidden />
               {unreadNotifCount > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-xs font-medium leading-none text-white tabular-nums">
-                  {unreadNotifCount}
+                <span aria-hidden className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-xs font-medium leading-none text-white tabular-nums">
+                  {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
                 </span>
               )}
             </button>
@@ -812,7 +886,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         aria-label="เมนูลัด"
       >
         {BOTTOM_NAV.map((item) => {
-          const isActive = pathname === item.href;
+          const isActive = isActivePath(pathname, item.href);
           const Icon = item.icon;
           return (
             <Link

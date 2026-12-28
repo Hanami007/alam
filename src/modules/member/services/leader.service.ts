@@ -226,11 +226,14 @@ export class LeaderService {
     try {
       await client.query('BEGIN');
       await client.query(`DELETE FROM ms_generation_unlock_questions WHERE generation_id = $1`, [generationId]);
-      for (const [i, it] of clean.entries()) {
+      // ทุกข้อในคำสั่งเดียว (เดิม INSERT ทีละข้อ) — คำตอบแต่ละข้อเป็น array จึงส่งเป็น JSON แล้วแตกกลับใน SQL
+      if (clean.length > 0) {
         await client.query(
           `INSERT INTO ms_generation_unlock_questions (generation_id, position, question, accepted_answers, updated_by)
-           VALUES ($1, $2, $3, $4, $5)`,
-          [generationId, i + 1, it.question, it.answers, actorId]
+           SELECT $1, q.ord, q.item->>'question',
+                  ARRAY(SELECT jsonb_array_elements_text(q.item->'answers')), $3
+           FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS q(item, ord)`,
+          [generationId, JSON.stringify(clean.map((it) => ({ question: it.question, answers: it.answers }))), actorId]
         );
       }
       await client.query('COMMIT');

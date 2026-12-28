@@ -153,7 +153,7 @@ export function MyAlbum({ onCountsChange }: { onCountsChange?: (tagged: number, 
             <IconTile icon={Tag} tone="amber" size="sm" />
             <span className="pt-1 leading-6">มีคนแท็กคุณ {data.pendingTags.length} รูป — ยืนยันว่าเป็นคุณไหม?</span>
           </h3>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {data.pendingTags.map((p) => (
               <div key={p.tagId} className="flex gap-3 rounded-control bg-surface-2 p-3">
                 <button
@@ -164,6 +164,10 @@ export function MyAlbum({ onCountsChange }: { onCountsChange?: (tagged: number, 
                   <img
                     src={p.imageUrl}
                     alt={photoCaption(p)}
+                    width={64}
+                    height={80}
+                    loading="lazy"
+                    decoding="async"
                     className="h-20 w-16 rounded-control bg-surface object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                 </button>
@@ -197,7 +201,7 @@ export function MyAlbum({ onCountsChange }: { onCountsChange?: (tagged: number, 
         </section>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,260px)_1fr]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,260px)_1fr]">
         {/* 2. รูปทำเนียบ */}
         <Section icon={UserRound} tone="blue" title="รูปทำเนียบของฉัน" subtitle="หาจากคลังภาพอัตโนมัติด้วยรหัสนักศึกษา">
           {data.portrait ? (
@@ -245,6 +249,10 @@ export function MyAlbum({ onCountsChange }: { onCountsChange?: (tagged: number, 
                     <img
                       src={p.imageUrl}
                       alt={photoCaption(p)}
+                      width={240}
+                      height={320}
+                      loading="lazy"
+                      decoding="async"
                       className="aspect-[3/4] w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
                     />
                   </span>

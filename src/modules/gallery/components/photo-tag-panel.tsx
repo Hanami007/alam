@@ -56,12 +56,23 @@ export function PhotoTagPanel({ path, currentUserId }: { path: string; currentUs
   // ค้นหาเพื่อนแบบหน่วงเวลา ไม่ยิง API ทุกตัวอักษร
   useEffect(() => {
     if (!searching || query.trim().length < 1) return;
+    // พิมพ์ต่อ/ปิดช่องค้นหา → ยกเลิกคำขอเก่าที่ยังไม่กลับ ผลเก่าจะได้ไม่ทับผลของคำค้นล่าสุด
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
-      const res = await fetch(`/api/gallery/photo-tags/members?q=${encodeURIComponent(query.trim())}`);
-      const data = await res.json().catch(() => []);
-      setResults(Array.isArray(data) ? data : []);
-    }, 250);
-    return () => clearTimeout(timer);
+      try {
+        const res = await fetch(`/api/gallery/photo-tags/members?q=${encodeURIComponent(query.trim())}`, {
+          signal: controller.signal,
+        });
+        const data = await res.json().catch(() => []);
+        setResults(Array.isArray(data) ? data : []);
+      } catch {
+        // ถูกยกเลิก (AbortError) หรือเน็ตหลุด — คงผลเดิมไว้
+      }
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [query, searching]);
 
   async function addTag(userId?: number) {
@@ -177,7 +188,7 @@ export function PhotoTagPanel({ path, currentUserId }: { path: string; currentUs
             />
           </div>
           {query.trim() && (
-            <ul className="mt-2 max-h-48 overflow-y-auto rounded-control border border-line bg-surface p-1 text-fg shadow-pop">
+            <ul className="mt-2 max-h-48 overflow-y-auto overscroll-contain rounded-control border border-line bg-surface p-1 text-fg shadow-pop">
               {results.filter((r) => r.id !== currentUserId).length === 0 ? (
                 <li className="flex items-center gap-2 px-3 py-2.5 text-sm text-fg-muted">
                   <Search className="h-4 w-4 shrink-0" aria-hidden /> ไม่พบสมาชิก

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo, useEffect, useRef } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import { useSearchParams } from 'next/navigation';
 import {
   BookOpen,
@@ -53,6 +54,7 @@ import { resizeImageToDataUrl } from '@/lib/image-resize';
 import { FIELD_LIMITS } from '@/lib/field-limits';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
+import { studyCycleYearBE } from '@/lib/student-id';
 import { StickerFace, StickerScatter, TitleTag, type ScatterPiece } from '@/modules/shop/components/shop-parts';
 
 /**
@@ -136,6 +138,14 @@ function starChipClass(starredToday: boolean, extra?: string) {
 const STICKER_REMOVE_COST = 5;
 const STICKER_REMOVE_REFUND = 1;
 import { DatePicker } from '@/components/ui/date-picker';
+
+/** รูปโปรไฟล์โหลดไม่ได้ (ไฟล์หาย/ลิงก์เสีย) — เปลี่ยนเป็นรูปตั้งต้น แทนที่จะเหลือช่องรูปว่างเปล่า */
+function fallbackToDefaultAvatar(e: React.SyntheticEvent<HTMLImageElement>) {
+  const img = e.currentTarget;
+  if (img.dataset.fallback) return;
+  img.dataset.fallback = '1';
+  img.src = DEFAULT_AVATAR;
+}
 
 export interface YearbookAlumnus {
   id: number | string;
@@ -256,9 +266,9 @@ export function YearbookGrid() {
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [isGenSelectOpen]);
-  // รุ่นที่มีโฟลเดอร์จริงอยู่บน NAS เท่านั้น (ไม่รวมรุ่นสาธิต/ทดสอบใน lookup_options ที่ไม่มีโฟลเดอร์จริง)
-  // ใช้เป็นตัวเลือกในดรอปดาวน์กรองของหน้าหนังสือรุ่นโดยเฉพาะ ตามที่ผู้ใช้ระบุให้อิงตามข้อมูลจริงจาก NAS
-  const [nasGenerationNumbers, setNasGenerationNumbers] = useState<number[]>([]);
+  // เลขรุ่นจากตาราง ms_generations (รุ่น 1 ถึงรุ่นปัจจุบัน) ใช้เป็นตัวเลือกในดรอปดาวน์กรองของหน้านี้
+  // เดิมอิงโฟลเดอร์บน NAS ซึ่งมีแค่รุ่น 20 ขึ้นไป ทำให้กรองรุ่นเก่า (1-19) ไม่ได้
+  const [dbGenerationNumbers, setDbGenerationNumbers] = useState<number[]>([]);
 
   // Generation Dropdown Selector State
   const [isGenModalOpen, setIsGenModalOpen] = useState(false);
@@ -301,25 +311,37 @@ export function YearbookGrid() {
   useEffect(() => {
     async function loadData() {
       try {
-        const meRes = await api.auth.me().catch(() => null);
+        // ยิงคำขอพร้อมกัน (ไม่ขึ้นต่อกัน) — เดิมรอทีละตัว · ยังอัปเดตหน้าจอตามลำดับเดิม (ผู้ใช้ → ตัวเลือกรุ่น)
+        // รายชื่อการ์ดไม่ได้โหลดที่นี่ — server แบ่งหน้าให้ทีละ YEARBOOK_PAGE_SIZE คน (effect ของ requestKey ด้านล่าง)
+        const meP = api.auth.me().catch(() => null);
+        const lookupP = fetch('/api/lookup/register-data').then((r) => r.json()).catch(() => null);
+
+        const meRes = await meP;
         if (meRes?.user) {
           setCurrentUser(meRes.user);
         }
 
         // ดึงรายชื่อรุ่นที่มีข้อมูลจริงในระบบ (แหล่งเดียวกับหน้าสมัครสมาชิก) มาใช้เป็นตัวเลือก
         // ในฟอร์มแก้ไขข้อมูลของฉัน แทนเลข 1-48 ที่ตั้งไว้ตายตัว
-        const lookupRes = await fetch('/api/lookup/register-data').then((r) => r.json()).catch(() => null);
+        const lookupRes = await lookupP;
         if (lookupRes?.generations && Array.isArray(lookupRes.generations)) {
           const labels: string[] = Array.from(
             new Set<string>(lookupRes.generations.map((g: any) => String(g.label)))
           );
           setRealGenerationOptions(labels);
-        }
 
-        // ดึงเลขรุ่นจริงที่มีโฟลเดอร์อยู่บน NAS มาใช้เป็นตัวเลือกในดรอปดาวน์กรองของหน้านี้โดยเฉพาะ
-        const nasRes = await fetch('/api/nas/generations').then((r) => r.json()).catch(() => null);
-        if (nasRes?.generations && Array.isArray(nasRes.generations)) {
-          setNasGenerationNumbers(nasRes.generations);
+          // ตัวกรองรุ่น: รุ่น 1 ถึงรุ่นปัจจุบัน — ตัดรุ่นที่ปีเข้าศึกษา (พ.ศ.) ยังมาไม่ถึงออก (ตารางเตรียมรุ่นล่วงหน้าไว้)
+          // ปีชั้นเรียนตามเวลาไทย (ขึ้นปีใหม่ 1 เม.ย.) — เกณฑ์เดียวกับการนับชั้นปีทั้งระบบ
+          const currentYearBE = studyCycleYearBE();
+          setDbGenerationNumbers(
+            lookupRes.generations
+              .filter((g: any) => {
+                const entryYear = Number(g?.extra?.entry_year_be);
+                return !Number.isFinite(entryYear) || entryYear <= 0 || entryYear <= currentYearBE;
+              })
+              .map((g: any) => Number(g?.extra?.gen_number))
+              .filter((n: number) => Number.isInteger(n) && n > 0)
+          );
         }
       } catch (err) {
         console.error('Error fetching yearbook data:', err);
@@ -552,11 +574,11 @@ export function YearbookGrid() {
     }
   };
 
-  // แสดงเฉพาะรุ่นที่มีโฟลเดอร์จริงอยู่บน NAS เท่านั้น (ไม่รวมรุ่นสาธิต/ทดสอบใน lookup_options ที่ไม่มี
-  // โฟลเดอร์จริงรองรับ) เรียงจากรุ่นน้อยไปมากตามที่ผู้ใช้ระบุ
+  // รุ่น 1 ถึงปัจจุบันจาก ms_generations เรียงจากรุ่นน้อยไปมาก
+  // (ไม่นับจำนวนคนต่อรุ่นจากรายการในหน้า — server แบ่งหน้า หน้านี้มีแค่ 20 คน ตัวเลขจะผิด)
   const availableGenerations = useMemo(() => {
-    return Array.from(new Set(nasGenerationNumbers)).sort((a, b) => a - b);
-  }, [nasGenerationNumbers]);
+    return Array.from(new Set(dbGenerationNumbers)).sort((a, b) => a - b);
+  }, [dbGenerationNumbers]);
 
   const generations = useMemo(() => {
     return [
@@ -697,9 +719,11 @@ export function YearbookGrid() {
       {/* ─── แถบเครื่องมือ: เลือกรุ่น + เรียงลำดับ (ขึ้นบรรทัดใหม่ได้ ไม่ตัดชื่อรุ่นทิ้งบนมือถือ) ─── */}
       <div className="flex flex-wrap items-center gap-2">
         {/* ปุ่มสำหรับกดเลือกรุ่น (คลิกแล้วเป็นดรอปดาวน์) — แสดงข้อความรุ่นที่เลือกทุกขนาดจอ
-            กรองรุ่นอยู่ = พื้น primary-soft (บอกด้วยข้อความ "กำลังดู: รุ่น N" ด้วย ไม่พึ่งสีอย่างเดียว) */}
-        <div className="relative" ref={genDropdownWrapRef}>
+            กรองรุ่นอยู่ = พื้น primary-soft (บอกด้วยข้อความ "กำลังดู: รุ่น N" ด้วย ไม่พึ่งสีอย่างเดียว)
+            shrink-0: ห้ามปุ่มเลือกรุ่นหด (แถวตัดขึ้นบรรทัดใหม่แทน ไม่ให้ไอคอนไปทับปุ่มเรียงลำดับ) */}
+        <div className="relative shrink-0" ref={genDropdownWrapRef}>
           <button
+            type="button"
             onClick={() => setIsGenModalOpen((v) => !v)}
             aria-expanded={isGenModalOpen}
             className={cx(
@@ -768,7 +792,7 @@ export function YearbookGrid() {
                 </button>
               </div>
 
-              {/* รายการรุ่นที่มีโฟลเดอร์จริงบน NAS เรียงจากรุ่นน้อยไปมาก */}
+              {/* รายการรุ่น 1 ถึงรุ่นปัจจุบัน (ms_generations) เรียงจากรุ่นน้อยไปมาก */}
               <div className="mt-3 flex-1 overflow-y-auto border-t border-line pt-3">
                 {availableGenerations.length === 0 && (
                   <p className="flex flex-col items-center gap-2 py-4 text-center text-sm text-fg-muted">
@@ -834,9 +858,24 @@ export function YearbookGrid() {
 
       {/* ─── ALUMNI DISPLAY CONTAINER ─────────────────────────────────── */}
       {isListLoading ? (
-        <div className={cx(cardClass, 'flex flex-col items-center justify-center gap-3 p-14 text-fg-muted')} role="status">
-          <Loader2 className="h-7 w-7 animate-spin text-link" aria-hidden />
-          <p className="text-sm">กำลังโหลดหนังสือรุ่น...</p>
+        /* โครงการ์ดขนาดใกล้การ์ดจริง (กริดเดียวกับรายการ รูปซ้าย + ข้อความขวา) — ของจริงขึ้นแล้วหน้าไม่กระโดด */
+        <div
+          className="grid grid-cols-1 gap-3.5 animate-pulse sm:grid-cols-2 sm:gap-4 xl:grid-cols-3"
+          role="status"
+          aria-busy="true"
+          aria-label="กำลังโหลดหนังสือรุ่น"
+        >
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <div key={i} className={cx(cardClass, 'flex h-[146px] overflow-hidden sm:h-[178px]')} aria-hidden>
+              <div className="w-24 shrink-0 bg-line sm:w-[110px]" />
+              <div className="flex-1 space-y-2.5 p-3.5">
+                <div className="h-4 w-3/4 rounded-full bg-line" />
+                <div className="h-3 w-1/2 rounded-full bg-surface-2" />
+                <div className="h-3 w-2/3 rounded-full bg-surface-2" />
+                <div className="h-5 w-16 rounded-full bg-surface-2" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : listError && alumniList.length === 0 ? (
         <div className={cx(cardClass, 'space-y-3 p-10 text-center sm:p-14')} role="alert">
@@ -916,8 +955,11 @@ export function YearbookGrid() {
                 {/* 1. รูปสี่เหลี่ยม (ซ้าย ยืดเต็มความสูง ชิดขอบการ์ด) */}
                 <div className="relative w-24 shrink-0 overflow-hidden sm:w-[110px]">
                   <img
-                    src={alumnus.avatarUrl}
+                    src={sizedSrc(alumnus.avatarUrl, 190)}
+                    onError={fallbackToDefaultAvatar}
                     alt={alumnus.name}
+                    width={110}
+                    height={190}
                     loading="lazy"
                     decoding="async"
                     className="h-full min-h-[135px] w-full bg-surface-2 object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
@@ -1020,7 +1062,10 @@ export function YearbookGrid() {
                 <div className="flex min-w-0 items-center gap-3">
                   {/* 1. รูปภาพวงกลม */}
                   <img
-                    src={alumnus.avatarUrl}
+                    src={sizedSrc(alumnus.avatarUrl, 48)}
+                    onError={fallbackToDefaultAvatar}
+                    width={48}
+                    height={48}
                     alt={alumnus.name}
                     loading="lazy"
                     decoding="async"
@@ -1446,7 +1491,10 @@ export function YearbookGrid() {
                 <div className="relative inline-block">
                   <div className={cx('rounded-[22px] bg-linear-to-br p-1 shadow-card', TILE_TONE[toneOf(selectedAlumnus)])}>
                     <img
-                      src={selectedAlumnus.avatarUrl}
+                      src={sizedSrc(selectedAlumnus.avatarUrl, 128)}
+                      onError={fallbackToDefaultAvatar}
+                      width={128}
+                      height={128}
                       alt={selectedAlumnus.name}
                       className="mx-auto h-32 w-32 rounded-[18px] bg-surface-2 object-cover"
                     />

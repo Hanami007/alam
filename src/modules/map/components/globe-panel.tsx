@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import * as THREE from 'three';
 import {
@@ -1086,7 +1087,11 @@ function AlumniCard({ alumni, onClick }: { alumni: GlobeAlumni; onClick?: () => 
         <span className={cx('block rounded-full bg-linear-to-br p-[2px]', TILE_TONE[tone])}>
           {alumni.avatar_url ? (
             <img
-              src={alumni.avatar_url}
+              src={sizedSrc(alumni.avatar_url, 44)}
+              width={44}
+              height={44}
+              loading="lazy"
+              decoding="async"
               alt={alumni.name}
               className="h-11 w-11 rounded-full bg-surface object-cover ring-2 ring-surface"
             />
@@ -1193,7 +1198,9 @@ function AlumniProfileModal({
               <span className={cx('mx-auto block rounded-full bg-linear-to-br p-1 shadow-card', TILE_TONE[personTone(alumni.id)])}>
                 {alumni.avatar_url ? (
                   <img
-                    src={alumni.avatar_url}
+                    src={sizedSrc(alumni.avatar_url, 112)}
+                    width={112}
+                    height={112}
                     alt={alumni.name}
                     className="h-28 w-28 rounded-full bg-surface object-cover ring-4 ring-surface"
                   />
@@ -2401,7 +2408,7 @@ export function GlobePanel({
             </div>
           )}
 
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           {/* Country & Area Pins Directory */}
           <div className={cx(cardClass, 'overflow-hidden')}>
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">

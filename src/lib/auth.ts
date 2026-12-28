@@ -66,11 +66,11 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
 export async function authenticateUser(identifier: string, password: string): Promise<UserSession | null> {
   const trimmed = identifier.trim();
   const { rows } = await pool.query(
-    `SELECT u.*, gen.label as generation, prov.label as province, ct.label as career_type
+    // ดึงเฉพาะคอลัมน์ที่ใช้ตรวจล็อกอิน (เดิม u.* + JOIN รุ่น/จังหวัด/สายงาน ที่ /api/auth/login ไม่ได้ใช้)
+    // route login ใช้แค่ id/status ต่อ — ข้อมูลโปรไฟล์เต็มดึงจาก getCurrentUser หลังมี session แล้ว
+    `SELECT u.id, u.student_id, u.email, u.name, u.role, u.status, u.student_status,
+            u.total_points, u.lifetime_points, u.password_hash
      FROM ms_users u
-     LEFT JOIN ms_generations gen ON gen.id = u.generation_id
-     LEFT JOIN ms_locations prov ON prov.id = u.hometown_location_id
-     LEFT JOIN ms_career_types ct ON ct.id = u.career_type_id
      WHERE u.student_id = $1 OR LOWER(u.email) = LOWER($1)
      LIMIT 1`,
     [trimmed]
@@ -157,7 +157,7 @@ export async function getSessionUser(sessionId: string): Promise<UserSession | n
   const { rows } = await pool.query(
     `SELECT u.id, u.student_id, u.email, u.name, u.role, u.status, u.student_status,
             u.total_points, u.lifetime_points, u.avatar_url, u.company, u.position, u.bio, u.is_available_for_mentorship,
-            u.show_hometown_on_map, u.show_workplace_on_map, u.birth_date,
+            u.show_hometown_on_map, u.show_workplace_on_map, to_char(u.birth_date, 'YYYY-MM-DD') AS birth_date,
             gen.label as generation, prov.label as province, ct.label as career_type
      FROM sys_sessions s
      JOIN ms_users u ON u.id = s.user_id

@@ -1,5 +1,5 @@
 /**
- * กลุ่มผู้อ่านของโพสต์/โพล (tr_posts.audience, tr_polls.audience — migration 064)
+ * กลุ่มผู้อ่านของโพสต์/โพล (tr_posts.audience, tr_polls.audience — migration 067)
  * เฉพาะแอดมินตั้งได้ ค่า alumni/studying ตรงกับ ms_users.student_status จึงเทียบกันตรงๆ ได้ใน SQL
  * ไฟล์นี้ไม่มีโค้ดฝั่ง server — ใช้ได้ทั้งหน้าเว็บและ service
  */

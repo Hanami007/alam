@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { FeedList } from '@/modules/feed/components/feed-list';
+import { FeedList, FEED_PAGE } from '@/modules/feed/components/feed-list';
 import { AppShell } from '@/components/layout/app-shell';
+import { InstallAppBanner } from '@/components/pwa/install-app-banner';
 import { api } from '@/lib/api-client';
 import { Sparkles } from 'lucide-react';
 import { cardClass, cx } from '@/components/ui/primitives';
@@ -29,7 +30,7 @@ export default function FeedPage() {
         // Fetch data via Browser HTTP Client from Backend API Gateway
         const [meRes, feedRes, photosRes, wallRes] = await Promise.allSettled([
           api.auth.me(),
-          api.feed.getPosts(),
+          api.feed.getPosts(FEED_PAGE),
           fetch('/api/gallery/unlocked-generations').then((r) => (r.ok ? r.json() : null)),
           api.wall.getWidgets(),
         ]);
@@ -71,6 +72,8 @@ export default function FeedPage() {
 
   return (
     <AppShell>
+      {/* มือถือ: ชวนติดตั้งแอปไว้บนหน้าจอ (ซ่อนเองเมื่อติดตั้งแล้ว/กดปิด) */}
+      <InstallAppBanner />
       {loading ? (
         // โครงเดียวกับ FeedList (คอลัมน์โพสต์ + แถบขวาบนจอกว้าง) กันหน้ากระโดดตอนโหลดเสร็จ
         // รูปทรงตามการ์ดจริง: ช่องโพสต์ (กล่องไอคอน + ช่องแคปซูล) · หมวดหมู่ (ชิป) · การ์ดโพสต์ · วิดเจ็ตด้านขวา

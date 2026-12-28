@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import {
   Trophy, Calendar, Users, Vote, Lock, Plus, CheckCircle2,
   ChevronDown, ChevronUp, Clock, RefreshCw, Pencil, Trash2, X, Check,
@@ -114,7 +115,7 @@ function Top10Table({
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               {r.avatarUrl && (
-                <img src={r.avatarUrl} alt={r.name} className="h-7 w-7 rounded-full bg-surface-2 object-cover" />
+                <img src={sizedSrc(r.avatarUrl, 28)} width={28} height={28} loading="lazy" decoding="async" alt={r.name} className="h-7 w-7 rounded-full bg-surface-2 object-cover" />
               )}
               <p className="text-sm font-medium text-fg">{r.name}</p>
               {r.generation && <Badge>{r.generation}</Badge>}
@@ -213,7 +214,7 @@ function LiveStandings({ standings }: { standings: HofLiveStanding[] }) {
               {s.eligible ? <RankBadge rank={rank} size="md" /> : <span className="text-xs text-fg-muted">—</span>}
             </span>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={s.avatarUrl || DEFAULT_AVATAR} alt="" className="h-9 w-9 shrink-0 rounded-full border border-line object-cover" />
+            <img src={sizedSrc(s.avatarUrl, 36) || DEFAULT_AVATAR} alt="" loading="lazy" decoding="async" className="h-9 w-9 shrink-0 rounded-full border border-line object-cover" />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <p className="truncate text-sm font-medium text-fg">{s.name}</p>
@@ -260,7 +261,7 @@ function GenerationTop3List({ groups, live = false }: { groups: HofGenerationTop
               <li key={e.candidateId} className="flex min-w-0 items-center gap-2">
                 <RankBadge rank={e.rank} size="md" />
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={e.avatarUrl || DEFAULT_AVATAR} alt="" className="h-7 w-7 shrink-0 rounded-full border border-line object-cover" />
+                <img src={sizedSrc(e.avatarUrl, 28) || DEFAULT_AVATAR} alt="" loading="lazy" decoding="async" className="h-7 w-7 shrink-0 rounded-full border border-line object-cover" />
                 <span className="min-w-0 flex-1 truncate text-sm text-fg">{e.name}</span>
                 <span className="shrink-0 text-xs tabular-nums text-fg-muted">{e.totalVotes} โหวต</span>
               </li>

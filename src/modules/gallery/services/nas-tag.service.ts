@@ -1,4 +1,5 @@
 import { pool } from '@/lib/db';
+import { alumniMemberSql } from '@/lib/member-roles';
 import { isSafeNasRelativePath } from '@/services/nas/synology-api.service';
 import { notificationDbService } from '@/modules/notifications/services/notification.service';
 import { galleryDbService } from '@/modules/gallery/services/gallery.service';
@@ -12,7 +13,7 @@ import { galleryDbService } from '@/modules/gallery/services/gallery.service';
  * - แท็กได้เฉพาะคนที่ปลดล็อกคลังภาพรุ่นนั้นแล้ว (tr_point_transactions 'unlock_generation') หรือแอดมิน
  * - แท็กตัวเอง = ยอมรับทันที, แท็กเพื่อน = รอเจ้าตัวกดยอมรับ (ปฏิเสธ = ลบ)
  * - ลบแท็กได้: คนที่ถูกแท็ก, คนแท็ก (ตอนยังรอยอมรับ), แอดมิน
- * - เพื่อนกดยอมรับ → คนแท็กได้ +5 แต้ม (ครั้งเดียวต่อรูปต่อคน · แท็กตัวเองไม่ได้ — migration 060)
+ * - เพื่อนกดยอมรับ → คนแท็กได้ +5 แต้ม (ครั้งเดียวต่อรูปต่อคน · แท็กตัวเองไม่ได้ — migration 064)
  */
 
 /** แต้มที่คนแท็กได้เมื่อเพื่อนยอมรับแท็ก */
@@ -159,7 +160,7 @@ export class NasTagService {
           await client.query('ROLLBACK');
           return false;
         }
-        // คนแท็กได้ +PHOTO_TAG_REWARD เมื่อเพื่อนยอมรับ (migration 060) — แท็กตัวเอง/แท็กแนะนำจากใบหน้าไม่ได้
+        // คนแท็กได้ +PHOTO_TAG_REWARD เมื่อเพื่อนยอมรับ (migration 064) — แท็กตัวเอง/แท็กแนะนำจากใบหน้าไม่ได้
         // ครั้งเดียวต่อ (คนแท็ก, รูป, คนถูกแท็ก): ลบแท็กแล้วแท็กใหม่ไม่ได้แต้มซ้ำ
         const t = rows[0];
         if (t.source === 'member' && t.tagged_by && t.tagged_by !== userId) {
@@ -250,7 +251,7 @@ export class NasTagService {
     const { rows } = await pool.query(
       `SELECT u.id, u.name, u.nickname, g.label AS generation
        FROM ms_users u LEFT JOIN ms_generations g ON g.id = u.generation_id
-       WHERE u.status = 'approved' AND u.role = 'alumni'
+       WHERE u.status = 'approved' AND ${alumniMemberSql('u')}
          AND (u.name ILIKE $1 OR u.nickname ILIKE $1 OR ($2 <> '' AND u.student_id LIKE $2 || '%'))
        ORDER BY u.name LIMIT 8`,
       // ค้นด้วยรหัสนักศึกษาเฉพาะเมื่อพิมพ์ตัวเลข (Postgres ไม่รับอักขระ \0 จึงใช้เงื่อนไขแทน)

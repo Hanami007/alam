@@ -242,7 +242,10 @@ export class ResearchService {
         [from, to]
       ),
       pool.query(
-        `SELECT u.id, u.role, u.student_status, g.gen_number,
+        // ไฟล์วิจัยไม่ระบุตัวตน: อาจารย์มีน้อยคน ถ้าใส่รุ่น (อาจารย์ที่ผูกรหัสศิษย์เก่า) จะชี้ตัวคนได้ — ไม่ส่งรุ่นของบัญชีอาจารย์
+        // (ใช้ทั้งชีต users และคอลัมน์รุ่นในชีต events) และไม่แยกบทบาทที่สองด้วยเหตุผลเดียวกัน
+        `SELECT u.id, u.role, u.student_status,
+                CASE WHEN u.role = 'teacher' THEN NULL ELSE g.gen_number END AS gen_number,
                 to_char(u.created_at AT TIME ZONE '${RESEARCH_TZ}', 'YYYY-MM-DD') AS registered
          FROM ms_users u LEFT JOIN ms_generations g ON g.id = u.generation_id
          WHERE u.status = 'approved' ORDER BY u.id`

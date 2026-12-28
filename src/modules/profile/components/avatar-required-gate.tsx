@@ -145,7 +145,7 @@ export function AvatarRequiredGate({
             type="button"
             onClick={onLogout}
             disabled={saving || saved}
-            className={buttonClass('ghost', 'sm', 'cursor-pointer')}
+            className={buttonClass('ghost', 'sm', 'min-h-10! cursor-pointer')}
           >
             <LogOut className="h-4 w-4" aria-hidden />
             ออกจากระบบ

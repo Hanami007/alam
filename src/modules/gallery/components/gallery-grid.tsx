@@ -67,6 +67,20 @@ interface GalleryGridProps {
 
 type FilterType = 'generation' | 'year';
 
+/** "รุ่น 25 (ปี 2565)" — ไม่มีปี (เช่นข้อมูลรุ่นยังโหลดไม่เสร็จ) ไม่ต้องใส่วงเล็บว่าง "รุ่น 25 ()" */
+function withYearLabel(label: string, yearLabel?: string | null) {
+  return yearLabel ? `${label} (${yearLabel})` : label;
+}
+
+/** รหัส 3 หลักท้ายจากชื่อไฟล์ใต้รูป — ไม่มีรหัส (รูปตัวอย่าง) = เว้นบรรทัดว่างไว้ ให้การ์ดสูงเท่ากัน */
+function PersonCodeLine({ photo }: { photo: ParsedNasPhoto }) {
+  return (
+    <span className="block h-5 px-1 pb-0.5 text-center text-xs tabular-nums text-fg-muted">
+      {!photo.isPlaceholder && photo.personCode ? `รหัส ${photo.personCode}` : ''}
+    </span>
+  );
+}
+
 export function GalleryGrid({
   currentUserId,
   allUsers = [],
@@ -164,7 +178,7 @@ export function GalleryGrid({
             setGenerationsSummary(gens);
             setSelectedGen(gens[0].generationLabel);
             setSelectedYear(gens[0].year);
-            setSelectedSubfolder(gens[0].subfolders[0] || '');
+            setSelectedSubfolder('');
             return;
           }
           setCatalogPhotos(catalogRes.value.photos || []);
@@ -345,7 +359,7 @@ export function GalleryGrid({
               role="dialog"
               aria-modal="true"
               aria-label={lightbox.title}
-              className="relative max-h-[95dvh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white/5 p-4 sm:p-5"
+              className="relative flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white/5"
               onClick={(e) => e.stopPropagation()}
             >
               <button aria-label="ปิดรูป"
@@ -354,27 +368,35 @@ export function GalleryGrid({
               >
                 <X className="h-5 w-5" aria-hidden />
               </button>
-              <div className="flex justify-center">
-                <img
-                  src={lightbox.image}
-                  alt={lightbox.title}
-                  className="max-h-[75dvh] rounded-control object-contain"
-                />
-              </div>
-              <div className="mt-4 flex flex-col justify-between gap-2 px-1 text-white sm:flex-row sm:items-center">
-                <div>
-                  <p className="text-lg font-bold">{lightbox.title}</p>
-                  {lightbox.subtitle && <p className="text-sm text-white/80">{lightbox.subtitle}</p>}
+              {/* เนื้อหาเลื่อนในกรอบ ปุ่มปิดจึงอยู่มุมบนตลอด และผลค้นหาแท็กเพื่อนไม่ล้นจอ */}
+              <div className="overflow-y-auto overscroll-contain p-4 sm:p-5">
+                <div className="flex justify-center">
+                  <img
+                    src={lightbox.image}
+                    alt={lightbox.title}
+                    className="max-h-[60dvh] max-w-full rounded-control object-contain"
+                  />
                 </div>
-                <div className="flex items-center gap-2">
-                  {lightbox.year && (
-                    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-white">
-                      <Calendar className="h-3.5 w-3.5" aria-hidden /> ปีการศึกษา 25{lightbox.year}
-                    </span>
-                  )}
+                <div className="mt-4 flex flex-col justify-between gap-2 px-1 text-white sm:flex-row sm:items-center">
+                  <div>
+                    <p className="text-lg font-bold">{lightbox.title}</p>
+                    {lightbox.subtitle && <p className="text-sm text-white/80">{lightbox.subtitle}</p>}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {lightbox.code3 && (
+                      <span className="inline-flex items-center whitespace-nowrap rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium tabular-nums text-white">
+                        รหัส {lightbox.code3}
+                      </span>
+                    )}
+                    {lightbox.year && (
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-white">
+                        <Calendar className="h-3.5 w-3.5" aria-hidden /> ปีการศึกษา 25{lightbox.year}
+                      </span>
+                    )}
+                  </div>
                 </div>
+                {lightbox.path && currentUserId > 0 && <PhotoTagPanel path={lightbox.path} currentUserId={currentUserId} />}
               </div>
-              {lightbox.path && currentUserId > 0 && <PhotoTagPanel path={lightbox.path} currentUserId={currentUserId} />}
             </div>
           </div>
         </ModalPortal>
@@ -387,7 +409,7 @@ export function GalleryGrid({
       {/* ─── ทำเนียบรุ่น: DYNAMIC PARSER & YEARBOOK GRID WITH LOCK QUIZ ── */}
       {/* ───────────────────────────────────────────────────────────────── */}
       {(
-        <div className="grid gap-6 lg:grid-cols-[minmax(272px,24%)_minmax(0,1fr)]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(272px,24%)_minmax(0,1fr)]">
           {/* ─── LEFT: Synology FileStation Folder Tree Sidebar ─────────────
               แต่ละรุ่น = แถวปุ่ม: กล่องไอคอน (ปลดล็อก = เขียวไล่สี / ล็อก = เส้นประ) + ข้อความสถานะ — ไม่พึ่งสีอย่างเดียว */}
           <nav aria-label="รุ่นในคลังภาพ" className={cx(cardClass, 'h-fit space-y-3 p-4')}>
@@ -452,7 +474,8 @@ export function GalleryGrid({
                       onClick={() => {
                         setSelectedGen(genInfo.generationLabel);
                         setSelectedYear(genInfo.year);
-                        setSelectedSubfolder(genInfo.subfolders[0] || '');
+                        // เปิดรุ่น = เห็นทุกรูปของรุ่นก่อน (เดิมเปิดโฟลเดอร์แรก รูปที่อยู่ชั้นแรกของรุ่นจึงไม่มีทางเห็น)
+                        setSelectedSubfolder('');
                         setExpandedGens((prev) => ({
                           ...prev,
                           [genInfo.generationLabel]: !prev[genInfo.generationLabel],
@@ -494,7 +517,8 @@ export function GalleryGrid({
 
                       <span className="min-w-0 flex-1">
                         <span className={cx('block leading-snug', isSelected ? 'font-bold' : 'font-semibold')}>
-                          {genInfo.generationLabel} <span className="font-normal opacity-80">({genInfo.yearLabel})</span>
+                          {genInfo.generationLabel}
+                          {genInfo.yearLabel && <span className="font-normal opacity-80"> ({genInfo.yearLabel})</span>}
                         </span>
                         {/* แอดมินดูได้ทุกรุ่นอยู่แล้ว — แสดงสถานะคำถามแทน จะได้เห็นว่ารุ่นไหนยังต้องตั้ง */}
                         <span className={cx('flex items-center gap-1 text-xs', isSelected ? '' : 'text-fg-muted')}>
@@ -518,6 +542,28 @@ export function GalleryGrid({
                     {/* Subfolders Tree Items */}
                     {isExpanded && hasSubfolders && (
                       <ul className="ml-[1.375rem] space-y-0.5 border-l-2 border-line py-0.5 pl-3">
+                        {/* รูปทั้งหมดของรุ่น — รวมรูปชั้นแรกของรุ่นที่ไม่ได้อยู่ในโฟลเดอร์ย่อย */}
+                        <li>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedGen(genInfo.generationLabel);
+                              setSelectedYear(genInfo.year);
+                              setSelectedSubfolder('');
+                            }}
+                            aria-current={isSelected && selectedSubfolder === '' ? 'true' : undefined}
+                            className={cx(
+                              'flex min-h-9 w-full items-center gap-2 rounded-full px-3 text-left text-sm transition-colors',
+                              isSelected && selectedSubfolder === ''
+                                ? 'bg-primary-soft font-semibold text-primary-soft-fg'
+                                : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
+                            )}
+                          >
+                            <ImageIcon className="h-4 w-4 shrink-0" aria-hidden />
+                            <span className="min-w-0">รูปทั้งหมด</span>
+                          </button>
+                        </li>
                         {genInfo.subfolders.map((sub) => {
                           const isSubActive = isSelected && selectedSubfolder === sub;
                           return (
@@ -601,7 +647,8 @@ export function GalleryGrid({
                       <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
                     </p>
                     <h2 className="text-lg font-bold leading-snug text-fg">
-                      {selectedGen} <span className="font-semibold text-fg-muted">({activeGenObj?.yearLabel})</span>
+                      {selectedGen}
+                      {activeGenObj?.yearLabel && <span className="font-semibold text-fg-muted"> ({activeGenObj.yearLabel})</span>}
                     </h2>
                   </div>
                 </div>
@@ -749,7 +796,7 @@ export function GalleryGrid({
                   </span>
                   <div className="min-w-0">
                     <h3 className="text-lg font-bold text-fg">
-                      ทำเนียบ{selectedGen} ({activeGenObj.yearLabel}) ยังเปิดดูไม่ได้
+                      ทำเนียบ{withYearLabel(selectedGen, activeGenObj.yearLabel)} ยังเปิดดูไม่ได้
                     </h3>
                     <p className="mt-1 text-sm text-fg-muted">
                       {canManageQuiz
@@ -769,7 +816,7 @@ export function GalleryGrid({
                   <IconTile icon={KeyRound} tone="amber" size="md" />
                   <div className="min-w-0">
                     <h3 className="text-lg font-bold text-fg">
-                      ตอบคำถามเพื่อดูภาพทำเนียบ{selectedGen} ({activeGenObj.yearLabel})
+                      ตอบคำถามเพื่อดูภาพทำเนียบ{withYearLabel(selectedGen, activeGenObj.yearLabel)}
                     </h3>
                     <p className="mt-1 text-sm text-fg-muted">
                       ภาพทำเนียบเปิดให้คนที่ตอบคำถามประจำรุ่นถูกเท่านั้น
@@ -858,9 +905,10 @@ export function GalleryGrid({
                             {activeHasQuestion ? 'ตอบคำถามเพื่อดู' : 'ยังเปิดดูไม่ได้'}
                           </span>
                         </div>
-                        <h4 className="px-1 pb-0.5 pt-2 text-center text-sm font-semibold text-fg">
+                        <h4 className="px-1 pt-2 text-center text-sm font-semibold text-fg">
                           {photo.generationLabel} · {photo.yearLabel}
                         </h4>
+                        <PersonCodeLine photo={photo} />
                       </div>
                     );
                   }
@@ -869,13 +917,14 @@ export function GalleryGrid({
                     <button
                       key={photo.id}
                       type="button"
-                      aria-label={`ดูรูป ${photo.generationLabel} (${photo.yearLabel})`}
+                      aria-label={`ดูรูป ${withYearLabel(photo.generationLabel, photo.yearLabel)}${!photo.isPlaceholder && photo.personCode ? ` รหัส ${photo.personCode}` : ''}`}
                       onClick={() => {
                         setLightbox({
-                          title: `${photo.generationLabel} (${photo.yearLabel})`,
+                          title: withYearLabel(photo.generationLabel, photo.yearLabel),
                           subtitle: `ทำเนียบรุ่นภาควิชาวิทยาการคอมพิวเตอร์ แม่โจ้`,
                           year: photo.year,
                           image: photo.photoUrl,
+                          code3: photo.isPlaceholder ? undefined : photo.personCode || undefined,
                           path: photo.isPlaceholder ? undefined : photo.rawPath,
                         });
                       }}
@@ -884,6 +933,8 @@ export function GalleryGrid({
                       <span className="relative block aspect-[3/4] w-full overflow-hidden rounded-[10px] bg-surface-2">
                         <img
                           src={photo.photoUrl}
+                          loading="lazy"
+                          decoding="async"
                           alt={`${photo.generationLabel} ${photo.yearLabel}`}
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
                           onError={(e) => {
@@ -900,9 +951,10 @@ export function GalleryGrid({
                           <Eye className="h-6 w-6 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
                         </span>
                       </span>
-                      <span className="block px-1 pb-0.5 pt-2 text-center text-sm font-semibold text-fg">
+                      <span className="block px-1 pt-2 text-center text-sm font-semibold text-fg">
                         {photo.generationLabel} · {photo.yearLabel}
                       </span>
+                      <PersonCodeLine photo={photo} />
                     </button>
                   );
                 })

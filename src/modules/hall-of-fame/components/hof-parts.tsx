@@ -2,6 +2,7 @@
 
 import { Check, Heart, Loader2, Medal } from 'lucide-react';
 import { RANK_MEDAL_TEXT, buttonClass, cx } from '@/components/ui/primitives';
+import { sizedSrc } from '@/lib/image-src';
 import type { VoteButtonKind } from '../hof-vote';
 
 /** ตัวอักษรแรกของชื่อ — ข้ามสระหน้า (เ แ โ ใ ไ) ให้ได้พยัญชนะ */
@@ -66,7 +67,7 @@ export function CandidateAvatar({
 }) {
   if (src) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt={name} className={`object-cover ${className}`} style={style} />;
+    return <img src={sizedSrc(src, 128)} alt={name} loading="lazy" decoding="async" className={`object-cover ${className}`} style={style} />;
   }
   return (
     <div

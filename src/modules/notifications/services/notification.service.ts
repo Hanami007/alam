@@ -35,6 +35,21 @@ export class NotificationDbService {
     }
   }
 
+  /** แจ้งเตือนแอดมินทุกคนเมื่อสมาชิกขอบทบาทที่สอง (อาจารย์/บุคลากร หรือผูกรหัสนักศึกษาของอาจารย์) */
+  async notifyAdminDualRoleRequest(userId: number, memberName: string, requestText: string) {
+    const { rows: admins } = await pool.query(`SELECT id FROM ms_users WHERE role = 'admin'`);
+    for (const admin of admins) {
+      await this.createNotification(
+        admin.id,
+        'admin_pending',
+        'มีคำขอยืนยันบทบาทที่สอง',
+        `${memberName} ${requestText} โปรดตรวจสอบในแดชบอร์ด (เมนูอนุมัติสมาชิก)`,
+        '/admin',
+        String(userId)
+      );
+    }
+  }
+
   /** แจ้งเตือนหัวหน้ารุ่นของผู้สมัคร (คนเดียวที่ยืนยันได้นอกจากแอดมิน — ดู leader.service) */
   async notifyBatchmatesNewRegistration(
     generationOptionId: number,

@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import {
   Briefcase, GraduationCap, ImageIcon, Sparkles, Mail, MapPin, BadgeCheck, Vote,
   MessageCircle, Star, Lock, Clock, X, AlertTriangle, CheckCircle2, Eye, User as UserIcon,
@@ -20,7 +21,10 @@ import { displayFacebook, displayLineId, facebookProfileUrl, lineAddFriendUrl } 
 import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/components/ui/content-warning-modal';
 import { formatPhone, formatPhoneInput, PHONE_INPUT_MAX_LENGTH } from '@/lib/phone';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
+import { formatThaiDate } from '@/lib/thai-date';
 import { canSelfGraduate, selfGraduationOpensLabel, selfGraduationOpensYearBE, studyYearOf } from '@/lib/student-id';
+import { isAlsoAlumni, staffBadge } from '@/lib/member-roles';
+import { DualRoleCard } from './dual-role-card';
 
 interface ActivityItem {
   description: string;
@@ -38,6 +42,8 @@ interface ProfileCardProps {
   isOwner?: boolean;
   lookupOptions?: { generations: any[]; provinces: any[]; careerTypes: any[] };
   onSaveProfile?: (data: Record<string, any>) => Promise<void>;
+  /** โหลดโปรไฟล์ใหม่แบบเงียบ (หลังบันทึกบทบาทที่สอง) — ไม่ส่ง = ไม่แสดงการ์ดบทบาทที่สอง */
+  onReload?: () => void | Promise<void>;
 }
 
 interface EditProfileForm {
@@ -80,23 +86,6 @@ function activityIcon(reason = '') {
   return Sparkles;
 }
 
-/**
- * วันเกิดแบบวันที่ไทย (เช่น 12 พฤษภาคม 2543) — ค่า 'YYYY-MM-DD' ต่อ T00:00:00 ให้เป็นเวลาท้องถิ่น กันวันเลื่อนจาก UTC
- * ค่าจาก API เป็น timestamp ISO เต็ม (pg แปลงคอลัมน์ date เป็นเที่ยงคืนเวลาเซิร์ฟเวอร์ เช่น 2000-05-11T17:00:00.000Z)
- * จึงแสดงตามเวลาไทยเสมอ ผู้ดูที่อยู่ต่างประเทศจะไม่เห็นวันเกิดเลื่อนไปหนึ่งวัน · แปลงไม่ได้ = แสดงค่าเดิม
- */
-function formatBirthDate(raw: string) {
-  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);
-  const d = new Date(dateOnly ? `${raw}T00:00:00` : raw);
-  if (Number.isNaN(d.getTime())) return raw;
-  return d.toLocaleDateString('th-TH', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    ...(dateOnly ? {} : { timeZone: 'Asia/Bangkok' }),
-  });
-}
-
 export type ProfileTab = 'overview' | 'privacy' | 'gallery' | 'activity';
 
 /** วงไอคอนสีอ่อนหน้าแถวข้อมูล — แต่ละหัวข้อมีสีประจำ จำง่าย ไม่จืด (สีจากโทเคน soft + fg คู่กัน) */
@@ -117,7 +106,7 @@ function RowIcon({ icon: Icon, tone }: { icon: React.ComponentType<{ className?:
 
 export function ProfileCard({
   user, albumCounts: initialAlbumCounts, activityLog = [], isOwner = false,
-  lookupOptions, onSaveProfile,
+  lookupOptions, onSaveProfile, onReload,
 }: ProfileCardProps) {
   const [activeTab, setActiveTab] = useState<ProfileTab>('overview');
   const [albumCounts, setAlbumCounts] = useState(initialAlbumCounts ?? { tagged: 0, unlocked: 0 });
@@ -303,7 +292,9 @@ export function ProfileCard({
         position: editForm.position.trim(),
         company: editForm.company.trim(),
         bio: editForm.bio.trim(),
-        generationOptionId: editForm.generationOptionId || undefined,
+        // อาจารย์ที่ยังไม่ผูกรหัสไม่มีช่องเลือกรุ่น — ไม่ส่งรุ่นไปเลย (รุ่นมาจากรหัสที่แอดมินยืนยันเท่านั้น)
+        generationOptionId:
+          user.role === 'teacher' && !user.has_student_id ? undefined : editForm.generationOptionId || undefined,
         provinceOptionId: editForm.provinceOptionId || undefined,
         workProvinceId: editForm.workProvinceId || undefined,
         careerOptionId: editForm.careerOptionId || undefined,
@@ -373,6 +364,16 @@ export function ProfileCard({
   const progressInLevel = lifetimePoints % POINTS_PER_LEVEL;
   const progressPct = Math.round((progressInLevel / POINTS_PER_LEVEL) * 100);
 
+  // บทบาทที่สอง: ป้ายอาจารย์/บุคลากร (ศิษย์เก่าขึ้นเมื่อแอดมินยืนยัน) · อาจารย์ที่ยังไม่ผูกรหัส = ไม่มีรุ่น/สถานะนักศึกษา
+  const roleInput = {
+    role: user.role,
+    staffPosition: user.staff_position,
+    dualRoleStatus: user.dual_role_status,
+    hasStudentId: user.has_student_id,
+  };
+  const staffLabel = staffBadge(roleInput);
+  const teacherOnly = user.role === 'teacher' && !isAlsoAlumni(roleInput);
+
   return (
     <div className="mx-auto max-w-5xl space-y-6 animate-slide-up relative">
       {/* Floating Toast Notification — ล่างกลางจอแบบเดียวกับหน้าอื่น (มุมขวาบนเป็นที่ของปุ่มแจ้งเตือน) */}
@@ -392,7 +393,7 @@ export function ProfileCard({
 
       {/* ─── 1. h1 สำหรับโปรแกรมอ่านหน้าจอ (ไม่มีแถวหัวหน้าที่มองเห็น) ─── */}
       {/* ดูโปรไฟล์คนอื่น (/profile/[id]) ไม่ใช่ "ของฉัน" — เดิมขึ้นหัวข้อเดียวกันทุกกรณี · ปุ่มแก้ไขย้ายไปอยู่ในการ์ดโปรไฟล์ด้านล่าง */}
-      <PageHeader title={isOwner ? 'โปรไฟล์ของฉัน' : 'โปรไฟล์สมาชิก'} />
+      <PageHeader title={isOwner ? 'โปรไฟล์ของฉัน' : `โปรไฟล์ของ ${user?.nickname || user?.name || 'สมาชิก'}`} />
 
       {/* ─── HERO: แถบปกไล่สี + รูปโปรไฟล์ซ้อนขอบ + ชื่อ/ตำแหน่ง/ป้าย (ข้อมูลชุดเดียวกับในการ์ดด้านล่าง) ─── */}
       <section className={cx(cardClass, 'overflow-hidden')} aria-label="ข้อมูลโดยย่อ">
@@ -406,7 +407,9 @@ export function ProfileCard({
             {user.avatar_url ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={user.avatar_url}
+                src={sizedSrc(user.avatar_url, 112)}
+                width={112}
+                height={112}
                 alt={user.name}
                 className="h-24 w-24 rounded-full bg-surface-2 object-cover shadow-card ring-4 ring-surface sm:h-28 sm:w-28"
               />
@@ -429,8 +432,8 @@ export function ProfileCard({
               </p>
             )}
             <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5 sm:justify-start">
-              {user.role === 'teacher' ? (
-                <Badge tone="warning">อาจารย์ / บุคลากร</Badge>
+              {teacherOnly ? (
+                <Badge tone="warning">{staffLabel}</Badge>
               ) : (
                 <>
                   <Badge tone="primary">
@@ -441,6 +444,13 @@ export function ProfileCard({
                     {user.student_status === 'alumni' ? 'ศิษย์เก่า' : 'นักศึกษาปัจจุบัน'}
                   </Badge>
                 </>
+              )}
+              {/* ป้ายบทบาทที่สอง (ยืนยันแล้วเท่านั้น — src/lib/member-roles.ts) */}
+              {staffLabel && !teacherOnly && (
+                <Badge tone="warning" className="whitespace-nowrap">
+                  <Building2 className="h-3.5 w-3.5" aria-hidden />
+                  {staffLabel}ในสาขา
+                </Badge>
               )}
               {user.leader_generation && (
                 <Badge tone="warning" className="whitespace-nowrap">
@@ -460,19 +470,20 @@ export function ProfileCard({
       </section>
 
       {/* ─── 2. TAB NAVIGATION BAR ─── */}
-      {/* แท็บแคปซูล: เลือกอยู่ = พื้นไล่สีแบรนด์ + แสงเรือง · จำนวนคอลัมน์ตามจำนวนแท็บ (ดูโปรไฟล์คนอื่นมี 3 แท็บ) */}
+      {/* แท็บแคปซูล: เลือกอยู่ = พื้นไล่สีแบรนด์ + แสงเรือง · จำนวนคอลัมน์ตามจำนวนแท็บ (ดูโปรไฟล์คนอื่นมี 2 แท็บ: ข้อมูลส่วนตัว · กิจกรรม) */}
       <div
         role="tablist"
         aria-label="ส่วนของโปรไฟล์"
         className={cx(
           'grid gap-1 rounded-[22px] border border-line bg-surface p-1.5 shadow-card sm:rounded-full',
-          // ดูโปรไฟล์คนอื่น (3 แท็บ): มือถือ 2 คอลัมน์ + แท็บกิจกรรมเต็มแถว — 3 คอลัมน์ที่จอ 390px ชื่อถูกตัดเป็น "ความเป็นส่…" / "กิ…"
-          isOwner ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-3'
+          // เจ้าของ 4 แท็บ: มือถือ 2×2 · ดูโปรไฟล์คนอื่น 2 แท็บ (ความเป็นส่วนตัว/อัลบั้มเป็นของเจ้าของเท่านั้น)
+          isOwner ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'
         )}
       >
         {[
           { id: 'overview' as const, label: 'ข้อมูลส่วนตัว', icon: UserIcon },
-          { id: 'privacy' as const, label: 'ความเป็นส่วนตัว', icon: Shield },
+          // การตั้งค่าความเป็นส่วนตัวเป็นของเจ้าของเท่านั้น — คนอื่นกดสวิตช์ได้แต่ไม่มีความหมาย (API ผูกกับผู้ล็อกอิน)
+          { id: 'privacy' as const, label: 'ความเป็นส่วนตัว', icon: Shield, ownerOnly: true },
           {
             id: 'gallery' as const,
             label: 'อัลบั้มของฉัน',
@@ -489,7 +500,7 @@ export function ProfileCard({
             badge: `${lifetimePoints}`,
           },
         ]
-          // อัลบั้มเป็นของส่วนตัว — ดูโปรไฟล์คนอื่นไม่เห็นแท็บนี้
+          // อัลบั้ม/ความเป็นส่วนตัวเป็นของส่วนตัว — ดูโปรไฟล์คนอื่นไม่เห็นแท็บเหล่านี้
           .filter((tab) => !('ownerOnly' in tab) || isOwner)
           .map((tab) => {
           const Icon = tab.icon;
@@ -503,7 +514,7 @@ export function ProfileCard({
               onClick={() => setActiveTab(tab.id)}
               className={`flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-center text-sm font-semibold transition-[background-color,box-shadow,color] duration-200 sm:gap-2 sm:px-3 ${
                 isActive ? 'bg-brand text-on-primary shadow-glow-sm' : 'text-fg-muted hover:bg-surface-2 hover:text-fg'
-              } ${!isOwner && tab.id === 'activity' ? 'col-span-2 sm:col-span-1' : ''}`}
+              }`}
             >
               <Icon className="h-4 w-4 shrink-0" aria-hidden />
               {/* ชื่อเต็มยาวเกินช่องบนมือถือ (2 คอลัมน์) จนถูกตัดเป็น "อัลบั้มของ…" — ใช้ชื่อสั้นแทน */}
@@ -556,8 +567,8 @@ export function ProfileCard({
                     <div className="min-w-0 flex-1">
                       <dt className="text-xs font-medium text-fg-muted">รุ่นการศึกษา & สถานะ</dt>
                       <dd className="mt-0.5 text-sm text-fg">
-                        {user.role === 'teacher' ? (
-                          'อาจารย์ / บุคลากร'
+                        {teacherOnly ? (
+                          staffLabel
                         ) : (
                           <>
                             {user.generation || 'ยังไม่ระบุ'} • {user.student_status === 'alumni' ? 'ศิษย์เก่า' : 'นักศึกษาปัจจุบัน'}
@@ -565,10 +576,10 @@ export function ProfileCard({
                           </>
                         )}
                       </dd>
-                      {/* ป้าย Head ของรุ่นย้ายไปอยู่ในแถบปกด้านบน (แถวป้ายใต้ชื่อ) */}
+                      {/* ป้ายบทบาทที่สอง (อาจารย์/บุคลากรในสาขา) และ Head ของรุ่นอยู่ในแถบปกด้านบน (แถวป้ายใต้ชื่อ) */}
 
-                      {/* เจ้าของโปรไฟล์ยืนยันสถานะเอง — ระบบไม่เปลี่ยนให้อัตโนมัติ */}
-                      {isOwner && onSaveProfile && user.student_status !== 'alumni' && !isConfirmingGraduation && (
+                      {/* เจ้าของโปรไฟล์ยืนยันสถานะเอง — ระบบไม่เปลี่ยนให้อัตโนมัติ (อาจารย์ที่ยังไม่ผูกรหัสนักศึกษาไม่มีสถานะนี้) */}
+                      {isOwner && onSaveProfile && !teacherOnly && user.student_status !== 'alumni' && !isConfirmingGraduation && (
                         <div className="mt-2">
                           {graduationAllowed ? (
                             <>
@@ -608,7 +619,7 @@ export function ProfileCard({
                         </div>
                       )}
 
-                      {isOwner && onSaveProfile && isConfirmingGraduation && (
+                      {isOwner && onSaveProfile && !teacherOnly && isConfirmingGraduation && (
                         <div className="mt-2 space-y-3 rounded-control bg-surface-2 p-3">
                           <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-fg">
                             <span id="graduation-year-label">จบการศึกษาปี พ.ศ.</span>
@@ -649,12 +660,12 @@ export function ProfileCard({
                         </div>
                       )}
 
-                      {isOwner && onSaveProfile && user.student_status === 'alumni' && (
+                      {isOwner && onSaveProfile && !teacherOnly && user.student_status === 'alumni' && (
                         <button
                           type="button"
                           disabled={isSavingStatus}
                           onClick={() => handleChangeStudentStatus('studying')}
-                          className="mt-1.5 text-xs text-fg-muted underline underline-offset-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
+                          className="-mx-1 mt-0.5 inline-flex min-h-9 items-center px-1 text-left text-xs text-fg-muted underline underline-offset-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           ยังไม่จบ? เปลี่ยนกลับเป็นนักศึกษาปัจจุบัน
                         </button>
@@ -754,6 +765,25 @@ export function ProfileCard({
             </section>
           </div>
 
+          {/* บทบาทที่สอง (อาจารย์/บุคลากร · ศิษย์เก่า) — เจ้าของขอเอง แอดมินยืนยัน · key: เริ่มใหม่ตามข้อมูลที่โหลดมาล่าสุด */}
+          {isOwner && onReload && (
+            <DualRoleCard
+              key={`${user.role}|${user.staff_position ?? ''}|${user.dual_role_status ?? ''}|${user.pending_student_id ?? ''}|${user.has_student_id ? 1 : 0}`}
+              role={user.role}
+              studentStatus={user.student_status}
+              staffPosition={user.staff_position ?? null}
+              dualRoleStatus={user.dual_role_status ?? null}
+              pendingStudentId={user.pending_student_id ?? null}
+              hasStudentId={Boolean(user.has_student_id)}
+              generation={user.generation || null}
+              onChanged={onReload}
+              onNotify={(message, type) => {
+                setToastMessage({ message, type });
+                setTimeout(() => setToastMessage(null), type === 'success' ? 3000 : 3500);
+              }}
+            />
+          )}
+
           {/* สรุปสถิติภาพรวม 4 กล่องเท่ากัน — กล่องไอคอนสีประจำ + ตัวเลขใหญ่ไล่สี (หน่วยตัวเล็กสีรอง) */}
           <section className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             {(
@@ -801,7 +831,7 @@ export function ProfileCard({
                   [
                     { key: 'showEmail', label: 'อีเมล', value: user.email },
                     { key: 'showStudentId', label: 'รหัสนักศึกษา', value: user.student_id },
-                    { key: 'showBirthDate', label: 'วันเกิด', value: user.birth_date, hint: 'ใช้ในวิดเจ็ตอวยพรวันเกิดหน้าฟีดด้วย' },
+                    { key: 'showBirthDate', label: 'วันเกิด', value: formatThaiDate(user.birth_date), hint: 'วิดเจ็ตอวยพรหน้าฟีดแสดงแค่วัน/เดือน' },
                     { key: 'showFacebook', label: 'Facebook', value: user.facebook_url },
                     { key: 'showLineId', label: 'LINE ID', value: user.line_id },
                   ] as const
@@ -810,11 +840,7 @@ export function ProfileCard({
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-fg">{field.label}</p>
                       <p className="break-words text-sm text-fg-muted">
-                        {field.value
-                          ? field.key === 'showBirthDate'
-                            ? formatBirthDate(String(field.value))
-                            : String(field.value)
-                          : 'ยังไม่ได้กรอก'}
+                        {field.value ? String(field.value) : 'ยังไม่ได้กรอก'}
                         {'hint' in field && field.hint ? ` · ${field.hint}` : ''}
                       </p>
                     </div>
@@ -1144,24 +1170,26 @@ export function ProfileCard({
                   </div>
                 </div>
 
-                {/* Generation & Hometown Province */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label htmlFor="profile-generation" className="flex items-center gap-1.5 text-sm font-medium text-fg">
-                      <GraduationCap className="h-4 w-4 text-fg-muted" aria-hidden /> รุ่นการศึกษา
-                    </label>
-                    <SelectMenu
-                      id="profile-generation"
-                      value={editForm.generationOptionId}
-                      onChange={(generationOptionId) => setEditForm((prev) => ({ ...prev, generationOptionId }))}
-                      options={[
-                        { value: '', label: 'ไม่ระบุ' },
-                        ...(lookupOptions?.generations || []).map((g) => ({ value: String(g.id), label: g.label })),
-                      ]}
-                      disabled={Boolean(user.generation_option_id)}
-                      title={user.generation_option_id ? 'เปลี่ยนรุ่นได้โดยผู้ดูแลระบบเท่านั้น' : undefined}
-                    />
-                  </div>
+                {/* Generation & Hometown Province — อาจารย์ที่ยังไม่ผูกรหัสไม่มีรุ่น (ได้จากรหัสที่แอดมินยืนยันเท่านั้น) */}
+                <div className={cx('grid grid-cols-1 gap-4', !teacherOnly && 'sm:grid-cols-2')}>
+                  {!teacherOnly && (
+                    <div className="space-y-1.5">
+                      <label htmlFor="profile-generation" className="flex items-center gap-1.5 text-sm font-medium text-fg">
+                        <GraduationCap className="h-4 w-4 text-fg-muted" aria-hidden /> รุ่นการศึกษา
+                      </label>
+                      <SelectMenu
+                        id="profile-generation"
+                        value={editForm.generationOptionId}
+                        onChange={(generationOptionId) => setEditForm((prev) => ({ ...prev, generationOptionId }))}
+                        options={[
+                          { value: '', label: 'ไม่ระบุ' },
+                          ...(lookupOptions?.generations || []).map((g) => ({ value: String(g.id), label: g.label })),
+                        ]}
+                        disabled={Boolean(user.generation_option_id)}
+                        title={user.generation_option_id ? 'เปลี่ยนรุ่นได้โดยผู้ดูแลระบบเท่านั้น' : undefined}
+                      />
+                    </div>
+                  )}
                   <div className="space-y-1.5">
                     <label className="flex items-center gap-1.5 text-sm font-medium text-fg">
                       <MapPin className="h-4 w-4 text-fg-muted" aria-hidden /> จังหวัดภูมิลำเนา

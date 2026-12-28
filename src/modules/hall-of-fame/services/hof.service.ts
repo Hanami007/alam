@@ -1,4 +1,5 @@
 import { pool } from '@/lib/db';
+import { alumniMemberSql } from '@/lib/member-roles';
 
 /** ข้อผิดพลาดที่ตั้งใจให้ผู้โหวตเห็น พร้อม HTTP status */
 export class HofVoteError extends Error {
@@ -84,13 +85,14 @@ export class HofDbService {
    * ผู้ถูกเสนอชื่อต้องเป็นศิษย์เก่า (student_status = 'alumni') — role = 'alumni' แค่แปลว่า
    * "สมาชิกที่ไม่ใช่แอดมิน" ซึ่งรวมศิษย์ปัจจุบันด้วย ส่วนคนโหวตยังเป็นใครก็ได้ในระบบเหมือนเดิม
    * ศิษย์ปัจจุบันที่เคยถูกเติมเข้ามาก่อนหน้าจะถูกซ่อนใน query (ไม่ลบแถว) และจะกลับมาเองเมื่อจบการศึกษา
+   * อาจารย์ที่แอดมินยืนยันรหัสนักศึกษาแล้วนับเป็นศิษย์เก่าด้วย (alumniMemberSql)
    */
   private async ensureAllAlumniAreCandidates(campaignId: number): Promise<void> {
     await pool.query(
       `INSERT INTO tr_hof_candidates (campaign_id, user_id, description)
        SELECT $1, u.id, ''
        FROM ms_users u
-       WHERE u.status = 'approved' AND u.role = 'alumni' AND u.student_status = 'alumni'
+       WHERE u.status = 'approved' AND ${alumniMemberSql('u')} AND u.student_status = 'alumni'
          AND NOT EXISTS (
            SELECT 1 FROM tr_hof_candidates hc WHERE hc.campaign_id = $1 AND hc.user_id = u.id
          )`,
@@ -135,7 +137,7 @@ export class HofDbService {
         LEFT JOIN ms_generations gen ON gen.id = u.generation_id
         LEFT JOIN ms_career_types ct ON ct.id = u.career_type_id
         LEFT JOIN tr_hof_votes hv ON hv.candidate_id = hc.id AND hv.campaign_id = hc.campaign_id
-        WHERE hc.campaign_id = $1 AND u.student_status = 'alumni'
+        WHERE hc.campaign_id = $1 AND u.student_status = 'alumni' AND ${alumniMemberSql('u')}
         GROUP BY hc.id, hc.user_id, hc.description, u.student_id, u.show_student_id, u.name, u.avatar_url, u.position, u.company, u.generation_id, gen.label, gen.gen_number, ct.label
         ORDER BY hof_points DESC, vote_count DESC, u.name
       `, [campaign.id]);
@@ -205,7 +207,7 @@ export class HofDbService {
     }
 
     const { rows: candidate } = await pool.query(
-      `SELECT hc.user_id, u.generation_id, u.student_status
+      `SELECT hc.user_id, u.generation_id, u.student_status, ${alumniMemberSql('u')} AS is_alumni_member
        FROM tr_hof_candidates hc
        JOIN ms_users u ON u.id = hc.user_id
        WHERE hc.id = $1 AND hc.campaign_id = $2`,
@@ -217,7 +219,8 @@ export class HofDbService {
     if (candidate[0].user_id === voterId) {
       throw new HofVoteError('โหวตให้ตัวเองไม่ได้', 400);
     }
-    if (candidate[0].student_status !== 'alumni') {
+    // อาจารย์ที่แอดมินถอนการผูกรหัสแล้วยังมี student_status 'alumni' (ค่าตั้งต้นของบัญชี SSO) — ต้องเช็ก alumniMemberSql ด้วย
+    if (candidate[0].student_status !== 'alumni' || !candidate[0].is_alumni_member) {
       throw new HofVoteError('โหวตได้เฉพาะศิษย์เก่าเท่านั้น', 400);
     }
 

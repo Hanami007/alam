@@ -43,7 +43,7 @@ export function BirthdayWidget({ alumni, wishedIds, onSendWish, dateLabel }: Bir
                   {item.avatar}
                 </div>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-fg">{item.name}</p>
+                  <p className="break-words text-sm font-semibold text-fg">{item.name}</p>
                   <p className="flex items-center gap-1 text-xs text-fg-muted">
                     {item.gen} · <Cake className="h-3.5 w-3.5" aria-hidden /> {item.date}
                   </p>
@@ -51,11 +51,11 @@ export function BirthdayWidget({ alumni, wishedIds, onSendWish, dateLabel }: Bir
               </div>
 
               {wishedIds[item.id] ? (
-                <span className="inline-flex min-h-8 shrink-0 items-center gap-1 px-2 text-sm font-semibold text-success-fg">
+                <span className="inline-flex min-h-8 shrink-0 items-center gap-1 whitespace-nowrap px-2 text-sm font-semibold text-success-fg">
                   <Check className="h-4 w-4" aria-hidden /> ส่งแล้ว
                 </span>
               ) : (
-                <button onClick={(e) => onSendWish(item.id, e)} className={buttonClass('primary', 'sm', 'shrink-0')}>
+                <button onClick={(e) => onSendWish(item.id, e)} className={buttonClass('primary', 'sm', 'relative shrink-0 whitespace-nowrap after:absolute after:-inset-x-1 after:-inset-y-2')}>
                   <PartyPopper className="h-4 w-4" aria-hidden /> อวยพร
                 </button>
               )}

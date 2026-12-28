@@ -82,6 +82,12 @@ export default function ProfilePage() {
           show_birth_date: Boolean(u.showBirthDate),
           show_facebook: Boolean(u.showFacebook),
           show_line_id: Boolean(u.showLineId),
+          // บทบาทหลัก + บทบาทที่สอง (อาจารย์/บุคลากร · ศิษย์เก่า) — src/lib/member-roles.ts
+          role: u.role ?? 'alumni',
+          staff_position: u.staffPosition ?? null,
+          dual_role_status: u.dualRoleStatus ?? null,
+          pending_student_id: u.pendingStudentId ?? null,
+          has_student_id: Boolean(u.hasStudentId),
         });
       } else {
         router.replace('/login?callbackUrl=/profile');
@@ -138,6 +144,8 @@ export default function ProfilePage() {
     await loadProfile(true);
   }, [loadProfile]);
 
+  const handleReload = useCallback(() => loadProfile(true), [loadProfile]);
+
   return (
     <AppShell>
       {loading ? (
@@ -167,6 +175,7 @@ export default function ProfilePage() {
           isOwner
           lookupOptions={lookupOptions}
           onSaveProfile={handleSaveProfile}
+          onReload={handleReload}
         />
       )}
     </AppShell>

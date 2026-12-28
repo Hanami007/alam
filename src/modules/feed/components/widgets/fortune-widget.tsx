@@ -24,7 +24,7 @@ export function FortuneWidget({ fortuneText, isSpinning, onSpin }: FortuneWidget
           <button
             onClick={onSpin}
             disabled={isSpinning}
-            className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-sm font-semibold text-primary-soft-fg transition-transform hover:scale-105 active:scale-95 disabled:opacity-50"
+            className="relative inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-sm font-semibold text-primary-soft-fg transition-transform after:absolute after:-inset-x-1 after:-inset-y-1.5 hover:scale-105 active:scale-95 disabled:opacity-50"
           >
             <Dices className={`h-4 w-4 ${isSpinning ? 'animate-spin' : ''}`} aria-hidden />
             <span>สุ่มดวง</span>

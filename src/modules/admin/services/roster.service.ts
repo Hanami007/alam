@@ -184,11 +184,17 @@ export const rosterService = {
          RETURNING u.id, u.name, old.previous, u.student_status`,
         [rows.map((r) => r.studentId), [...STUDYING_CODES]]
       );
-      for (const c of changed) {
+      // บันทึก audit ของทุกคนที่สถานะเปลี่ยนในคำสั่งเดียว (เดิม INSERT ทีละคนในลูป — นำเข้าทั้งรุ่นได้หลายร้อยรอบ)
+      if (changed.length > 0) {
         await client.query(
           `INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id, metadata)
-           VALUES ($1, 'set_student_status', 'user', $2, $3)`,
-          [actorId, c.id, JSON.stringify({ name: c.name, from: c.previous, to: c.student_status, source: 'roster' })]
+           SELECT $1, 'set_student_status', 'user', t.id, t.meta::jsonb
+           FROM unnest($2::int[], $3::text[]) AS t(id, meta)`,
+          [
+            actorId,
+            changed.map((c) => c.id),
+            changed.map((c) => JSON.stringify({ name: c.name, from: c.previous, to: c.student_status, source: 'roster' })),
+          ]
         );
       }
       const years = [...new Set(rows.map((r) => r.entryYearBE).filter(Boolean))].sort();

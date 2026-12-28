@@ -41,6 +41,15 @@ server {
     # ค่า default ของ nginx คือ 1MB — รูปโปรไฟล์/หนังสือรุ่นที่ส่งเป็น base64 อาจเกินได้ (ได้ 413 บันทึกไม่ติด)
     client_max_body_size 5m;
 
+    # บีบข้อความก่อนส่ง (JSON จาก API, JS, CSS, SVG) — Next.js บีบ HTML/JS ให้แล้วแต่ JSON จาก route handler ไม่ถูกบีบ
+    # ไม่บีบรูป webp/jpg/png ที่บีบมาแล้ว · Cloudflare ยังบีบเป็น Brotli ต่อให้ผู้ใช้อีกชั้น
+    gzip on;
+    gzip_proxied any;
+    gzip_vary on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types application/json application/javascript text/css text/plain image/svg+xml application/manifest+json;
+
     location / {
         proxy_pass http://127.0.0.1:${APP_PORT};
         proxy_http_version 1.1;

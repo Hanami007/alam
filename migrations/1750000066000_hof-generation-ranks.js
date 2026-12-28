@@ -25,7 +25,7 @@ exports.up = (pgm) => {
       ADD COLUMN snapshot_generation_id integer
         CONSTRAINT tr_hof_candidates_snapshot_generation_id_fkey REFERENCES ms_generations(id) ON DELETE SET NULL;
 
-    COMMENT ON COLUMN tr_hof_candidates.generation_rank IS 'อันดับในรุ่น 1–3 ณ วันประกาศผล (migration 063)';
+    COMMENT ON COLUMN tr_hof_candidates.generation_rank IS 'อันดับในรุ่น 1–3 ณ วันประกาศผล (migration 066)';
     COMMENT ON COLUMN tr_hof_candidates.snapshot_generation_id IS 'รุ่น ณ วันประกาศผล (id) — คีย์จัดกลุ่มอันดับในรุ่น';
 
     CREATE UNIQUE INDEX tr_hof_candidates_generation_rank_uq

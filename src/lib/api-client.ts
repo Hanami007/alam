@@ -15,18 +15,42 @@ class ApiError extends Error {
   }
 }
 
-async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...options?.headers,
-    },
-  });
+type SharedResponse = { ok: boolean; status: number; statusText: string; isJson: boolean; data: any };
 
-  const contentType = res.headers.get('content-type') || '';
-  const isJson = contentType.includes('application/json');
-  const data = isJson ? await res.json().catch(() => null) : null;
+/**
+ * GET ที่ยิงพร้อมกันหลายที่ในหน้า (เช่น AppShell กับหน้าโปรไฟล์ขอ /api/user/profile พร้อมกัน) → ยิงจริงครั้งเดียวแล้วแชร์ผล
+ * เก็บแค่ระหว่างที่คำขอยังไม่กลับ — กลับแล้วลบทิ้ง ครั้งต่อไปได้ข้อมูลสดเสมอ (ไม่ใช่แคช)
+ */
+const inflight = new Map<string, Promise<SharedResponse>>();
+export function getShared(url: string): Promise<SharedResponse> {
+  const pending = inflight.get(url);
+  if (pending) return pending;
+  const p = fetch(url, { headers: { 'Content-Type': 'application/json' } })
+    .then(async (res) => {
+      const isJson = (res.headers.get('content-type') || '').includes('application/json');
+      const data = isJson ? await res.json().catch(() => null) : null;
+      return { ok: res.ok, status: res.status, statusText: res.statusText, isJson, data };
+    })
+    .finally(() => inflight.delete(url));
+  inflight.set(url, p);
+  return p;
+}
+
+async function fetchJson<T>(url: string, options?: RequestInit): Promise<T> {
+  const isPlainGet = !options || ((!options.method || options.method === 'GET') && !options.body && !options.headers);
+  const res: SharedResponse = isPlainGet
+    ? await getShared(url)
+    : await fetch(url, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          ...options?.headers,
+        },
+      }).then(async (r) => {
+        const isJson = (r.headers.get('content-type') || '').includes('application/json');
+        return { ok: r.ok, status: r.status, statusText: r.statusText, isJson, data: isJson ? await r.json().catch(() => null) : null };
+      });
+  const { isJson, data } = res;
 
   if (!res.ok) {
     // หากได้รับ 401 Unauthorized บน Client ให้นำทางไปยังหน้า Login พร้อม callbackUrl
@@ -57,7 +81,7 @@ export const api = {
 
   // Feed & Posts API
   feed: {
-    getPosts: () => fetchJson<any[]>('/api/feed'),
+    getPosts: (limit?: number) => fetchJson<any[]>(limit ? `/api/feed?limit=${limit}` : '/api/feed'),
   },
 
   // Hall of Fame API
@@ -133,6 +157,17 @@ export const api = {
         body: JSON.stringify({ currentPassword, newPassword }),
       }),
     getActivity: () => fetchJson<any[]>('/api/user/activity'),
+    // บทบาทที่สอง (อาจารย์/บุคลากร · ศิษย์เก่า) — ดู src/modules/profile/services/dual-role.service.ts
+    requestDualRole: (data: { staffPosition?: 'teacher' | 'staff'; studentId?: string }) =>
+      fetchJson<{ success: boolean; state: import('@/modules/profile/services/dual-role.service').DualRoleState }>(
+        '/api/user/dual-role',
+        { method: 'POST', body: JSON.stringify(data) }
+      ),
+    cancelDualRole: () =>
+      fetchJson<{ success: boolean; state: import('@/modules/profile/services/dual-role.service').DualRoleState }>(
+        '/api/user/dual-role',
+        { method: 'DELETE' }
+      ),
   },
 
   // Admin Management API
@@ -178,6 +213,22 @@ export const api = {
       fetchJson<any>('/api/admin/verify', {
         method: 'POST',
         body: JSON.stringify({ userId, decision, remark }),
+      }),
+    getDualRoles: () =>
+      fetchJson<import('@/modules/admin/services/admin.service').PendingDualRole[]>('/api/admin/dual-roles'),
+    /** expected = ตำแหน่ง/รหัสที่แอดมินเห็นในคิว — สมาชิกแก้คำขอหลังจากนั้น server ตอบ 400 ให้โหลดใหม่ */
+    decideDualRole: (
+      userId: number,
+      decision: 'approved' | 'rejected',
+      expected: import('@/modules/admin/services/admin.service').DualRoleExpected
+    ) =>
+      fetchJson<{ success: boolean }>('/api/admin/dual-roles', {
+        method: 'PATCH',
+        body: JSON.stringify({ userId, decision, expected }),
+      }),
+    revokeDualRole: (userId: number) =>
+      fetchJson<{ success: boolean }>(`/api/admin/dual-roles?userId=${encodeURIComponent(String(userId))}`, {
+        method: 'DELETE',
       }),
     getAuditLogs: () => fetchJson<any>('/api/admin/audit-logs'),
     createAnnouncement: (data: { title: string; body: string; category?: string; pinned?: boolean }) =>

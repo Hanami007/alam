@@ -49,7 +49,7 @@ exports.up = (pgm) => {
   });
   pgm.addConstraint('tr_weekly_top_posts', 'tr_weekly_top_posts_pkey', { primaryKey: ['week_start', 'rank'] });
   pgm.addConstraint('tr_weekly_top_posts', 'tr_weekly_top_posts_user_uq', { unique: ['week_start', 'user_id'] });
-  pgm.sql(`COMMENT ON TABLE tr_weekly_top_posts IS 'ผลโพสต์ยอดนิยมประจำสัปดาห์ อันดับ 1–3 (migration 060)'`);
+  pgm.sql(`COMMENT ON TABLE tr_weekly_top_posts IS 'ผลโพสต์ยอดนิยมประจำสัปดาห์ อันดับ 1–3 (migration 064)'`);
 };
 
 exports.down = (pgm) => {

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { sizedSrc } from '@/lib/image-src';
 import { Trophy } from 'lucide-react';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 import { RankBadge, SectionHeader, cardClass, cx } from '@/components/ui/primitives';
@@ -45,7 +46,7 @@ export function LeaderboardWidget({ entries }: LeaderboardWidgetProps) {
                 <RankBadge rank={idx + 1} />
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={item.avatar || DEFAULT_AVATAR}
+                  src={sizedSrc(item.avatar, 36) || DEFAULT_AVATAR} width={36} height={36} loading="lazy" decoding="async"
                   alt=""
                   className="h-9 w-9 shrink-0 rounded-full border border-line object-cover"
                 />

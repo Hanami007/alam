@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import {
   Album,
   Archive,
@@ -420,7 +421,7 @@ function TruncatedTitle({ label, className, children }: { label: string; classNa
 export function StickerFace({ sticker, size = 40 }: { sticker: Pick<ShopSticker, 'name' | 'imageUrl' | 'emoji'>; size?: number }) {
   if (sticker.imageUrl) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={sticker.imageUrl} alt={sticker.name} width={size} height={size} className="object-contain" style={{ width: size, height: size }} />;
+    return <img src={sizedSrc(sticker.imageUrl, size)} alt={sticker.name} width={size} height={size} loading="lazy" decoding="async" className="object-contain" style={{ width: size, height: size }} />;
   }
   return (
     <span role="img" aria-label={sticker.name} className="inline-flex items-center justify-center leading-none" style={{ width: size, height: size, fontSize: size * 0.8 }}>
@@ -433,8 +434,12 @@ export function Avatar({ src, name, size = 40 }: { src: string | null; name: str
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={src || DEFAULT_AVATAR}
+      src={sizedSrc(src, size) || DEFAULT_AVATAR}
       alt={name}
+      width={size}
+      height={size}
+      loading="lazy"
+      decoding="async"
       className="shrink-0 rounded-full object-cover"
       style={{ width: size, height: size }}
     />
@@ -628,7 +633,8 @@ export function FriendPicker({
                 onClick={() => pick(x.userId)}
                 aria-pressed={on}
                 title={`${x.name}${x.generation ? ` · ${x.generation}` : ''}`}
-                className={`inline-flex max-w-[150px] items-center gap-1.5 rounded-full border py-0.5 pl-0.5 pr-2.5 text-sm font-medium transition-[background-color,box-shadow,color] cursor-pointer ${
+                // มือถือ: สูง 36px ให้นิ้วแตะง่าย · จอใหญ่คงขนาดเดิม
+                className={`inline-flex max-w-[150px] items-center gap-1.5 rounded-full border py-0.5 pl-0.5 pr-2.5 text-sm font-medium transition-[background-color,box-shadow,color] cursor-pointer max-lg:min-h-9 max-lg:pl-1 max-lg:pr-3 ${
                   on ? 'border-transparent bg-brand text-on-primary shadow-glow-sm' : 'border-line bg-surface text-fg-muted hover:bg-surface-2 hover:text-fg'
                 }`}
               >
@@ -666,6 +672,8 @@ export function RarityFilter({
       {options.map((r) => {
         const on = value === r;
         const n = filterByRarity(items, r).length;
+        // มือถือ: ระดับที่มี 0 ชิ้นดูเหมือนปุ่มเสีย → ซ่อนไปเลย (ยกเว้น "ทั้งหมด" และอันที่เลือกอยู่) · จอใหญ่คงเป็นปุ่มจางเหมือนเดิม
+        const emptyHidden = n === 0 && !on && r !== 'all' ? 'max-lg:hidden' : '';
         return (
           <button
             key={r}
@@ -673,7 +681,8 @@ export function RarityFilter({
             aria-pressed={on}
             disabled={n === 0 && !on}
             onClick={() => onChange(r)}
-            className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-3 text-sm font-medium transition-[background-color,box-shadow,color] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+            // มือถือ: สูง 36px ให้นิ้วแตะง่าย · จอใหญ่คงขนาดเดิม
+            className={`${emptyHidden} inline-flex min-h-8 items-center gap-1 rounded-full border px-3 text-sm font-medium transition-[background-color,box-shadow,color] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 max-lg:min-h-9 ${
               on ? 'border-transparent bg-brand text-on-primary shadow-glow-sm' : 'border-line bg-surface text-fg-muted hover:bg-surface-2 hover:text-fg'
             }`}
           >
@@ -859,7 +868,9 @@ export function StickerAlbumDialog({
               ) : (
                 // ยังไม่เคยสุ่มได้: เงาดำ + ??? — ไม่ใส่ชื่อจริงใน alt/title ด้วย
                 <li key={s.id} title="ยังไม่เคยสุ่มได้" className="flex flex-col items-center gap-1 rounded-control bg-surface-2 p-2.5 text-center">
-                  <span className="brightness-0" aria-hidden>
+                  {/* เงาดำแบบเดียวกันทั้งอีโมจิ (R) และรูปที่อัปโหลด (SR/SSR): filter บนกล่อง inline-flex ให้มีผลกับ <img> ข้างในด้วย
+                      (เดิมเป็น span inline ธรรมดา รูปอัปโหลดขึ้นเป็นกล่องว่าง) */}
+                  <span className="inline-flex opacity-70" style={{ filter: 'brightness(0)' }} aria-hidden>
                     <StickerFace sticker={{ ...s, name: '???' }} size={44} />
                   </span>
                   <span className="w-full truncate text-xs font-medium tracking-widest text-fg-muted">???</span>
@@ -1042,6 +1053,33 @@ export function layoutScatter(count: number, w: number, h: number, out: number, 
   });
 }
 
+/**
+ * มือถือ (contained): ช่อง "ปลอดภัย" ที่ไม่ทับชื่อ/ป้าย/คำคม — ข้างรูปโปรไฟล์ 4 ช่อง + มุมล่างข้างจำนวนดาว 2 ช่อง
+ * (เดิมบีบช่องของจอใหญ่ให้อยู่ในกรอบ พอเกิน ~6 ชิ้นสติกเกอร์ตกไปทับข้อความคำคม)
+ * ชิ้นที่เกินช่องแสดงเป็นป้าย "+N" แทน — ดูครบได้ในรายการ "สติกเกอร์จากเพื่อน" ด้านล่างการ์ด
+ * top: 'bottom' = ชิดขอบล่างการ์ด (คำนวณจากขนาดสติกเกอร์) · x = ระยะจากขอบซ้าย/ขวาเข้ามาในการ์ด
+ */
+const MOBILE_SAFE_SLOTS: { top: number | 'bottom'; side: 'left' | 'right'; x: number }[] = [
+  { top: 0, side: 'left', x: 0 },
+  { top: 0, side: 'right', x: 0 },
+  { top: 60, side: 'left', x: 18 },
+  { top: 60, side: 'right', x: 18 },
+  { top: 'bottom', side: 'left', x: 0 },
+  { top: 'bottom', side: 'right', x: 0 },
+];
+const MOBILE_SAFE_SCALE = 0.75; // มือถือ: ย่อสติกเกอร์ลง ไม่ยื่นออกขอบการ์ด
+
+/** ตำแหน่งบนมือถือแบบ contained: วางในช่องปลอดภัยตามลำดับ (ไม่เกินจำนวนช่อง) */
+function layoutMobileSafe(count: number, w: number, h: number): ScatterSpot[] {
+  return MOBILE_SAFE_SLOTS.slice(0, Math.max(0, count)).map((slot, i) => {
+    const size = Math.round(SCATTER_MAX * MOBILE_SAFE_SCALE * (0.82 + (scatterHash(i, 1) % 19) / 100));
+    const rot = (scatterHash(i, 2) % 25) - 12;
+    const y = slot.top === 'bottom' ? h - size + 6 : slot.top;
+    const x = slot.side === 'left' ? slot.x : w - size - slot.x;
+    return { x, y, size, rot };
+  });
+}
+
 /** สติกเกอร์ 1 ชิ้นที่ถูกแปะบนคำคม (มี placementId/fromName เมื่อรู้ว่าใครแปะ) */
 export type ScatterPiece = Pick<ShopSticker, 'id' | 'name' | 'imageUrl' | 'emoji'> & {
   placementId?: number;
@@ -1066,11 +1104,17 @@ export function StickerScatter({
   pieces,
   removal,
   closeCorner = true,
+  contained = false,
+  moreHref,
 }: {
   pieces?: ScatterPiece[];
   removal?: StickerRemoval;
   /** การ์ดมีปุ่มปิดที่มุมขวาบน (ป๊อปอัปหนังสือรุ่น) — เว้นมุมนั้นไว้ */
   closeCorner?: boolean;
+  /** true = จอเล็กกว่า lg วางสติกเกอร์เฉพาะช่องที่ไม่ทับข้อความ (ย่อลง ไม่ยื่นออกขอบ) · จอใหญ่ใช้ layoutScatter รอบการ์ดเหมือนเดิม — ใช้ในหน้าละลายแต้ม */
+  contained?: boolean;
+  /** (contained) ลิงก์ของป้าย "+N" บนมือถือ — พาไปรายการสติกเกอร์ทั้งหมด */
+  moreHref?: string;
 }) {
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
   const [confirmIdx, setConfirmIdx] = useState<number | null>(null);
@@ -1078,7 +1122,8 @@ export function StickerScatter({
   const [removeError, setRemoveError] = useState<string | null>(null);
   // ขนาดการ์ดจริง (วัดจากกรอบ absolute inset-0) + สัดส่วนที่ยื่นออกนอกการ์ด (มือถือการ์ดชิดขอบจอ ยื่นแค่ 0.45)
   const boxRef = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState<{ w: number; h: number; out: number } | null>(null);
+  // lg = จอตั้งแต่ 1024px (contained ใช้ช่องปลอดภัยเฉพาะจอเล็กกว่านี้)
+  const [box, setBox] = useState<{ w: number; h: number; out: number; lg: boolean } | null>(null);
   const hasPieces = Boolean(pieces && pieces.length > 0);
 
   useEffect(() => {
@@ -1088,7 +1133,8 @@ export function StickerScatter({
       const w = Math.round(el.clientWidth);
       const h = Math.round(el.clientHeight);
       const out = window.innerWidth >= 640 ? 1 : 0.45;
-      setBox((prev) => (prev && prev.w === w && prev.h === h && prev.out === out ? prev : { w, h, out }));
+      const lg = window.innerWidth >= 1024;
+      setBox((prev) => (prev && prev.w === w && prev.h === h && prev.out === out && prev.lg === lg ? prev : { w, h, out, lg }));
     };
     const ro = new ResizeObserver(measure); // เรียก measure ครั้งแรกเองหลัง observe
     ro.observe(el);
@@ -1118,7 +1164,15 @@ export function StickerScatter({
 
   // แสดงครบทุกชิ้น (ใหม่สุดก่อน ตามที่ API เรียงมา) — ตำแหน่งจาก layoutScatter (เต็มขอบก่อนค่อยซ้อน)
   const shown = pieces;
-  const spots = box ? layoutScatter(shown.length, box.w, box.h, box.out, closeCorner) : [];
+  // มือถือ (contained): วางได้เท่าจำนวนช่องปลอดภัย · ถ้าเกิน เว้นช่องสุดท้ายไว้ให้ป้าย "+N"
+  const mobileSafe = contained && box !== null && !box.lg;
+  const mobileOverflow = mobileSafe && shown.length > MOBILE_SAFE_SLOTS.length;
+  const mobileVisible = mobileOverflow ? MOBILE_SAFE_SLOTS.length - 1 : MOBILE_SAFE_SLOTS.length;
+  const spots = !box
+    ? []
+    : mobileSafe
+      ? layoutMobileSafe(Math.min(shown.length, mobileVisible), box.w, box.h)
+      : layoutScatter(shown.length, box.w, box.h, box.out, closeCorner);
 
   function close() {
     setActiveIdx(null);
@@ -1139,6 +1193,7 @@ export function StickerScatter({
   }
 
   return (
+    // ตำแหน่งคำนวณจากขนาดการ์ดจริง (วัดแล้วค่อยวาด จึงไม่กระพริบ) — contained บนจอเล็กกว่า lg ใช้ช่องปลอดภัย (MOBILE_SAFE_SLOTS)
     <div ref={boxRef} className="pointer-events-none absolute inset-0 z-[5]" aria-label="สติกเกอร์จากเพื่อน">
       {box && shown.map((piece, i) => {
         const spot = spots[i];
@@ -1242,6 +1297,17 @@ export function StickerScatter({
           </div>
         );
       })}
+
+      {/* มือถือ: สติกเกอร์เกินช่องปลอดภัย → ป้าย "+N" ที่มุมล่างขวา (แทนการแปะทับคำคม) */}
+      {mobileOverflow && (
+        <a
+          href={moreHref ?? '#'}
+          aria-label={`สติกเกอร์อีก ${shown.length - mobileVisible} ชิ้น — ดูทั้งหมด`}
+          className="pointer-events-auto absolute -bottom-1.5 right-1 z-10 flex min-h-9 min-w-9 items-center justify-center rounded-full border-2 border-surface bg-brand px-2.5 text-xs font-semibold tabular-nums text-on-primary shadow-glow-sm"
+        >
+          +{shown.length - mobileVisible}
+        </a>
+      )}
     </div>
   );
 }

@@ -120,8 +120,12 @@ function LoginForm() {
           </label>
           <input
             id="login-identifier"
+            name="username"
             type="text"
             autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
             placeholder="กรอกรหัสนักศึกษา หรืออีเมลที่ใช้สมัคร"
@@ -137,6 +141,7 @@ function LoginForm() {
           <div className="relative">
             <input
               id="login-password"
+              name="password"
               type={showPassword ? 'text' : 'password'}
               autoComplete="current-password"
               value={password}
@@ -149,6 +154,7 @@ function LoginForm() {
               type="button"
               onClick={() => setShowPassword(!showPassword)}
               aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+              aria-pressed={showPassword}
               className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-fg-muted transition-colors hover:text-fg"
             >
               {showPassword ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
@@ -173,7 +179,7 @@ function LoginForm() {
 
       <p className="text-center text-sm text-fg-muted">
         ยังไม่มีบัญชีสมาชิกใช่หรือไม่?{' '}
-        <Link href="/register" className="font-semibold text-link underline underline-offset-4">
+        <Link href="/register" className="inline-flex min-h-10 items-center px-1 font-semibold text-link underline underline-offset-4">
           สมัครสมาชิกใหม่ที่นี่
         </Link>
       </p>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useMemo } from 'react';
+import { sizedSrc } from '@/lib/image-src';
 import {
   Search,
   Users,
@@ -20,7 +21,9 @@ import { ModalPortal } from '@/components/ui/modal-portal';
 import { SelectMenu } from '@/components/ui/select-menu';
 import { Badge, IconTile, buttonClass, cardClass, cx, inputClass, type BadgeTone } from '@/components/ui/primitives';
 import { api } from '@/lib/api-client';
+import { isAlsoAlumni, staffBadge } from '@/lib/member-roles';
 import { MemberDetailBody } from './member-detail-body';
+import { useAdminFeedback } from './admin-feedback';
 
 // ปุ่มชื่อสมาชิกในแถว — ขยายพื้นที่กดเต็มแถวด้วย ::after (แถวต้องเป็น relative) ปุ่มลบในแถวต้อง z-10 ให้อยู่เหนือ
 // วงโฟกัสคีย์บอร์ดแสดงรอบทั้งแถว ไม่ใช่แค่ตัวชื่อ
@@ -44,6 +47,9 @@ export interface AdminMember {
   avatarUrl: string | null;
   createdAt: string;
   isGenerationLeader?: boolean;
+  /** บทบาทที่สอง (อาจารย์/บุคลากร · ศิษย์เก่า) — ป้ายรวมคำนวณด้วย src/lib/member-roles.ts */
+  staffPosition?: string | null;
+  dualRoleStatus?: string | null;
 }
 
 interface MemberListProps {
@@ -51,6 +57,8 @@ interface MemberListProps {
   onDelete?: (userId: number) => Promise<void> | void;
   onChangeStudentStatus?: (userId: number, studentStatus: 'studying' | 'alumni') => Promise<void> | void;
   onToggleGenerationLeader?: (userId: number, makeLeader: boolean) => Promise<void> | void;
+  /** ถอนบทบาทที่สองที่ยืนยันแล้ว (ถามยืนยันในนี้ก่อนเรียก) → ข้อมูลสมาชิกหลังถอน */
+  onRevokeDualRole?: (member: AdminMember) => Promise<AdminMember>;
 }
 
 type StatusFilter = 'all' | 'approved' | 'pending' | 'rejected';
@@ -94,10 +102,21 @@ async function downloadMembersExcel(list: AdminMember[]) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function roleInput(m: AdminMember) {
+  return { role: m.role, staffPosition: m.staffPosition, dualRoleStatus: m.dualRoleStatus, hasStudentId: Boolean(m.studentId) };
+}
+
+/** ป้ายประเภทรวม เช่น "อาจารย์ · ศิษย์เก่า" (1 คนมีได้ 2 บทบาท — บทบาทที่สองนับเฉพาะที่แอดมินยืนยันแล้ว) */
 function memberTypeLabel(m: AdminMember): string {
   if (m.role === 'admin') return 'แอดมิน';
-  if (m.role === 'teacher') return 'อาจารย์';
-  return m.studentStatus === 'studying' ? 'ศิษย์ปัจจุบัน' : 'ศิษย์เก่า';
+  const roles = roleInput(m);
+  const student = isAlsoAlumni(roles) ? (m.studentStatus === 'studying' ? 'ศิษย์ปัจจุบัน' : 'ศิษย์เก่า') : null;
+  return [staffBadge(roles), student].filter(Boolean).join(' · ') || 'สมาชิก';
+}
+
+/** ตัวกรอง "อาจารย์": อาจารย์ (SSO) + ศิษย์เก่าที่แอดมินยืนยันว่าเป็นอาจารย์/บุคลากรแล้ว */
+function isStaffMember(m: AdminMember): boolean {
+  return m.role !== 'admin' && staffBadge(roleInput(m)) !== null;
 }
 
 // ประเภทสมาชิกเป็นหมวดหมู่ ไม่ใช่สถานะ — ใช้ป้ายกลางทั้งหมด (ข้อความบอกความหมาย) ยกเว้นแอดมินที่เน้นด้วยสีหลัก
@@ -134,7 +153,15 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleGenerationLeader }: MemberListProps) {
+/** บทบาทที่สองที่แอดมินยืนยันแล้ว (ถอนได้): ศิษย์เก่าที่เป็นอาจารย์/บุคลากร · อาจารย์ที่ผูกรหัสนักศึกษาแล้ว */
+function approvedSecondRole(m: AdminMember): 'staff' | 'alumni_link' | null {
+  if (m.role === 'alumni' && m.dualRoleStatus === 'approved') return 'staff';
+  if (m.role === 'teacher' && m.studentId) return 'alumni_link';
+  return null;
+}
+
+export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleGenerationLeader, onRevokeDualRole }: MemberListProps) {
+  const { confirm } = useAdminFeedback();
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
@@ -153,6 +180,8 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
   const [statusError, setStatusError] = useState('');
   const [savingLeader, setSavingLeader] = useState(false);
   const [leaderError, setLeaderError] = useState('');
+  const [revokingRole, setRevokingRole] = useState(false);
+  const [revokeError, setRevokeError] = useState('');
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
 
@@ -203,6 +232,44 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
     setDeleteError('');
     setStatusError('');
     setLeaderError('');
+    setRevokeError('');
+  }
+
+  async function handleRevokeDualRole() {
+    if (!selectedMember || !onRevokeDualRole) return;
+    const member = selectedMember;
+    const teacherLink = approvedSecondRole(member) === 'alumni_link';
+    const position = staffBadge(roleInput(member)) ?? 'อาจารย์/บุคลากร';
+    const ok = await confirm(
+      teacherLink
+        ? {
+            title: `ยกเลิกการผูกรหัส ${member.studentId} ของ "${member.name}"?`,
+            message:
+              `บัญชีนี้จะไม่แสดงเป็นศิษย์เก่า${member.generation ?? ''} และเข้าคลังภาพของรหัสนี้ไม่ได้อีก ` +
+              `ระบบล้างรหัส รุ่น ปีเข้า/ปีจบ และตำแหน่ง Head ของรุ่น (ถ้ามี) ส่วนตำแหน่ง${position}ยังอยู่\n` +
+              'สมาชิกจะได้รับแจ้งเตือน และขอผูกรหัสใหม่ได้ที่หน้าโปรไฟล์',
+            confirmLabel: 'ยกเลิกการผูกรหัส',
+            danger: true,
+          }
+        : {
+            title: `ถอนบทบาท${position}ของ "${member.name}"?`,
+            message:
+              `ป้าย "${position}" จะหายจากโปรไฟล์ และไม่นับเป็นอาจารย์/บุคลากรในสาขาอีก\n` +
+              'สมาชิกจะได้รับแจ้งเตือน และส่งคำขอใหม่ได้ที่หน้าโปรไฟล์',
+            confirmLabel: 'ถอนบทบาท',
+            danger: true,
+          }
+    );
+    if (!ok) return;
+    setRevokingRole(true);
+    setRevokeError('');
+    try {
+      setSelectedMember(await onRevokeDualRole(member));
+    } catch (err: any) {
+      setRevokeError(err?.message || 'ถอนบทบาทที่สองไม่สำเร็จ');
+    } finally {
+      setRevokingRole(false);
+    }
   }
 
   async function handleToggleLeader(makeLeader: boolean) {
@@ -262,9 +329,10 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
     const list = members.filter((m) => {
       if (statusFilter !== 'all' && m.status !== statusFilter) return false;
       if (roleFilter === 'admin' && m.role !== 'admin') return false;
-      if (roleFilter === 'teacher' && m.role !== 'teacher') return false;
+      if (roleFilter === 'teacher' && !isStaffMember(m)) return false;
+      // ศิษย์เก่า/ศิษย์ปัจจุบัน รวมอาจารย์ที่แอดมินยืนยันรหัสนักศึกษาแล้วด้วย
       if ((roleFilter === 'alumni' || roleFilter === 'studying') &&
-          (m.role !== 'alumni' || (m.studentStatus === 'studying' ? 'studying' : 'alumni') !== roleFilter)) return false;
+          (!isAlsoAlumni(roleInput(m)) || (m.studentStatus === 'studying' ? 'studying' : 'alumni') !== roleFilter)) return false;
       if (generationFilter !== 'all' && m.generation !== generationFilter) return false;
       if (provinceFilter !== 'all' && m.province !== provinceFilter) return false;
       if (careerFilter !== 'all' && m.careerType !== careerFilter) return false;
@@ -299,7 +367,7 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
   const activeFilters: { label: string; clear: () => void }[] = [
     statusFilter !== 'all' && { label: `สถานะ: ${STATUS_LABEL[statusFilter]}`, clear: () => setStatusFilter('all') },
     roleFilter !== 'all' && {
-      label: `ประเภท: ${{ alumni: 'ศิษย์เก่า', studying: 'ศิษย์ปัจจุบัน', teacher: 'อาจารย์', admin: 'แอดมิน' }[roleFilter]}`,
+      label: `ประเภท: ${{ alumni: 'ศิษย์เก่า', studying: 'ศิษย์ปัจจุบัน', teacher: 'อาจารย์/บุคลากร', admin: 'แอดมิน' }[roleFilter]}`,
       clear: () => setRoleFilter('all'),
     },
     generationFilter !== 'all' && { label: generationFilter, clear: () => setGenerationFilter('all') },
@@ -393,7 +461,7 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
                 { value: 'all', label: 'ทุกประเภท' },
                 { value: 'alumni', label: 'ศิษย์เก่า' },
                 { value: 'studying', label: 'ศิษย์ปัจจุบัน' },
-                { value: 'teacher', label: 'อาจารย์' },
+                { value: 'teacher', label: 'อาจารย์/บุคลากร' },
                 { value: 'admin', label: 'แอดมิน' },
               ]}
             />
@@ -517,7 +585,7 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
                   <div className="col-span-5 flex min-w-0 items-center gap-3">
                     {m.avatarUrl ? (
                       <img
-                        src={m.avatarUrl}
+                        src={sizedSrc(m.avatarUrl, 40)} width={40} height={40} loading="lazy" decoding="async"
                         alt={m.name}
                         className="h-9 w-9 shrink-0 rounded-full bg-surface-2 object-cover"
                       />
@@ -624,7 +692,7 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
                 <div className="flex items-center gap-3 pr-10">
                   {m.avatarUrl ? (
                     <img
-                      src={m.avatarUrl}
+                      src={sizedSrc(m.avatarUrl, 40)} width={40} height={40} loading="lazy" decoding="async"
                       alt={m.name}
                       className="h-10 w-10 shrink-0 rounded-full bg-surface-2 object-cover"
                     />
@@ -771,6 +839,53 @@ export function MemberList({ members, onDelete, onChangeStudentStatus, onToggleG
                   {statusError && <p className="text-xs font-medium text-danger-fg">{statusError}</p>}
                 </div>
               )}
+
+              {(() => {
+                // บทบาทที่สอง: คำขอที่รอยืนยัน (ตัดสินที่เมนูอนุมัติสมาชิก) · บทบาทที่ยืนยันแล้ว ถอนได้จากตรงนี้
+                const secondRole = onRevokeDualRole ? approvedSecondRole(selectedMember) : null;
+                const pending = selectedMember.dualRoleStatus === 'pending';
+                if (!secondRole && !pending) return null;
+                return (
+                  <div className="space-y-2 border-t border-line pt-4">
+                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-fg">
+                      บทบาทที่สอง
+                      {pending && (
+                        <Badge tone="warning">
+                          <Clock className="h-3 w-3" aria-hidden /> รอยืนยันบทบาทที่สอง
+                        </Badge>
+                      )}
+                    </p>
+                    {pending && <p className="text-sm text-fg-muted">ตรวจและยืนยันคำขอได้ที่เมนู &ldquo;อนุมัติสมาชิก&rdquo;</p>}
+                    {secondRole && (
+                      <>
+                        <p className="text-sm text-fg-muted">
+                          {secondRole === 'staff' ? (
+                            <>แอดมินยืนยันแล้วว่าเป็น<b className="font-semibold text-fg">{staffBadge(roleInput(selectedMember))}</b>ในสาขา</>
+                          ) : (
+                            <>
+                              ผูกรหัสนักศึกษา <b className="font-semibold tabular-nums text-fg">{selectedMember.studentId}</b> แล้ว
+                              {selectedMember.generation && <> — แสดงเป็นศิษย์เก่า{selectedMember.generation}</>}
+                            </>
+                          )}
+                        </p>
+                        <button
+                          type="button"
+                          disabled={revokingRole}
+                          onClick={handleRevokeDualRole}
+                          className={buttonClass('secondary', 'md', 'w-full cursor-pointer')}
+                        >
+                          {revokingRole
+                            ? 'กำลังบันทึก...'
+                            : secondRole === 'staff'
+                              ? 'ถอนบทบาทที่สอง'
+                              : 'ยกเลิกการผูกรหัสนักศึกษา'}
+                        </button>
+                        {revokeError && <p className="text-xs font-medium text-danger-fg">{revokeError}</p>}
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
 
               {onDelete && (
                 <div className="border-t border-line pt-4">

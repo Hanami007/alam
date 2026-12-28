@@ -10,6 +10,7 @@ export const COMMENT_REACTION_EMOJIS = [
   { emoji: '🥳', label: 'ยินดีด้วย' },
   { emoji: '💡', label: 'ไอเดียดี' },
   { emoji: '👏', label: 'สุดยอด' },
+  { emoji: '😂', label: 'ฮ่าๆ' },
   { emoji: '🥺', label: 'ซาบซึ้ง' },
 ] as const;
 
