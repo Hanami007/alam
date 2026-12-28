@@ -231,11 +231,6 @@ export const api = {
         method: 'DELETE',
       }),
     getAuditLogs: () => fetchJson<any>('/api/admin/audit-logs'),
-    createAnnouncement: (data: { title: string; body: string; category?: string; pinned?: boolean }) =>
-      fetchJson<any>('/api/admin/announcement', {
-        method: 'POST',
-        body: JSON.stringify(data),
-      }),
     // Hall of Fame campaign management (quarterly cycle)
     getHofCampaign: () => fetchJson<any>('/api/admin/hof-campaign'),
     toggleHofCampaign: (status: 'open' | 'closed') =>

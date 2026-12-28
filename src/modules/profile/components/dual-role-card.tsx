@@ -12,6 +12,7 @@ import {
   type StaffPosition,
 } from '@/lib/member-roles';
 import { checkStudentId } from '@/lib/student-id';
+import { Badge, IconTile, buttonClass, cardClass, cx, inputClass, type BadgeTone } from '@/components/ui/primitives';
 
 /**
  * บทบาทที่สองในโปรไฟล์ของตัวเอง (ผู้ใช้เลือก 28 ธ.ค. 2569: "เลือกเองในโปรไฟล์ แอดมินยืนยัน")
@@ -41,23 +42,24 @@ interface State {
   hasStudentId: boolean;
 }
 
-const STATUS_CHIP: Record<DualRoleStatus, { cls: string; icon: typeof Clock }> = {
-  pending: { cls: 'border-amber-200 bg-amber-50 text-amber-700', icon: Clock },
-  approved: { cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', icon: CheckCircle2 },
-  rejected: { cls: 'border-rose-200 bg-rose-50 text-rose-700', icon: XCircle },
+// สถานะคำขอ: สี + ไอคอน + คำ (ไม่สื่อด้วยสีอย่างเดียว) — โทนเดียวกับป้ายสถานะในหน้าแอดมิน
+const STATUS_CHIP: Record<DualRoleStatus, { tone: BadgeTone; icon: typeof Clock }> = {
+  pending: { tone: 'warning', icon: Clock },
+  approved: { tone: 'success', icon: CheckCircle2 },
+  rejected: { tone: 'danger', icon: XCircle },
 };
 
 function StatusChip({ status }: { status: DualRoleStatus }) {
-  const { cls, icon: Icon } = STATUS_CHIP[status];
+  const { tone, icon: Icon } = STATUS_CHIP[status];
   return (
-    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${cls}`}>
-      <Icon className="h-3.5 w-3.5" aria-hidden />
+    <Badge tone={tone} className="shrink-0 whitespace-nowrap">
+      <Icon className="h-3 w-3" aria-hidden />
       {DUAL_ROLE_STATUS_LABEL[status]}
-    </span>
+    </Badge>
   );
 }
 
-/** ปุ่มเลือก อาจารย์ | บุคลากร (radio group) */
+/** ปุ่มเลือก อาจารย์ | บุคลากร (radio group) — แคปซูลสองช่อง ตัวที่เลือก = ไล่สีแบรนด์ (แบบตัวเลือกสถานะการศึกษาในหน้าแอดมิน) */
 function PositionPicker({
   value,
   disabled,
@@ -70,7 +72,7 @@ function PositionPicker({
   label: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+    <div role="radiogroup" aria-label={label} className="inline-grid grid-cols-2 gap-1 rounded-full border border-line bg-surface p-1">
       {STAFF_POSITIONS.map((p) => {
         const active = value === p;
         return (
@@ -81,9 +83,10 @@ function PositionPicker({
             aria-checked={active}
             disabled={disabled}
             onClick={() => onChange(p)}
-            className={`min-h-9 rounded-lg px-4 text-xs font-bold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 ${
-              active ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-500 hover:text-slate-800'
-            }`}
+            className={cx(
+              'min-h-9 min-w-24 cursor-pointer rounded-full px-4 text-sm font-medium transition-[background-color,color,box-shadow] disabled:cursor-not-allowed disabled:opacity-60',
+              active ? 'bg-brand text-on-primary shadow-glow-sm' : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
+            )}
           >
             {STAFF_POSITION_LABEL[p]}
           </button>
@@ -137,15 +140,13 @@ type Run = (action: () => Promise<{ state: State }>, successMessage: string) => 
 
 function CardShell({ title, subtitle, aside, children }: { title: string; subtitle: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs space-y-4">
+    <section className={cx(cardClass, 'space-y-4 p-4 sm:p-5')}>
       <div className="flex items-start justify-between gap-4">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
-            <Building2 className="h-5 w-5" aria-hidden />
-          </div>
+        <div className="flex min-w-0 items-start gap-3">
+          <IconTile icon={Building2} />
           <div className="min-w-0">
-            <h3 className="text-sm sm:text-base font-bold text-slate-900">{title}</h3>
-            <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">{subtitle}</p>
+            <h3 className="text-base font-semibold text-fg">{title}</h3>
+            <p className="mt-0.5 text-sm leading-relaxed text-fg-muted">{subtitle}</p>
           </div>
         </div>
         {aside}
@@ -158,7 +159,7 @@ function CardShell({ title, subtitle, aside, children }: { title: string; subtit
 function ErrorLine({ message }: { message: string }) {
   if (!message) return null;
   return (
-    <p role="alert" className="text-xs font-semibold text-rose-600">
+    <p role="alert" className="text-sm font-medium text-danger-fg">
       {message}
     </p>
   );
@@ -229,37 +230,35 @@ function AlumniSection({ state, busy, error, run }: { state: State; busy: boolea
           aria-label="เป็นอาจารย์/บุคลากรในสาขาด้วย"
           disabled={busy}
           onClick={toggle}
-          className={`relative mt-1 inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 disabled:opacity-50 ${
-            open ? 'bg-indigo-600' : 'bg-slate-300'
-          }`}
+          // สวิตช์แบบเดียวกับการตั้งค่าความเป็นส่วนตัวในโปรไฟล์ · before: ขยายพื้นที่กดเป็น ~44px โดยไม่ขยับเลย์เอาต์
+          className={cx(
+            "relative mt-2 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border p-0.5 transition-colors before:absolute before:-inset-2.5 before:content-[''] disabled:cursor-not-allowed disabled:opacity-50",
+            open ? 'border-primary bg-primary' : 'border-control bg-surface-2',
+          )}
         >
           <span
-            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-              open ? 'translate-x-5' : 'translate-x-0'
-            }`}
+            className={cx(
+              'pointer-events-none inline-block h-4.5 w-4.5 rounded-full transition-transform',
+              open ? 'translate-x-5 bg-on-primary' : 'translate-x-0 bg-fg-muted',
+            )}
           />
         </button>
       }
     >
       {confirmingRemove && (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3.5 space-y-2.5">
-          <p className="text-xs font-bold text-rose-700">
+        <div className="space-y-3 rounded-control bg-danger-soft p-3.5">
+          <p className="text-sm font-medium text-danger-fg">
             เอาป้าย &ldquo;{current}&rdquo; ออกจากโปรไฟล์? ถ้าจะขอกลับต้องรอแอดมินยืนยันใหม่
           </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={remove}
-              className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
-            >
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={remove} className={buttonClass('danger', 'sm', 'min-h-9! cursor-pointer')}>
               {busy ? 'กำลังบันทึก...' : 'เอาป้ายออก'}
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => setConfirmingRemove(false)}
-              className="rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-500 hover:bg-white cursor-pointer"
+              className={buttonClass('secondary', 'sm', 'min-h-9! cursor-pointer')}
             >
               ไม่เอาออก
             </button>
@@ -268,14 +267,15 @@ function AlumniSection({ state, busy, error, run }: { state: State; busy: boolea
       )}
 
       {open && !confirmingRemove && (
-        <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 space-y-3">
+        // เส้นคั่นแทนกล่องซ้อนในการ์ด
+        <div className="space-y-3 border-t border-line pt-4">
           <div className="flex flex-wrap items-center gap-3">
             <PositionPicker value={choice} disabled={busy} onChange={setChoice} label="ตำแหน่งในสาขา" />
             {status && <StatusChip status={status} />}
           </div>
 
           {status === 'approved' && choice && choice !== state.staffPosition && (
-            <p className="text-[11px] text-amber-700">เปลี่ยนเป็น{chosen}แล้วป้ายจะซ่อนไว้จนกว่าแอดมินยืนยันใหม่</p>
+            <p className="text-xs font-medium text-warning-fg">เปลี่ยนเป็น{chosen}แล้วป้ายจะซ่อนไว้จนกว่าแอดมินยืนยันใหม่</p>
           )}
 
           <div className="flex flex-wrap items-center gap-2">
@@ -284,7 +284,7 @@ function AlumniSection({ state, busy, error, run }: { state: State; busy: boolea
                 type="button"
                 disabled={busy || !choice || (status === 'pending' && choice === state.staffPosition)}
                 onClick={submit}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+                className={buttonClass('primary', 'sm', 'min-h-9! cursor-pointer')}
               >
                 {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
                 {!status
@@ -297,18 +297,13 @@ function AlumniSection({ state, busy, error, run }: { state: State; busy: boolea
               </button>
             )}
             {status === 'pending' && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={remove}
-                className="min-h-9 rounded-xl px-3 text-xs font-semibold text-slate-500 hover:bg-white hover:text-slate-700 disabled:opacity-50 cursor-pointer"
-              >
+              <button type="button" disabled={busy} onClick={remove} className={buttonClass('ghost', 'sm', 'min-h-9! cursor-pointer')}>
                 ยกเลิกคำขอ
               </button>
             )}
           </div>
           {!status && (
-            <p className="text-[11px] text-slate-500">
+            <p className="text-xs leading-relaxed text-fg-muted">
               แอดมินจะได้รับแจ้งและตรวจสอบก่อน ระหว่างนี้ยังไม่มีป้ายในโปรไฟล์ และคุณยังเป็นศิษย์เก่าตามเดิม
             </p>
           )}
@@ -360,32 +355,33 @@ function TeacherSection({
       subtitle="ตำแหน่งแสดงในโปรไฟล์ทันที · ถ้าเคยเรียนที่สาขานี้ ผูกรหัสนักศึกษาเพื่อแสดงเป็นศิษย์เก่าด้วย"
     >
       <div className="space-y-2">
-        <p className="text-xs font-bold text-slate-600">ตำแหน่ง</p>
+        <p className="text-sm font-medium text-fg">ตำแหน่ง</p>
         <PositionPicker value={state.staffPosition} disabled={busy} onChange={choosePosition} label="ตำแหน่ง" />
       </div>
 
-      <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 space-y-3">
+      {/* เส้นคั่นแทนกล่องซ้อนในการ์ด */}
+      <div className="space-y-3 border-t border-line pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="flex items-center gap-1.5 text-xs font-bold text-slate-600">
-            <GraduationCap className="h-4 w-4 text-indigo-500" aria-hidden /> เป็นศิษย์เก่าสาขานี้ด้วย
+          <p className="flex items-center gap-1.5 text-sm font-medium text-fg">
+            <GraduationCap className="h-4 w-4 shrink-0 text-link" aria-hidden /> เป็นศิษย์เก่าสาขานี้ด้วย
           </p>
           {status && <StatusChip status={status} />}
         </div>
 
         {state.hasStudentId ? (
-          <p className="text-xs text-slate-600">
+          <p className="text-sm text-fg-muted">
             ผูกรหัสนักศึกษาแล้ว{generation ? ` — แสดงเป็นศิษย์เก่า${generation}` : ''} · ต้องการแก้ไขติดต่อผู้ดูแลระบบ
           </p>
         ) : status === 'pending' ? (
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-xs text-slate-600">
-              รหัส <span className="font-mono font-bold text-slate-800">{state.pendingStudentId}</span> รอแอดมินยืนยัน
+            <p className="text-sm text-fg-muted">
+              รหัส <span className="font-semibold tabular-nums text-fg">{state.pendingStudentId}</span> รอแอดมินยืนยัน
             </p>
             <button
               type="button"
               disabled={busy}
               onClick={() => run(() => api.user.cancelDualRole(), 'ยกเลิกคำขอผูกรหัสแล้ว')}
-              className="min-h-9 rounded-xl px-3 text-xs font-semibold text-slate-500 hover:bg-white hover:text-slate-700 disabled:opacity-50 cursor-pointer"
+              className={buttonClass('ghost', 'sm', 'min-h-9! cursor-pointer')}
             >
               ยกเลิกคำขอ
             </button>
@@ -393,7 +389,7 @@ function TeacherSection({
         ) : (
           <form onSubmit={submitStudentId} className="space-y-2">
             {status === 'rejected' && (
-              <p className="text-xs text-rose-700">แอดมินยังยืนยันรหัสที่ส่งไปไม่ได้ ตรวจรหัสแล้วส่งใหม่ได้</p>
+              <p className="text-sm font-medium text-danger-fg">แอดมินยังยืนยันรหัสที่ส่งไปไม่ได้ ตรวจรหัสแล้วส่งใหม่ได้</p>
             )}
             <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
               <label className="sr-only" htmlFor="dual-role-student-id">
@@ -409,12 +405,13 @@ function TeacherSection({
                 onChange={(e) => setStudentId(e.target.value)}
                 placeholder="รหัสนักศึกษา 8 หรือ 10 หลัก"
                 aria-describedby="dual-role-student-id-hint"
-                className="w-full sm:max-w-[16rem] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-mono text-slate-800 placeholder:font-sans placeholder:text-slate-400 focus:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                aria-invalid={check && !check.ok && !check.typing ? true : undefined}
+                className={cx(inputClass, 'tabular-nums sm:max-w-[16rem]')}
               />
               <button
                 type="submit"
                 disabled={busy || !check?.ok}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+                className={buttonClass('primary', 'md', 'shrink-0 cursor-pointer')}
               >
                 {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
                 ส่งให้แอดมินยืนยัน
@@ -422,7 +419,7 @@ function TeacherSection({
             </div>
             <p
               id="dual-role-student-id-hint"
-              className={`text-[11px] ${check && !check.ok && !check.typing ? 'text-rose-600' : 'text-slate-500'}`}
+              className={cx('text-xs leading-relaxed', check && !check.ok && !check.typing ? 'font-medium text-danger-fg' : 'text-fg-muted')}
             >
               {check?.ok
                 ? `รุ่น ${check.parsed.generationNumber} (เข้าศึกษาปี ${check.parsed.entryYearBE}) — ระบบตั้งรุ่นให้เมื่อแอดมินยืนยัน`

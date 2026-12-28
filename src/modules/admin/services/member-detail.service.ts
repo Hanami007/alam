@@ -24,6 +24,10 @@ export interface MemberDetail {
   role: string;
   status: string;
   studentStatus: string | null;
+  /** บทบาทที่สอง — อาจารย์/บุคลากร (teacher|staff) · ป้ายรวมคำนวณด้วย src/lib/member-roles.ts */
+  staffPosition: string | null;
+  /** สถานะคำขอบทบาทที่สอง: pending | approved | rejected */
+  dualRoleStatus: string | null;
   generation: string | null;
   isGenerationLeader: boolean;
   admissionYear: number | null;
@@ -62,7 +66,8 @@ class MemberDetailService {
 
     const { rows } = await pool.query(
       `SELECT u.id, u.student_id, u.name, u.nickname, u.email, u.phone, u.facebook_url, u.line_id,
-              u.avatar_url, u.bio, u.role, u.status, u.student_status, u.admission_year,
+              u.avatar_url, u.bio, u.role, u.status, u.student_status, u.staff_position, u.dual_role_status,
+              u.admission_year,
               u.expected_graduation_year, to_char(u.birth_date, 'YYYY-MM-DD') AS birth_date,
               u.company, u.position, u.is_available_for_mentorship, u.yearbook_published,
               u.show_email, u.show_birth_date, u.show_student_id, u.show_facebook, u.show_line_id,
@@ -100,6 +105,8 @@ class MemberDetailService {
         role: r.role,
         status: r.status,
         studentStatus: r.student_status,
+        staffPosition: r.staff_position ?? null,
+        dualRoleStatus: r.dual_role_status ?? null,
         generation: r.generation,
         isGenerationLeader: Boolean(r.is_leader),
         admissionYear: r.admission_year,

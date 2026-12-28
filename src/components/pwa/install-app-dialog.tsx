@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { CheckCircle2, EllipsisVertical, Info, Share, SquarePlus, X } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
+import { buttonClass, cx } from '@/components/ui/primitives';
 import { promptInstall, useInstallState } from './install-prompt';
 
 /**
@@ -85,52 +86,49 @@ export function InstallAppDialog({ onClose }: { onClose: () => void }) {
   const guide = STEPS[platform];
 
   return (
-    <ModalPortal>
-      <div
-        className="fixed inset-0 z-60 flex items-end justify-center bg-slate-900/40 backdrop-blur-sm sm:items-center sm:p-4"
-        onClick={onClose}
-      >
+    // onClose ที่ ModalPortal = Esc ปิด (เฉพาะป๊อปอัปบนสุด) — เดิมดัก onKeyDown บนกล่อง ใช้ได้แค่ตอนโฟกัสอยู่ในกล่อง
+    <ModalPortal onClose={onClose}>
+      {/* มือถือ = แผ่นขึ้นจากขอบล่าง · จอ sm+ = กลางจอ (max-h-full ไม่ให้ล้นจอแนวนอนเตี้ยๆ) */}
+      <div className="fixed inset-0 z-60 flex items-end justify-center bg-overlay sm:items-center sm:p-4" onClick={onClose}>
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="install-app-title"
           onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') onClose();
-          }}
-          className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-[28px] bg-white shadow-xl animate-slide-up sm:rounded-[28px]"
+          className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-line bg-surface shadow-pop animate-slide-up sm:max-h-full sm:rounded-2xl"
         >
-          <div className="flex items-start gap-3.5 border-b border-slate-100 px-5 py-4">
+          <div className="flex items-start gap-3.5 border-b border-line px-5 py-4">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/icons/icon-192.png" alt="" width={48} height={48} className="h-12 w-12 shrink-0 rounded-2xl shadow-sm" />
             <div className="min-w-0 flex-1">
-              <h2 id="install-app-title" className="text-base font-extrabold text-slate-900">
+              <h2 id="install-app-title" className="text-base font-semibold leading-snug text-fg">
                 เพิ่ม CSMJUConnect ไปยังหน้าจอโฮม
               </h2>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+              <p className="mt-0.5 text-sm leading-relaxed text-fg-muted">
                 เปิดได้จากไอคอนเหมือนแอป เต็มจอ ไม่ต้องพิมพ์ที่อยู่เว็บ
               </p>
             </div>
             <button
+              type="button"
               autoFocus
               onClick={onClose}
-              className="shrink-0 rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-200"
+              className="-mr-2 -mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
               aria-label="ปิด"
             >
-              <X className="h-5 w-5" />
+              <X className="h-5 w-5" aria-hidden />
             </button>
           </div>
 
           <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
             {standalone ? (
-              <p className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">
+              <p className="flex items-center gap-2 rounded-control bg-success-soft px-3.5 py-3 text-sm font-medium text-success-fg">
                 <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden />
                 คุณเปิดจากไอคอนบนหน้าจอโฮมอยู่แล้ว
               </p>
             ) : (
               <>
                 {inApp && (
-                  <p className="flex gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-800">
+                  <p className="flex items-start gap-2 rounded-control bg-warning-soft px-3.5 py-3 text-sm leading-relaxed text-warning-fg">
                     <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                     <span>
                       ตอนนี้เปิดอยู่ในแอป {inApp} ซึ่งเพิ่มไปยังหน้าจอโฮมไม่ได้ — แตะเมนู (⋯ หรือ ⋮) แล้วเลือก
@@ -145,16 +143,17 @@ export function InstallAppDialog({ onClose }: { onClose: () => void }) {
                     type="button"
                     onClick={install}
                     disabled={installing}
-                    className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl gradient-primary text-sm font-bold text-white shadow-blue-glow transition-opacity hover:opacity-95 active:scale-[0.99] disabled:opacity-60 cursor-pointer"
+                    className={buttonClass('primary', 'lg', 'w-full')}
                   >
-                    <SquarePlus className="h-4.5 w-4.5" aria-hidden />
+                    <SquarePlus className="h-5 w-5" aria-hidden />
                     {installing ? 'กำลังเปิดหน้าติดตั้ง…' : 'ติดตั้งแอป'}
                   </button>
                 )}
 
                 <div>
-                  {/* แท็บตามแบบ WAI-ARIA: ลูกศรซ้าย/ขวา (Home/End) สลับแท็บ · Tab เข้าแท็บที่เลือกอยู่แล้วไปเนื้อหา */}
-                  <div className="inline-flex rounded-full border border-slate-200 bg-slate-50 p-0.5" role="tablist" aria-label="เลือกอุปกรณ์">
+                  {/* แท็บตามแบบ WAI-ARIA: ลูกศรซ้าย/ขวา (Home/End) สลับแท็บ · Tab เข้าแท็บที่เลือกอยู่แล้วไปเนื้อหา
+                      แท็บชั้นรอง (ช่องที่เลือก = พื้น surface แบบแท็บย่อยในร้านแต้ม) — ไม่แย่งสายตาจากปุ่ม "ติดตั้งแอป" ไล่สีด้านบน */}
+                  <div className="grid grid-cols-2 gap-1 rounded-full bg-surface-2 p-1" role="tablist" aria-label="เลือกอุปกรณ์">
                     {PLATFORMS.map((p) => (
                       <button
                         key={p}
@@ -166,9 +165,10 @@ export function InstallAppDialog({ onClose }: { onClose: () => void }) {
                         tabIndex={platform === p ? 0 : -1}
                         onClick={() => setPlatform(p)}
                         onKeyDown={onTabKeyDown}
-                        className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
-                          platform === p ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-500 hover:text-slate-700'
-                        }`}
+                        className={cx(
+                          'flex min-h-10 min-w-0 items-center justify-center rounded-full px-2 text-center text-xs font-semibold leading-tight transition-[background-color,box-shadow,color] sm:text-sm',
+                          platform === p ? 'bg-surface text-primary-soft-fg shadow-card' : 'text-fg-muted hover:text-fg',
+                        )}
                       >
                         {STEPS[p].title}
                       </button>
@@ -179,13 +179,13 @@ export function InstallAppDialog({ onClose }: { onClose: () => void }) {
                   <ol className="space-y-2.5">
                     {guide.steps.map((step, i) => (
                       <li key={i} className="flex items-start gap-3">
-                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-xs font-extrabold text-indigo-600">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold tabular-nums text-primary-soft-fg">
                           {i + 1}
                         </span>
-                        <span className="flex flex-1 flex-wrap items-center gap-1.5 pt-0.5 text-sm leading-relaxed text-slate-700">
+                        <span className="flex flex-1 flex-wrap items-center gap-1.5 pt-0.5 text-sm leading-relaxed text-fg">
                           {step.text}
                           {step.icon && (
-                            <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-slate-200 bg-white text-indigo-600">
+                            <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-line bg-surface-2 text-link">
                               {step.icon}
                             </span>
                           )}

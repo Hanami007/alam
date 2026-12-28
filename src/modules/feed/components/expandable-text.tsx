@@ -38,7 +38,8 @@ export function ExpandableText({ text, className = '' }: ExpandableTextProps) {
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
-          className="mt-1 text-sm font-semibold text-indigo-600 hover:text-indigo-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-200 rounded"
+          // เป้ากดสูง 40px แต่ -my/-mx ชดเชยไว้ ข้อความยังอยู่ตำแหน่งเดิม (ชิดซ้ายตรงกับเนื้อหา) ไม่ดันเลย์เอาต์
+          className="-mx-2 -my-1.5 flex min-h-10 w-fit items-center rounded-full px-2 text-sm font-semibold text-link hover:underline"
         >
           {expanded ? 'ย่อ' : 'อ่านต่อ'}
         </button>

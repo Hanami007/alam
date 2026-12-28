@@ -15,8 +15,9 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: '/feed',
     scope: '/',
     display: 'standalone',
-    background_color: '#F8FAFC',
-    theme_color: '#6366F1',
+    // สีแบรนด์ v2: พื้นหน้าเปิดแอป = canvas โหมดสว่าง · แถบสถานะ = ม่วงหลัก (globals.css --canvas / --primary)
+    background_color: '#F6F5FC',
+    theme_color: '#7C3AED',
     icons: [
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
       { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },

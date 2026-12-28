@@ -1102,43 +1102,6 @@ export class FeedDbService {
     );
   }
 
-  /** สร้างโพสต์โดยตรง (admin only) */
-  async createAdminPost(adminId: number, data: { category: string; title: string; content: string; pinned?: boolean }) {
-    const { rows } = await pool.query(
-      `INSERT INTO tr_posts (published_by, category, title, content, status, pinned, published_at)
-       VALUES ($1, $2, $3, $4, 'published', $5, now())
-       RETURNING *`,
-      [adminId, data.category, data.title, data.content, data.pinned ?? false]
-    );
-    await pool.query(
-      `INSERT INTO tr_audit_logs (actor_id, action, target_type, target_id)
-       VALUES ($1, 'create_post', 'post', $2)`,
-      [adminId, rows[0].id]
-    );
-    return rows[0];
-  }
-
-  /** สร้างประกาศทางการจากแอดมิน (เผยแพร่ทันที) */
-  async createAnnouncement(
-    adminUserId: number,
-    data: { title: string; body: string; category?: string; pinned?: boolean }
-  ) {
-    const { rows } = await pool.query(
-      `INSERT INTO tr_posts (published_by, title, content, category, status, pinned, published_at, created_at)
-       VALUES ($1, $2, $3, $4, 'published', $5, NOW(), NOW())
-       RETURNING id, title, content, category, pinned, created_at`,
-      [adminUserId, data.title, data.body, data.category || 'ประกาศทางการ', data.pinned ? true : false]
-    );
-    return rows[0];
-  }
-
-  /** Toggle pin post */
-  async togglePin(postId: number) {
-    const { rows } = await pool.query(`UPDATE tr_posts SET pinned = NOT pinned WHERE id = $1 RETURNING id, pinned`, [postId]);
-    return rows[0] ?? null;
-  }
-
-  /** ลบโพสต์พร้อมข้อมูลที่เกี่ยวข้อง (Admin only) */
   /**
    * ปักหมุด / เลิกปักหมุดโพสต์ (แอดมิน) — โพสต์ที่ปักหมุดขึ้นบนสุดของฟีด (ORDER BY p.pinned DESC ใน getPosts)
    * คืน null ถ้าไม่พบโพสต์ที่แสดงอยู่ในฟีด

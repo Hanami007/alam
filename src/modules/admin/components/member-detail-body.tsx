@@ -15,6 +15,8 @@ import {
   UserCog,
 } from 'lucide-react';
 import { api } from '@/lib/api-client';
+import { sizedSrc } from '@/lib/image-src';
+import { isAlsoAlumni, staffBadge } from '@/lib/member-roles';
 import { formatPhone } from '@/lib/phone';
 import { displayFacebook, displayLineId, facebookProfileUrl, lineAddFriendUrl } from '@/lib/contact-fields';
 import { FacebookIcon, LineIcon } from '@/components/ui/brand-icons';
@@ -27,7 +29,8 @@ import type { AdminMember } from './member-list';
  * GET /api/admin/users/detail (ติดต่อ การศึกษา การทำงาน ความเป็นส่วนตัว บัญชี)
  * เจ้าของเว็บขอ "ข้อมูลที่แอดมินกดดูหลังบ้านขอเยอะและละเอียดกว่านี้" (28 ธ.ค. 2569)
  * ไม่แสดงแต้ม/เลเวล/สถิติกิจกรรม/ใช้งานล่าสุด/ประวัติการกระทำ — เจ้าของเว็บให้เอาออก กันการประเมินพฤติกรรมผู้ใช้
- * สถานะการศึกษา/Head ใช้ค่าจาก member (prop) เพราะแอดมินแก้ได้ในป๊อปอัปนี้และต้องเห็นค่าใหม่ทันที
+ * สถานะการศึกษา/Head/บทบาทที่สอง ใช้ค่าจาก member (prop) เพราะแอดมินแก้ได้ในป๊อปอัปนี้และต้องเห็นค่าใหม่ทันที
+ * บทบาทรวม (1 คนเป็นได้ทั้งอาจารย์/บุคลากร และศิษย์เก่า) คำนวณด้วย src/lib/member-roles.ts แบบเดียวกับรายชื่อสมาชิก
  */
 
 /** แคชต่อหน้า — เปิดคนเดิมซ้ำไม่ต้องรอโหลด (ค่าที่แก้ในป๊อปอัปมาจาก prop อยู่แล้ว) */
@@ -125,13 +128,42 @@ export function MemberDetailBody({ member }: { member: AdminMember }) {
   const work = d ? [d.workLocation, d.workCountry && d.workCountry !== 'ไทย' ? d.workCountry : null].filter(Boolean).join(', ') : null;
   const hometown = d ? [d.hometown, d.hometownRegion ? `ภาค${d.hometownRegion}` : null].filter(Boolean).join(' · ') : member.province;
 
+  // บทบาทที่สองนับเฉพาะที่แอดมินยืนยันแล้ว (staffBadge/isAlsoAlumni) · prop ไม่มีฟิลด์ (undefined) → ใช้ค่าจาก detail
+  const roles = {
+    role: member.role,
+    staffPosition: member.staffPosition !== undefined ? member.staffPosition : d?.staffPosition,
+    dualRoleStatus: member.dualRoleStatus !== undefined ? member.dualRoleStatus : d?.dualRoleStatus,
+    hasStudentId: Boolean(member.studentId),
+  };
+  const isAdmin = member.role === 'admin';
+  const staff = isAdmin ? null : staffBadge(roles);
+  // สายศิษย์ (มีรุ่น): สมาชิก role alumni + อาจารย์ที่ผูกรหัสแล้ว · แอดมินใช้ studentStatus ตามเดิม
+  const studentLine = isAdmin || isAlsoAlumni(roles);
+  const studentLabel = isStudying ? 'ศิษย์ปัจจุบัน' : 'ศิษย์เก่า';
+  /** ป้ายประเภทรวม เช่น "อาจารย์ · ศิษย์เก่า" (ตรงกับป้ายในรายชื่อสมาชิก) */
+  const typeLabel = isAdmin ? 'แอดมิน' : [staff, studentLine ? studentLabel : null].filter(Boolean).join(' · ') || 'สมาชิก';
+  /** บัญชีหลัก + บทบาทที่สองที่ยืนยันแล้ว เช่น "สมาชิก · บุคลากร" / "อาจารย์ · ศิษย์เก่า" */
+  const systemRole = isAdmin
+    ? 'แอดมิน'
+    : member.role === 'teacher'
+      ? [staff, studentLine ? 'ศิษย์เก่า' : null].filter(Boolean).join(' · ')
+      : ['สมาชิก', staff].filter(Boolean).join(' · ');
+  const educationStatus = studentLine ? studentLabel : 'ไม่ได้ผูกรหัสนักศึกษา';
+
   return (
     <div className="space-y-5">
       {/* หัว: รูป ชื่อ ป้ายสถานะ */}
       <div className="flex flex-col items-center gap-3 pt-2 text-center sm:flex-row sm:items-center sm:pr-10 sm:text-left">
         {member.avatarUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={member.avatarUrl} alt={member.name} className="h-20 w-20 shrink-0 rounded-full bg-surface-2 object-cover" />
+          <img
+            src={sizedSrc(member.avatarUrl, 80)}
+            alt={member.name}
+            width={80}
+            height={80}
+            decoding="async"
+            className="h-20 w-20 shrink-0 rounded-full bg-surface-2 object-cover"
+          />
         ) : (
           <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-primary-soft text-2xl font-semibold text-primary-soft-fg">
             {member.name?.charAt(0) || '?'}
@@ -146,9 +178,7 @@ export function MemberDetailBody({ member }: { member: AdminMember }) {
             {member.studentId || 'ไม่ระบุรหัสนักศึกษา'} · ID ระบบ #{member.id}
           </p>
           <div className="mt-2 flex flex-wrap justify-center gap-1.5 sm:justify-start">
-            <Badge tone={member.role === 'admin' ? 'primary' : 'neutral'}>
-              {member.role === 'admin' ? 'แอดมิน' : member.role === 'teacher' ? 'อาจารย์' : isStudying ? 'ศิษย์ปัจจุบัน' : 'ศิษย์เก่า'}
-            </Badge>
+            <Badge tone={isAdmin ? 'primary' : 'neutral'}>{typeLabel}</Badge>
             <Badge tone={member.status === 'approved' ? 'success' : member.status === 'pending' ? 'warning' : 'danger'}>
               {STATUS_LABEL[member.status] ?? member.status}
             </Badge>
@@ -236,7 +266,7 @@ export function MemberDetailBody({ member }: { member: AdminMember }) {
         <Section icon={GraduationCap} title="การศึกษา">
           <dl>
             <Row label="รุ่น" value={member.generation} />
-            <Row label="สถานะการศึกษา" value={member.role === 'teacher' ? 'อาจารย์/บุคลากร' : isStudying ? 'ศิษย์ปัจจุบัน' : 'ศิษย์เก่า'} />
+            <Row label="สถานะการศึกษา" value={educationStatus} />
             <Row label="ปีที่เข้าศึกษา" loading={loading} value={d?.admissionYear ? `พ.ศ. ${d.admissionYear}` : null} />
             <Row label="ปีที่คาดว่าจบ" loading={loading} value={d?.expectedGraduationYear ? `พ.ศ. ${d.expectedGraduationYear}` : null} />
             <Row label="วันเกิด" loading={loading} value={formatDate(d?.birthDate)} />
@@ -276,7 +306,7 @@ export function MemberDetailBody({ member }: { member: AdminMember }) {
           <dl className="grid gap-x-8 sm:grid-cols-2">
             <div>
               <Row label="สมัครเมื่อ" value={formatDate(d?.createdAt ?? member.createdAt, true)} />
-              <Row label="บทบาทในระบบ" value={member.role === 'admin' ? 'แอดมิน' : member.role === 'teacher' ? 'อาจารย์' : 'สมาชิก'} />
+              <Row label="บทบาทในระบบ" value={systemRole} />
             </div>
             <div>
               <Row label="เชื่อม MJU SSO" loading={loading} value={d ? (d.ssoLinked ? 'เชื่อมแล้ว' : 'ยังไม่เชื่อม') : null} />

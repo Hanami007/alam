@@ -8,6 +8,13 @@ const MAX_HEIGHT_PX = 144;
 // แสดงตัวนับเมื่อพิมพ์ไปแล้ว 80% — ข้อความสั้นๆ ไม่ต้องเห็นตัวเลขรก
 const COUNTER_FROM_RATIO = 0.8;
 
+/** สีตัวนับแบบเดียวกับ charCounterClass ใน feed-list — เหลืองเมื่อใกล้เต็ม (90%) แดงเมื่อเต็ม */
+function counterClass(length: number, limit: number) {
+  if (length >= limit) return 'font-semibold text-danger-fg';
+  if (length >= limit * 0.9) return 'font-medium text-warning-fg';
+  return 'text-fg-muted';
+}
+
 interface CommentTextareaProps {
   value: string;
   onChange: (value: string) => void;
@@ -92,9 +99,7 @@ export function CommentTextarea({
       {showCounter && (
         <p
           aria-live="polite"
-          className={`mt-1 px-2 text-right text-[11px] tabular-nums ${
-            value.length >= limit ? 'font-bold text-rose-600' : 'text-slate-400'
-          }`}
+          className={`mt-1 px-2 text-right text-xs tabular-nums ${counterClass(value.length, limit)}`}
         >
           {value.length}/{limit}
         </p>
