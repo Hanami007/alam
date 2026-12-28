@@ -12,8 +12,6 @@ import {
   FolderTree,
   Eye,
   ChevronRight,
-  ChevronDown,
-  HardDrive,
   Folder,
   FolderOpen,
   KeyRound,
@@ -23,11 +21,33 @@ import {
   CircleHelp,
   CircleAlert,
   PencilLine,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import { UnlockQuestionEditor } from '@/modules/member/components/unlock-question-editor';
 import { ParsedNasPhoto, GenerationSummary } from '@/services/nas/catalog.service';
 import { ModalPortal } from '@/components/ui/modal-portal';
+import {
+  Badge,
+  IconTile,
+  PageHeader,
+  SectionHeader,
+  buttonClass,
+  cardClass,
+  cardInteractiveClass,
+  cx,
+  inputClass,
+} from '@/components/ui/primitives';
 import { PhotoTagPanel } from '@/modules/gallery/components/photo-tag-panel';
+
+/** ชิป/แท็บที่เลือก = แคปซูลไล่สี + เรืองแสง · ไม่เลือก = ตัวหนังสือรอง (กติกาสถานะเลือกของระบบดีไซน์) */
+function pillClass(active: boolean, extra?: string) {
+  return cx(
+    'inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-sm font-semibold transition-[background-color,box-shadow,color]',
+    active ? 'bg-brand text-on-primary shadow-glow-sm' : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
+    extra,
+  );
+}
 
 interface GalleryGridProps {
   currentUserId: number;
@@ -237,6 +257,10 @@ export function GalleryGrid({
     !generationsSummary.some((g) => g.generationLabel === currentUserGeneration);
   // คลังยังไม่มีรุ่นใดเลย (เช่นต่อ NAS ไม่ได้และไม่มีข้อมูลตัวอย่าง)
   const ownGenerationNotArchived = !catalogLoading && generationsSummary.length === 0;
+  // โหลดครั้งแรก (ยังไม่เคยได้รายชื่อรุ่น) — NAS ตอบช้าได้หลายวินาที แสดงสถานะกำลังโหลดแทนพื้นที่ว่าง
+  const firstCatalogLoad = catalogLoading && generationsSummary.length === 0;
+  // ได้รายชื่อรุ่นว่าง = เชื่อม NAS ไม่ได้ (service คืนรูปตัวอย่าง 24 รูป + รายชื่อรุ่นว่าง) — ให้กดลองใหม่ได้
+  const retryCatalog = () => setCatalogReload((n) => n + 1);
 
   // Handle generation unlock quiz submit
   async function handleUnlockGeneration() {
@@ -275,9 +299,9 @@ export function GalleryGrid({
     <div className="space-y-6 animate-slide-up">
       {/* ─── ตั้งคำถามปลดล็อก (Head/แอดมิน) ─────────────────────────────────── */}
       {quizEditorOpen && canManageQuiz && (
-        <ModalPortal>
+        <ModalPortal onClose={() => setQuizEditorOpen(false)}>
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm animate-fade-in"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4 animate-fade-in"
             onClick={() => setQuizEditorOpen(false)}
           >
             <div
@@ -285,15 +309,15 @@ export function GalleryGrid({
               aria-modal="true"
               aria-label={`ตั้งคำถามปลดล็อก${selectedGen}`}
               onClick={(e) => e.stopPropagation()}
-              className="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[28px] bg-white p-5 shadow-2xl sm:p-7"
+              className="relative max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-pop sm:p-6"
             >
               <button
                 type="button"
                 onClick={() => setQuizEditorOpen(false)}
                 aria-label="ปิด"
-                className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 cursor-pointer"
+                className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" aria-hidden />
               </button>
               <UnlockQuestionEditor
                 bare
@@ -310,35 +334,41 @@ export function GalleryGrid({
         </ModalPortal>
       )}
 
-      {/* ─── Lightbox Modal ────────────────────────────────────────────── */}
+      {/* ─── Lightbox Modal — ตัวดูรูปเต็มจอคงพื้นมืดทั้งสองโหมด (ข้อยกเว้นสื่อ) ─── */}
       {lightbox && (
-        <ModalPortal>
+        <ModalPortal onClose={() => setLightbox(null)}>
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4 animate-fade-in"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 animate-fade-in"
             onClick={() => setLightbox(null)}
           >
-            <div className="relative max-w-4xl w-full bg-slate-900 rounded-[32px] p-5 border border-white/10 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={lightbox.title}
+              className="relative max-h-[95dvh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white/5 p-4 sm:p-5"
+              onClick={(e) => e.stopPropagation()}
+            >
               <button aria-label="ปิดรูป"
                 onClick={() => setLightbox(null)}
-                className="absolute top-4 right-4 z-10 rounded-full bg-black/50 p-2.5 text-white/80 hover:text-white hover:bg-black/80 transition-colors cursor-pointer"
+                className="absolute right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/80"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" aria-hidden />
               </button>
-              <div className="flex justify-center bg-slate-950/60 rounded-2xl p-3">
+              <div className="flex justify-center">
                 <img
                   src={lightbox.image}
                   alt={lightbox.title}
-                  className="max-h-[75vh] object-contain rounded-xl shadow-lg"
+                  className="max-h-[75dvh] rounded-control object-contain"
                 />
               </div>
-              <div className="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 text-white">
+              <div className="mt-4 flex flex-col justify-between gap-2 px-1 text-white sm:flex-row sm:items-center">
                 <div>
                   <p className="text-lg font-bold">{lightbox.title}</p>
-                  {lightbox.subtitle && <p className="text-xs text-indigo-300 font-semibold">{lightbox.subtitle}</p>}
+                  {lightbox.subtitle && <p className="text-sm text-white/80">{lightbox.subtitle}</p>}
                 </div>
                 <div className="flex items-center gap-2">
                   {lightbox.year && (
-                    <span className="inline-flex items-center gap-1 rounded-xl bg-indigo-500/30 px-3.5 py-1.5 text-xs font-bold text-indigo-300 border border-indigo-500/40">
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-white">
                       <Calendar className="h-3.5 w-3.5" aria-hidden /> ปีการศึกษา 25{lightbox.year}
                     </span>
                   )}
@@ -350,73 +380,75 @@ export function GalleryGrid({
         </ModalPortal>
       )}
 
-      {/* ─── Hero Header & Mode Switcher ───────────────────────────────── */}
-      <section className="relative overflow-hidden rounded-[32px] bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 p-7 sm:p-8 text-white shadow-hero">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-indigo-500/20 via-purple-500/10 to-transparent pointer-events-none" />
-        
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-          <div className="space-y-2 max-w-xl">
-            <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1 text-xs font-semibold backdrop-blur-md border border-white/15 text-indigo-200">
-              <HardDrive className="h-3.5 w-3.5 text-indigo-300" />
-              <span>Synology NAS: ทำเนียบรุ่น 20 - ปัจจุบัน (ปี 57 - 69)</span>
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              ทำเนียบรุ่นและคลังภาพศิษย์เก่า
-            </h2>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              สแกนภาพอัตโนมัติจาก NAS สกัด <span className="font-bold text-amber-300">2 ตัวหน้า (ปีการศึกษา)</span> และ <span className="font-bold text-amber-300">3 ตัวท้าย (รหัสบุคคล 301..N)</span> พร้อมระบบตอบคำถามปลดล็อก
-            </p>
-          </div>
-        </div>
-      </section>
+      {/* ─── หัวหน้า: ชื่อหน้าตามเมนู (ไม่มีป้ายเล็ก/คำโปรย — วิธีค้นหาอยู่ในช่องค้นหา วิธีปลดล็อกอยู่ในการ์ดคำถาม) ─── */}
+      <PageHeader title="คลังภาพเก่า" icon={ImageIcon} tone="pink" />
 
       {/* ───────────────────────────────────────────────────────────────── */}
       {/* ─── ทำเนียบรุ่น: DYNAMIC PARSER & YEARBOOK GRID WITH LOCK QUIZ ── */}
       {/* ───────────────────────────────────────────────────────────────── */}
       {(
-        <div className="grid gap-6 lg:grid-cols-[minmax(260px,22%)_minmax(0,1fr)]">
-          {/* ─── LEFT: Synology FileStation Folder Tree Sidebar ───────────── */}
-          <div className="rounded-[28px] border border-slate-200/90 bg-white p-4 shadow-card h-fit space-y-3">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 text-xs font-bold text-slate-700">
-              <div className="flex items-center gap-2">
-                <FolderTree className="h-4 w-4 text-indigo-600" />
-                <span>{archiveRangeLabel}</span>
-              </div>
-              <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs text-indigo-600 font-extrabold">
-                {catalogPhotos.length} รูป
-              </span>
-            </div>
+        <div className="grid gap-6 lg:grid-cols-[minmax(272px,24%)_minmax(0,1fr)]">
+          {/* ─── LEFT: Synology FileStation Folder Tree Sidebar ─────────────
+              แต่ละรุ่น = แถวปุ่ม: กล่องไอคอน (ปลดล็อก = เขียวไล่สี / ล็อก = เส้นประ) + ข้อความสถานะ — ไม่พึ่งสีอย่างเดียว */}
+          <nav aria-label="รุ่นในคลังภาพ" className={cx(cardClass, 'h-fit space-y-3 p-4')}>
+            <SectionHeader
+              as="h2"
+              icon={FolderTree}
+              tone="pink"
+              title={archiveRangeLabel}
+              action={
+                !firstCatalogLoad && !ownGenerationNotArchived ? (
+                  <Badge tone="primary" className="shrink-0 whitespace-nowrap font-semibold tabular-nums">
+                    {catalogPhotos.length} รูป
+                  </Badge>
+                ) : undefined
+              }
+            />
 
             {isAdmin && generationsSummary.length > 0 && (
-              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-slate-500">
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-fg-muted">
                 <span className="inline-flex items-center gap-1">
-                  <CircleAlert className="h-3.5 w-3.5 text-amber-500" aria-hidden /> ยังไม่มีคำถาม (
+                  <CircleAlert className="h-3.5 w-3.5 text-warning-fg" aria-hidden /> ยังไม่มีคำถาม (
                   {generationsSummary.filter((g) => !g.hasQuestion).length} รุ่น)
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <KeyRound className="h-3.5 w-3.5 text-emerald-500" aria-hidden /> ตั้งแล้ว
+                  <KeyRound className="h-3.5 w-3.5 text-success-fg" aria-hidden /> ตั้งแล้ว
                 </span>
               </p>
             )}
 
             {ownGenNotInArchive && (
-              <p className="rounded-xl bg-slate-50 px-2.5 py-2 text-xs text-slate-500">
+              <p className="rounded-control bg-surface-2 px-3 py-2 text-xs text-fg-muted">
                 คลังยังไม่มีภาพของ{currentUserGeneration} เลือกดูรุ่นอื่นด้านล่างได้ (ทุกรุ่นต้องตอบคำถามก่อน)
               </p>
             )}
 
-            {ownGenerationNotArchived ? (
-              <p className="text-xs text-slate-400 px-1 py-2">ยังไม่มีคลังภาพทำเนียบรุ่นในระบบ</p>
+            {firstCatalogLoad ? (
+              <p className="flex items-center justify-center gap-2 px-1 py-4 text-sm text-fg-muted" role="status">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                กำลังโหลดรายชื่อรุ่นจากคลัง NAS…
+              </p>
+            ) : ownGenerationNotArchived ? (
+              <div className="flex flex-col items-center gap-2 px-1 py-4 text-center text-sm text-fg-muted">
+                <FolderTree className="h-6 w-6" aria-hidden />
+                <p>เชื่อมต่อคลังภาพ NAS ไม่ได้ตอนนี้</p>
+                <button type="button" onClick={retryCatalog} className={buttonClass('secondary', 'sm')}>
+                  <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden />
+                  ลองใหม่
+                </button>
+              </div>
             ) : (
-            <div className="space-y-1 max-h-[640px] overflow-y-auto pr-1 scrollbar-thin text-xs">
+            <ul className="-mx-1 max-h-80 space-y-1 overflow-y-auto px-1 text-sm lg:max-h-[640px]">
               {visibleGenerations.map((genInfo) => {
                 const isSelected = selectedGen === genInfo.generationLabel;
                 const isExpanded = !!expandedGens[genInfo.generationLabel];
                 const isUnlocked = unlockedGenerations.includes(genInfo.generationLabel);
+                const hasSubfolders = genInfo.subfolders.length > 0;
 
                 return (
-                  <div key={genInfo.generationLabel} className="space-y-0.5">
-                    <div
+                  <li key={genInfo.generationLabel} className="space-y-1">
+                    <button
+                      type="button"
                       onClick={() => {
                         setSelectedGen(genInfo.generationLabel);
                         setSelectedYear(genInfo.year);
@@ -426,182 +458,231 @@ export function GalleryGrid({
                           [genInfo.generationLabel]: !prev[genInfo.generationLabel],
                         }));
                       }}
-                      className={`flex items-center justify-between rounded-xl px-2.5 py-2 cursor-pointer transition-all ${
-                        isSelected
-                          ? 'bg-indigo-50 text-indigo-700 font-bold border border-indigo-100'
-                          : 'text-slate-700 hover:bg-slate-50'
-                      }`}
+                      aria-expanded={hasSubfolders ? isExpanded : undefined}
+                      aria-current={isSelected ? 'true' : undefined}
+                      className={cx(
+                        'flex w-full items-center gap-2.5 rounded-control px-2 py-1.5 text-left transition-colors',
+                        isSelected ? 'bg-primary-soft text-primary-soft-fg' : 'text-fg hover:bg-surface-2',
+                      )}
                     >
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        {genInfo.subfolders.length > 0 ? (
-                          isExpanded ? (
-                            <ChevronDown className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                          ) : (
-                            <ChevronRight className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                          )
-                        ) : (
-                          <span className="w-3.5" />
-                        )}
+                      {hasSubfolders ? (
+                        <ChevronRight
+                          className={cx('h-4 w-4 shrink-0 opacity-70 transition-transform duration-200', isExpanded && 'rotate-90')}
+                          aria-hidden
+                        />
+                      ) : (
+                        <span className="w-4 shrink-0" aria-hidden />
+                      )}
 
-                        {isExpanded ? (
-                          <FolderOpen className="h-4 w-4 text-amber-500 shrink-0" />
-                        ) : (
-                          <Folder className="h-4 w-4 text-amber-500 shrink-0" />
-                        )}
-
-                        <span className="truncate">{genInfo.generationLabel} ({genInfo.yearLabel})</span>
-                      </div>
-
+                      {/* กล่องไอคอนสถานะ: แอดมิน = สถานะคำถาม · สมาชิก = ปลดล็อก/ล็อก */}
                       {isAdmin ? (
-                        // แอดมินดูได้ทุกรุ่นอยู่แล้ว — แสดงสถานะคำถามแทน จะได้เห็นว่ารุ่นไหนยังต้องตั้ง
-                        // ไอคอนแทนป้ายข้อความ — ป้ายกว้างจนชื่อรุ่นถูกตัดเหลือ "รุ่น 20 (ปี 2…" (มีคำอธิบายไอคอนที่หัว sidebar)
                         genInfo.hasQuestion ? (
-                          <KeyRound className="h-3.5 w-3.5 text-emerald-500 shrink-0" aria-label="ตั้งคำถามแล้ว">
-                            <title>ตั้งคำถามแล้ว</title>
-                          </KeyRound>
+                          <IconTile icon={KeyRound} tone="emerald" size="sm" />
                         ) : (
-                          <CircleAlert className="h-4 w-4 text-amber-500 shrink-0" aria-label="ยังไม่มีคำถาม">
-                            <title>ยังไม่มีคำถาม</title>
-                          </CircleAlert>
+                          <IconTile icon={CircleAlert} tone="amber" size="sm" />
                         )
                       ) : isUnlocked ? (
-                        <Unlock className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                        <IconTile icon={isExpanded ? FolderOpen : Folder} tone="emerald" size="sm" />
                       ) : (
-                        <Lock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                        <span
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border border-dashed border-control bg-surface text-fg-muted"
+                          aria-hidden
+                        >
+                          <Lock className="h-4 w-4" />
+                        </span>
                       )}
-                    </div>
+
+                      <span className="min-w-0 flex-1">
+                        <span className={cx('block leading-snug', isSelected ? 'font-bold' : 'font-semibold')}>
+                          {genInfo.generationLabel} <span className="font-normal opacity-80">({genInfo.yearLabel})</span>
+                        </span>
+                        {/* แอดมินดูได้ทุกรุ่นอยู่แล้ว — แสดงสถานะคำถามแทน จะได้เห็นว่ารุ่นไหนยังต้องตั้ง */}
+                        <span className={cx('flex items-center gap-1 text-xs', isSelected ? '' : 'text-fg-muted')}>
+                          {isAdmin ? (
+                            genInfo.hasQuestion ? 'ตั้งคำถามแล้ว' : 'ยังไม่มีคำถาม'
+                          ) : isUnlocked ? (
+                            <>
+                              <Unlock className={cx('h-3 w-3 shrink-0', !isSelected && 'text-success-fg')} aria-hidden />
+                              ปลดล็อกแล้ว
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="h-3 w-3 shrink-0" aria-hidden />
+                              ล็อกอยู่
+                            </>
+                          )}
+                        </span>
+                      </span>
+                    </button>
 
                     {/* Subfolders Tree Items */}
-                    {isExpanded && genInfo.subfolders.length > 0 && (
-                      <div className="pl-6 space-y-0.5 border-l border-slate-100 ml-4 py-0.5">
+                    {isExpanded && hasSubfolders && (
+                      <ul className="ml-[1.375rem] space-y-0.5 border-l-2 border-line py-0.5 pl-3">
                         {genInfo.subfolders.map((sub) => {
                           const isSubActive = isSelected && selectedSubfolder === sub;
                           return (
-                            <div
-                              key={sub}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedGen(genInfo.generationLabel);
-                                setSelectedYear(genInfo.year);
-                                setSelectedSubfolder(sub);
-                              }}
-                              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 cursor-pointer text-xs transition-colors ${
-                                isSubActive
-                                  ? 'bg-indigo-100/70 text-indigo-800 font-bold'
-                                  : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'
-                              }`}
-                            >
-                              <ChevronRight className="h-3 w-3 text-slate-400" />
-                              <span className="truncate">{sub}</span>
-                            </div>
+                            <li key={sub}>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedGen(genInfo.generationLabel);
+                                  setSelectedYear(genInfo.year);
+                                  setSelectedSubfolder(sub);
+                                }}
+                                aria-current={isSubActive ? 'true' : undefined}
+                                className={cx(
+                                  'flex min-h-9 w-full items-center gap-2 rounded-full px-3 text-left text-sm transition-colors',
+                                  isSubActive
+                                    ? 'bg-primary-soft font-semibold text-primary-soft-fg'
+                                    : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
+                                )}
+                              >
+                                {isSubActive ? (
+                                  <FolderOpen className="h-4 w-4 shrink-0" aria-hidden />
+                                ) : (
+                                  <Folder className="h-4 w-4 shrink-0" aria-hidden />
+                                )}
+                                <span className="min-w-0">{sub}</span>
+                              </button>
+                            </li>
                           );
                         })}
-                      </div>
+                      </ul>
                     )}
-                  </div>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
             )}
-          </div>
+          </nav>
 
-          {/* ─── RIGHT: Filter Controls & Dynamic Photos ─────────────────── */}
-          <div className="space-y-5">
-            {ownGenerationNotArchived ? (
-              <div className="rounded-[28px] border border-slate-200/90 bg-white p-12 text-center">
-                <ImageIcon className="mx-auto h-10 w-10 text-slate-300" />
-                <p className="mt-3 text-sm font-medium text-slate-500">ยังไม่มีคลังภาพทำเนียบรุ่นในระบบ</p>
-                <p className="text-xs text-slate-400 mt-1">เชื่อมต่อคลังภาพ NAS ไม่ได้ หรือยังไม่มีรูปในคลัง ลองใหม่ภายหลัง</p>
+          {/* ─── RIGHT: Filter Controls & Dynamic Photos ─────────────────────
+              @container: เลย์เอาต์ด้านในอิงความกว้างคอลัมน์นี้ (ที่ 1024px มีเมนูข้าง + sidebar เหลือ ~400px) */}
+          <div className="@container min-w-0 space-y-5">
+            {firstCatalogLoad ? (
+              <div className={cx(cardClass, 'flex flex-col items-center gap-3 p-10 text-center')} role="status">
+                <Loader2 className="h-7 w-7 animate-spin text-link" aria-hidden />
+                <p className="text-base font-semibold text-fg">กำลังโหลดรูปจากคลัง NAS…</p>
+                <p className="text-sm text-fg-muted">ครั้งแรกอาจใช้เวลาสักครู่</p>
+              </div>
+            ) : ownGenerationNotArchived ? (
+              <div className={cx(cardClass, 'p-10 text-center')}>
+                <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-surface-2 text-fg-muted" aria-hidden>
+                  <FolderTree className="h-6 w-6" />
+                </span>
+                <p className="mt-3 text-base font-bold text-fg">เชื่อมต่อคลังภาพ NAS ไม่ได้ตอนนี้</p>
+                <p className="mt-1 text-sm text-fg-muted">คลังภาพทำเนียบรุ่นอยู่บน NAS ของสาขา ถ้าเชื่อมต่อไม่ได้ชั่วคราวจะยังไม่เห็นรายชื่อรุ่น</p>
+                <button type="button" onClick={retryCatalog} className={cx(buttonClass('primary', 'md'), 'mt-4')}>
+                  <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden />
+                  ลองเชื่อมต่อใหม่
+                </button>
               </div>
             ) : (
               <>
-            {/* Filter Bar Header */}
-            <div className="rounded-[28px] border border-slate-200/90 bg-white p-5 shadow-card space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-semibold text-slate-400">โฟลเดอร์:</span>
-                    <span className="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">
-                      <Folder className="h-3.5 w-3.5" aria-hidden /> {archiveRangeLabel}
+            {/* Filter Bar Header — ชื่อโฟลเดอร์ที่เปิดอยู่ + ป้ายสรุป (จำนวนภาพ / รหัส / สถานะล็อก) */}
+            <div className={cx(cardClass, 'space-y-4 p-4 sm:p-5')}>
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  {isCurrentGenUnlocked ? (
+                    <IconTile icon={FolderOpen} tone="emerald" size="lg" />
+                  ) : (
+                    <span
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border-2 border-dashed border-control bg-surface-2 text-fg-muted"
+                      aria-hidden
+                    >
+                      <Lock className="h-6 w-6" />
                     </span>
-                    <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-                    <span className="inline-flex items-center gap-1 rounded-xl bg-indigo-50 px-2.5 py-1 text-xs font-extrabold text-indigo-700 border border-indigo-100">
-                      <Folder className="h-3.5 w-3.5" aria-hidden /> {selectedGen} ({activeGenObj?.yearLabel})
-                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-1 text-xs text-fg-muted">
+                      <span>โฟลเดอร์:</span>
+                      <span>{archiveRangeLabel}</span>
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                    </p>
+                    <h2 className="text-lg font-bold leading-snug text-fg">
+                      {selectedGen} <span className="font-semibold text-fg-muted">({activeGenObj?.yearLabel})</span>
+                    </h2>
                   </div>
-                  <p className="text-xs text-slate-500 mt-1">
-                    พบภาพถ่าย: <span className="font-bold text-indigo-600">{filteredPhotos.length}</span> ภาพ · รหัส: <span className="font-mono font-bold text-slate-700">{activeGenObj?.year}04101301...</span> · สถานะ:{' '}
-                    <span className="inline-flex items-center gap-1 align-top">
-                      {isCurrentGenUnlocked ? (
-                        <><Unlock className="h-3.5 w-3.5 text-emerald-500" aria-hidden /> ปลดล็อกแล้ว</>
-                      ) : (
-                        <><Lock className="h-3.5 w-3.5" aria-hidden /> {activeHasQuestion ? 'ล็อกอยู่ (ต้องตอบคำถาม)' : 'ล็อกอยู่ (ยังไม่มีคำถาม)'}</>
-                      )}
-                    </span>
-                  </p>
                 </div>
 
                 {/* Filter Mode Switcher: By Gen / By Year — เฉพาะ admin (สมาชิกเลือกรุ่นจาก sidebar ซึ่งมีครบทุกรุ่นแล้ว) */}
                 {isAdmin && (
-                  <div className="flex items-center gap-2">
-                    <div className="flex rounded-xl bg-slate-100 p-1 border border-slate-200/80">
-                      <button
-                        onClick={() => setFilterMode('generation')}
-                        className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                          filterMode === 'generation' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-500'
-                        }`}
-                      >
-                        กรองตามรุ่น
-                      </button>
-                      <button
-                        onClick={() => setFilterMode('year')}
-                        className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                          filterMode === 'year' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-500'
-                        }`}
-                      >
-                        กรองตามปี พ.ศ.
-                      </button>
-                    </div>
+                  <div className="inline-flex shrink-0 gap-1 rounded-full border border-line bg-surface p-1" role="group" aria-label="โหมดกรอง">
+                    <button
+                      onClick={() => setFilterMode('generation')}
+                      aria-pressed={filterMode === 'generation'}
+                      className={pillClass(filterMode === 'generation')}
+                    >
+                      กรองตามรุ่น
+                    </button>
+                    <button
+                      onClick={() => setFilterMode('year')}
+                      aria-pressed={filterMode === 'year'}
+                      className={pillClass(filterMode === 'year')}
+                    >
+                      กรองตามปี พ.ศ.
+                    </button>
                   </div>
                 )}
               </div>
 
-              {/* Search Inputs (Name, Full ID, 3-digit Code) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-100">
+              {/* ป้ายสรุป — สถานะบอกด้วยไอคอน + ข้อความ (ไม่ใช้สีอย่างเดียว) */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge className="whitespace-nowrap">
+                  <ImageIcon className="h-3.5 w-3.5" aria-hidden />
+                  พบภาพถ่าย <span className="font-semibold tabular-nums text-fg">{filteredPhotos.length}</span> ภาพ
+                </Badge>
+                <Badge className="whitespace-nowrap">
+                  รหัส: <span className="font-mono text-fg">{activeGenObj?.year}04101301...</span>
+                </Badge>
+                {isCurrentGenUnlocked ? (
+                  <Badge tone="success" className="whitespace-nowrap font-semibold">
+                    <Unlock className="h-3.5 w-3.5" aria-hidden /> ปลดล็อกแล้ว
+                  </Badge>
+                ) : (
+                  <Badge tone="neutral" className="whitespace-nowrap font-semibold">
+                    <Lock className="h-3.5 w-3.5" aria-hidden />
+                    {activeHasQuestion ? 'ล็อกอยู่ (ต้องตอบคำถาม)' : 'ล็อกอยู่ (ยังไม่มีคำถาม)'}
+                  </Badge>
+                )}
+              </div>
+
+              {/* Search Inputs (Name, Full ID, 3-digit Code) — วางคู่กันเมื่อคอลัมน์กว้างพอ */}
+              <div className="grid grid-cols-1 gap-3 border-t border-line pt-4 @2xl:grid-cols-2">
                 <div className="relative">
-                  <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" aria-hidden />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="ค้นหาชื่อไฟล์ หรือรหัสนักศึกษา (5704101301)..."
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-xs text-slate-800 focus:border-indigo-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-100 transition-all"
+                    className={`${inputClass} pl-10`}
                   />
                 </div>
 
                 <div className="relative">
-                  <UserCheck className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-purple-400" />
+                  <UserCheck className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" aria-hidden />
                   <input
                     type="text"
                     value={codeFilter}
                     onChange={(e) => setCodeFilter(e.target.value)}
                     placeholder="ค้นหาด้วยรหัส 3 ตัวท้าย (เช่น 301, 305)..."
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-xs text-slate-800 focus:border-purple-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-100 transition-all"
+                    className={`${inputClass} pl-10`}
                   />
                 </div>
               </div>
 
               {/* Quick Year Badges if filterMode === 'year' */}
               {filterMode === 'year' && (
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none pt-2 border-t border-slate-100">
-                  <span className="text-xs font-bold text-slate-400 mr-1 flex items-center gap-1">
-                    <Calendar className="h-3.5 w-3.5" /> เลือกปี:
+                <div className="flex items-center gap-1.5 overflow-x-auto border-t border-line pb-1 pt-3">
+                  <span className="mr-1 flex shrink-0 items-center gap-1 text-sm text-fg-muted">
+                    <Calendar className="h-4 w-4" aria-hidden /> เลือกปี:
                   </span>
                   <button
                     onClick={() => setSelectedYear('all')}
-                    className={`shrink-0 rounded-xl px-3 py-1 text-xs font-bold transition-all cursor-pointer ${
-                      selectedYear === 'all' ? 'bg-slate-900 text-white shadow-xs' : 'bg-slate-50 text-slate-600 border border-slate-200'
-                    }`}
+                    aria-pressed={selectedYear === 'all'}
+                    className={pillClass(selectedYear === 'all', selectedYear === 'all' ? undefined : 'border border-line')}
                   >
                     ทุกปี
                   </button>
@@ -613,11 +694,8 @@ export function GalleryGrid({
                         const matchedGen = generationsSummary.find((g) => g.year === yr);
                         if (matchedGen) setSelectedGen(matchedGen.generationLabel);
                       }}
-                      className={`shrink-0 rounded-xl px-3 py-1 text-xs font-bold transition-all cursor-pointer ${
-                        selectedYear === yr
-                          ? 'bg-indigo-600 text-white shadow-xs'
-                          : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200'
-                      }`}
+                      aria-pressed={selectedYear === yr}
+                      className={pillClass(selectedYear === yr, selectedYear === yr ? undefined : 'border border-line')}
                     >
                       ปี 25{yr} (รุ่น {yr - 37})
                     </button>
@@ -628,24 +706,17 @@ export function GalleryGrid({
 
             {/* ─── Head ของรุ่นนี้ / แอดมิน: ตั้งคำถามปลดล็อก ── รุ่นที่ไม่มี Head หรือไม่มีใครเข้ามาใช้งาน แอดมินตั้งแทนได้ */}
             {canManageQuiz && quizManage && (
-              <div
-                className={`flex flex-col gap-3 rounded-[24px] border p-4 sm:flex-row sm:items-center sm:justify-between ${
-                  quizManage.count ? 'border-indigo-100 bg-indigo-50/60' : 'border-amber-200 bg-amber-50/70'
-                }`}
-              >
-                <div className="flex items-start gap-3">
-                  <div
-                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white shadow-2xs ${
-                      quizManage.count ? 'text-indigo-600' : 'text-amber-600'
-                    }`}
-                  >
-                    <KeyRound className="h-5 w-5" aria-hidden />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-slate-900">
-                      คำถามปลดล็อก{selectedGen} · ตั้งแล้ว {quizManage.count}/5 ข้อ
+              <div className={cx(cardClass, 'flex flex-wrap items-center justify-between gap-3 p-4')}>
+                <div className="flex min-w-0 flex-1 basis-64 items-start gap-3">
+                  <IconTile icon={KeyRound} tone={quizManage.count ? 'brand' : 'amber'} size="md" />
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-fg">
+                      <span>คำถามปลดล็อก{selectedGen}</span>
+                      <Badge tone={quizManage.count ? 'primary' : 'warning'} className="tabular-nums">
+                        ตั้งแล้ว {quizManage.count}/5 ข้อ
+                      </Badge>
                     </p>
-                    <p className="text-xs text-slate-600">
+                    <p className="mt-0.5 text-sm text-fg-muted">
                       {quizManage.count
                         ? `${isAdmin ? 'แอดมิน' : 'คุณเป็น Head'} — สมาชิกแต่ละคนได้สุ่ม 1 ข้อ ต้องตอบถูกก่อนดูภาพ`
                         : `ยังไม่มีคำถาม สมาชิกจึงเปิดดูรุ่นนี้ไม่ได้${
@@ -657,9 +728,7 @@ export function GalleryGrid({
                 <button
                   type="button"
                   onClick={() => setQuizEditorOpen(true)}
-                  className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow-xs cursor-pointer ${
-                    quizManage.count ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-amber-500 hover:bg-amber-600'
-                  }`}
+                  className={buttonClass('primary', 'md', 'shrink-0')}
                 >
                   <PencilLine className="h-4 w-4" aria-hidden />
                   {quizManage.count ? 'แก้คำถาม' : 'ตั้งคำถาม'}
@@ -670,16 +739,19 @@ export function GalleryGrid({
             {/* ─── LOCKED STATE: Generation Unlock Quiz Card ───────────────── */}
             {!isCurrentGenUnlocked && activeGenObj && !activeHasQuestion && (
               // รุ่นที่ยังไม่มีคำถาม: ปลดล็อกไม่ได้จนกว่า Head/แอดมินจะตั้ง (ไม่มีช่องตอบ — ตอบไปก็ไม่มีคำตอบให้เทียบ)
-              <div className="rounded-[32px] border-2 border-slate-200 bg-slate-50 p-6 sm:p-7 shadow-xs">
-                <div className="flex items-start gap-3.5">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-slate-400 border border-slate-200">
-                    <Lock className="h-6 w-6" aria-hidden />
-                  </div>
-                  <div>
-                    <h3 className="text-base sm:text-lg font-bold text-slate-900">
+              <div className={cx(cardClass, 'p-5 sm:p-6')}>
+                <div className="flex items-start gap-3">
+                  <span
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] border-2 border-dashed border-control bg-surface-2 text-fg-muted"
+                    aria-hidden
+                  >
+                    <Lock className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-lg font-bold text-fg">
                       ทำเนียบ{selectedGen} ({activeGenObj.yearLabel}) ยังเปิดดูไม่ได้
                     </h3>
-                    <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                    <p className="mt-1 text-sm text-fg-muted">
                       {canManageQuiz
                         ? 'รุ่นนี้ยังไม่ได้ตั้งคำถามปลดล็อก กดปุ่ม "ตั้งคำถาม" ด้านบนได้เลย'
                         : 'รุ่นนี้ยังไม่ได้ตั้งคำถามปลดล็อก ต้องรอ Head ของรุ่นหรือผู้ดูแลระบบตั้งคำถามก่อน'}
@@ -690,16 +762,16 @@ export function GalleryGrid({
             )}
 
             {!isCurrentGenUnlocked && activeGenObj && activeHasQuestion && (
-              <div className="rounded-[32px] border-2 border-amber-200 bg-gradient-to-br from-amber-50/80 via-white to-amber-50/40 p-6 sm:p-7 shadow-md space-y-4">
-                <div className="flex items-start gap-3.5">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-600 border border-amber-200 shadow-xs">
-                    <KeyRound className="h-6 w-6" />
-                  </div>
-                  <div>
-                    <h3 className="text-base sm:text-lg font-bold text-slate-900">
+              <div className={cx(cardClass, 'relative isolate space-y-4 overflow-hidden p-5 sm:p-6')}>
+                {/* แสงฟุ้งมุมการ์ด — ตกแต่งอย่างเดียว */}
+                <span className="pointer-events-none absolute -right-14 -top-16 -z-10 h-44 w-44 rounded-full bg-[#D97706]/15 blur-2xl" aria-hidden />
+                <div className="flex items-start gap-3">
+                  <IconTile icon={KeyRound} tone="amber" size="md" />
+                  <div className="min-w-0">
+                    <h3 className="text-lg font-bold text-fg">
                       ตอบคำถามเพื่อดูภาพทำเนียบ{selectedGen} ({activeGenObj.yearLabel})
                     </h3>
-                    <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                    <p className="mt-1 text-sm text-fg-muted">
                       ภาพทำเนียบเปิดให้คนที่ตอบคำถามประจำรุ่นถูกเท่านั้น
                       {/* 10 = OWN_GENERATION_UNLOCK_POINTS ใน gallery.service.ts (ไฟล์ฝั่ง server import มาที่นี่ไม่ได้) */}
                       {isOwnGen && ' ปลดล็อกรุ่นของคุณได้ +10 แต้ม'}
@@ -707,45 +779,48 @@ export function GalleryGrid({
                   </div>
                 </div>
 
-                <div className="rounded-2xl bg-white border border-amber-200/80 p-4 space-y-3 shadow-2xs">
-                  <p className="text-sm font-bold text-amber-900 flex items-center gap-1.5">
-                    <CircleHelp className="h-4 w-4 shrink-0" aria-hidden />
-                    <span>คำถามประจำรุ่น:</span>
-                    <span className="text-slate-800">{activeQuiz}</span>
+                {/* คำถาม + ช่องตอบ — คั่นด้วยเส้น ไม่ซ้อนกล่องในการ์ด */}
+                <div className="space-y-3 border-t border-line pt-4">
+                  <p className="flex items-start gap-2 text-base text-fg">
+                    <CircleHelp className="mt-1 h-4 w-4 shrink-0 text-fg-muted" aria-hidden />
+                    <span>
+                      <span className="text-fg-muted">คำถามประจำรุ่น:</span>{' '}
+                      <span className="font-medium">{activeQuiz}</span>
+                    </span>
                   </p>
 
-                  <div className="flex flex-col sm:flex-row gap-2.5">
+                  <div className="flex flex-col gap-2 @lg:flex-row">
                     <input
                       type="text"
                       value={genQuizAnswer}
                       onChange={(e) => setGenQuizAnswer(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && handleUnlockGeneration()}
                       placeholder="พิมพ์คำตอบของคุณที่นี่..."
-                      className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 focus:border-amber-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-100"
+                      className={`${inputClass} @lg:flex-1`}
                     />
                     <button
                       type="button"
                       disabled={!genQuizAnswer.trim() || genUnlocking}
                       onClick={handleUnlockGeneration}
-                      className={`inline-flex items-center justify-center gap-2 rounded-xl px-6 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs transition-all cursor-pointer disabled:opacity-50 ${
+                      className={
                         genUnlockSuccess
-                          ? 'bg-emerald-600'
-                          : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:opacity-90 active:scale-95'
-                      }`}
+                          ? 'inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-success px-5 text-sm font-semibold text-white disabled:cursor-not-allowed'
+                          : buttonClass('primary', 'md', 'shrink-0')
+                      }
                     >
                       {genUnlocking ? (
                         <>
-                          <span className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin" />
+                          <span className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin" aria-hidden />
                           <span>กำลังตรวจสอบ...</span>
                         </>
                       ) : genUnlockSuccess ? (
                         <>
-                          <CheckCircle2 className="h-4 w-4" />
+                          <CheckCircle2 className="h-4 w-4" aria-hidden />
                           <span>ปลดล็อกแล้ว{genUnlockPoints > 0 ? ` (+${genUnlockPoints} แต้ม)` : ''}</span>
                         </>
                       ) : (
                         <>
-                          <Unlock className="h-4 w-4" />
+                          <Unlock className="h-4 w-4" aria-hidden />
                           <span>ปลดล็อกทำเนียบรุ่น{isOwnGen ? ' (+10 แต้ม)' : ''}</span>
                         </>
                       )}
@@ -755,83 +830,80 @@ export function GalleryGrid({
               </div>
             )}
 
-            {/* ─── PHOTOS GRID (ครั้งละ 20 รูป) ── */}
-            <div className="grid gap-5 grid-cols-2 sm:grid-cols-3 xl:grid-cols-4">
+            {/* ─── PHOTOS GRID (ครั้งละ 20 รูป) — จำนวนคอลัมน์ตามความกว้างคอลัมน์ขวา (@container) ── */}
+            <div className="grid grid-cols-2 gap-4 @xl:grid-cols-3 @3xl:grid-cols-4 @5xl:grid-cols-5">
               {paginatedPhotos.length === 0 ? (
-                <div className="col-span-full rounded-[28px] border border-slate-100 bg-white p-12 text-center">
-                  <ImageIcon className="mx-auto h-10 w-10 text-slate-300" />
-                  <p className="mt-3 text-sm font-medium text-slate-500">ไม่พบรูปภาพตามเงื่อนไขที่ค้นหา</p>
-                  <p className="text-xs text-slate-400 mt-1">ลองล้างคำค้นหาหรือเลือกรุ่น/ปีอื่น</p>
+                <div className={cx(cardClass, 'col-span-full p-10 text-center')}>
+                  <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-surface-2 text-fg-muted" aria-hidden>
+                    <Search className="h-6 w-6" />
+                  </span>
+                  <p className="mt-3 text-base font-bold text-fg">ไม่พบรูปภาพตามเงื่อนไขที่ค้นหา</p>
+                  <p className="mt-1 text-sm text-fg-muted">ลองล้างคำค้นหาหรือเลือกรุ่น/ปีอื่น</p>
                 </div>
               ) : (
                 paginatedPhotos.map((photo) => {
-                  return (
-                    <div
-                      key={photo.id}
-                      className="group rounded-[24px] border border-slate-200/90 bg-white p-3.5 shadow-card hover:shadow-lg hover:border-indigo-200 transition-all flex flex-col justify-between"
-                    >
-                      <div>
-                        {/* Photo Display */}
-                        <div
-                          onClick={() => {
-                            if (isCurrentGenUnlocked) {
-                              setLightbox({
-                                title: `${photo.generationLabel} (${photo.yearLabel})`,
-                                subtitle: `ทำเนียบรุ่นภาควิชาวิทยาการคอมพิวเตอร์ แม่โจ้`,
-                                year: photo.year,
-                                image: photo.photoUrl,
-                                path: photo.isPlaceholder ? undefined : photo.rawPath,
-                              });
-                            }
-                          }}
-                          className={`relative aspect-[3/4] w-full rounded-xl overflow-hidden bg-slate-100 ${
-                            isCurrentGenUnlocked ? 'cursor-zoom-in group-hover:scale-[1.02] transition-transform' : ''
-                          }`}
-                        >
-                          {/* รุ่นที่ยังไม่ปลดล็อก server ไม่ส่งรูปให้ (nas-access.service) — แสดงพื้นหลังแทน ไม่โหลดรูปจริงมาเบลอ */}
-                          {isCurrentGenUnlocked ? (
-                            <img
-                              src={photo.photoUrl}
-                              alt={`${photo.generationLabel} ${photo.yearLabel}`}
-                              className="h-full w-full object-cover transition-all duration-300 hover:scale-105"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(
-                                  photo.generationLabel
-                                )}&background=6366f1&color=fff`;
-                              }}
-                            />
-                          ) : (
-                            <div className="h-full w-full bg-gradient-to-br from-slate-200 via-indigo-100 to-slate-300" />
-                          )}
-
-                          {/* Lock Overlay if not unlocked */}
-                          {!isCurrentGenUnlocked && (
-                            <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-slate-900/30 backdrop-blur-[2px]">
-                              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20 backdrop-blur-md border border-white/30 text-white shadow-md">
-                                <Lock className="h-4 w-4" />
-                              </div>
-                              <span className="rounded-full bg-black/60 px-2.5 py-0.5 text-xs font-semibold text-white">
-                                {activeHasQuestion ? 'ตอบคำถามเพื่อดู' : 'ยังเปิดดูไม่ได้'}
-                              </span>
-                            </div>
-                          )}
-
-                          {/* Unlocked Eye Hover Icon */}
-                          {isCurrentGenUnlocked && (
-                            <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center">
-                              <Eye className="h-6 w-6 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
-                            </div>
-                          )}
+                  // รุ่นที่ยังไม่ปลดล็อก server ไม่ส่งรูปให้ (nas-access.service) — แสดงพื้นหลังแทน ไม่โหลดรูปจริงมาเบลอ
+                  if (!isCurrentGenUnlocked) {
+                    return (
+                      <div key={photo.id} className={cx(cardClass, 'flex flex-col p-2')}>
+                        {/* Lock placeholder — อยู่บนพื้น surface-2 (ไม่มีรูป) บอกสถานะด้วยไอคอน + ข้อความ */}
+                        <div className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-[10px] bg-surface-2 px-2 text-center text-fg-muted">
+                          <span
+                            className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-dashed border-control"
+                            aria-hidden
+                          >
+                            <Lock className="h-5 w-5" />
+                          </span>
+                          <span className="text-xs font-medium">
+                            {activeHasQuestion ? 'ตอบคำถามเพื่อดู' : 'ยังเปิดดูไม่ได้'}
+                          </span>
                         </div>
-
-                        {/* Generation and Year info ONLY */}
-                        <div className="mt-2.5 text-center">
-                          <h4 className="font-bold text-slate-900 text-xs sm:text-sm">
-                            {photo.generationLabel} · {photo.yearLabel}
-                          </h4>
-                        </div>
+                        <h4 className="px-1 pb-0.5 pt-2 text-center text-sm font-semibold text-fg">
+                          {photo.generationLabel} · {photo.yearLabel}
+                        </h4>
                       </div>
-                    </div>
+                    );
+                  }
+                  // ปลดล็อกแล้ว: ทั้งการ์ด (โพลารอยด์) เป็นปุ่มเปิดดูภาพใหญ่ — กดด้วยคีย์บอร์ดได้
+                  return (
+                    <button
+                      key={photo.id}
+                      type="button"
+                      aria-label={`ดูรูป ${photo.generationLabel} (${photo.yearLabel})`}
+                      onClick={() => {
+                        setLightbox({
+                          title: `${photo.generationLabel} (${photo.yearLabel})`,
+                          subtitle: `ทำเนียบรุ่นภาควิชาวิทยาการคอมพิวเตอร์ แม่โจ้`,
+                          year: photo.year,
+                          image: photo.photoUrl,
+                          path: photo.isPlaceholder ? undefined : photo.rawPath,
+                        });
+                      }}
+                      className={cx(cardClass, cardInteractiveClass, 'group flex cursor-zoom-in flex-col p-2 text-left')}
+                    >
+                      <span className="relative block aspect-[3/4] w-full overflow-hidden rounded-[10px] bg-surface-2">
+                        <img
+                          src={photo.photoUrl}
+                          alt={`${photo.generationLabel} ${photo.yearLabel}`}
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src = `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                              photo.generationLabel
+                            )}&background=2563eb&color=fff`;
+                          }}
+                        />
+                        {/* Eye Hover Icon (scrim บนรูป) */}
+                        <span
+                          className="absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover:bg-black/20 group-focus-visible:bg-black/20"
+                          aria-hidden
+                        >
+                          <Eye className="h-6 w-6 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+                        </span>
+                      </span>
+                      <span className="block px-1 pb-0.5 pt-2 text-center text-sm font-semibold text-fg">
+                        {photo.generationLabel} · {photo.yearLabel}
+                      </span>
+                    </button>
                   );
                 })
               )}
@@ -839,17 +911,17 @@ export function GalleryGrid({
 
             {/* ─── PAGINATION CONTROLS (ครั้งละ 20 รูป) ──────────────────── */}
             {totalPhotosCount > PAGE_SIZE && (
-              <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4 rounded-2xl bg-white border border-slate-200/90 p-4 shadow-2xs">
-                <p className="text-xs sm:text-sm font-medium text-slate-500">
+              <nav aria-label="เลือกหน้ารูปภาพ" className={cx(cardClass, 'flex flex-col items-center justify-between gap-3 p-4 @2xl:flex-row')}>
+                <p className="text-sm text-fg-muted">
                   แสดงรูปที่{' '}
-                  <span className="font-bold text-indigo-600">
+                  <span className="font-semibold tabular-nums text-fg">
                     {(currentPage - 1) * PAGE_SIZE + 1} -{' '}
                     {Math.min(currentPage * PAGE_SIZE, totalPhotosCount)}
                   </span>{' '}
-                  จากทั้งหมด <span className="font-bold text-slate-800">{totalPhotosCount}</span> รูป (ครั้งละ 20 รูป)
+                  จากทั้งหมด <span className="font-semibold tabular-nums text-fg">{totalPhotosCount}</span> รูป (ครั้งละ 20 รูป)
                 </p>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
                   <button
                     type="button"
                     disabled={currentPage <= 1}
@@ -857,7 +929,7 @@ export function GalleryGrid({
                       setCurrentPage((p) => Math.max(1, p - 1));
                       window.scrollTo({ top: 380, behavior: 'smooth' });
                     }}
-                    className="rounded-xl border border-slate-200 px-3.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
+                    className={buttonClass('secondary', 'sm', 'whitespace-nowrap')}
                   >
                     ← ก่อนหน้า
                   </button>
@@ -870,7 +942,7 @@ export function GalleryGrid({
                         return (
                           <Fragment key={pageNum}>
                             {prev && pageNum - prev > 1 && (
-                              <span className="px-1 text-slate-400 text-xs">...</span>
+                              <span className="px-1 text-sm text-fg-muted" aria-hidden>...</span>
                             )}
                             <button
                               type="button"
@@ -878,11 +950,14 @@ export function GalleryGrid({
                                 setCurrentPage(pageNum);
                                 window.scrollTo({ top: 380, behavior: 'smooth' });
                               }}
-                              className={`h-8 w-8 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                              aria-current={currentPage === pageNum ? 'page' : undefined}
+                              aria-label={`หน้า ${pageNum}`}
+                              className={cx(
+                                'h-9 min-w-9 rounded-full px-2 text-sm tabular-nums transition-[background-color,box-shadow,color]',
                                 currentPage === pageNum
-                                  ? 'bg-indigo-600 text-white shadow-xs'
-                                  : 'text-slate-700 hover:bg-slate-100'
-                              }`}
+                                  ? 'bg-brand font-semibold text-on-primary shadow-glow-sm'
+                                  : 'font-medium text-fg-muted hover:bg-surface-2 hover:text-fg',
+                              )}
                             >
                               {pageNum}
                             </button>
@@ -898,12 +973,12 @@ export function GalleryGrid({
                       setCurrentPage((p) => Math.min(totalPages, p + 1));
                       window.scrollTo({ top: 380, behavior: 'smooth' });
                     }}
-                    className="rounded-xl border border-slate-200 px-3.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
+                    className={buttonClass('secondary', 'sm', 'whitespace-nowrap')}
                   >
                     ถัดไป →
                   </button>
                 </div>
-              </div>
+              </nav>
             )}
               </>
             )}

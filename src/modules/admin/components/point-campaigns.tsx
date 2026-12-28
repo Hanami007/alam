@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { CalendarClock, Coins, Gift, Info, Loader2, Users } from 'lucide-react';
+import { CalendarClock, Coins, Gift, Info, Loader2, Users, XCircle } from 'lucide-react';
+import { Badge, Button, IconTile, SectionHeader, cardClass, cx, inputClass, type BadgeTone } from '@/components/ui/primitives';
 import { useAdminFeedback } from './admin-feedback';
 
 /**
@@ -23,10 +24,10 @@ interface Campaign {
   state: 'active' | 'ended' | 'cancelled';
 }
 
-const STATE_BADGE: Record<Campaign['state'], { label: string; cls: string }> = {
-  active: { label: 'กำลังแจก', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700' },
-  ended: { label: 'สิ้นสุดแล้ว', cls: 'border-slate-200 bg-slate-50 text-slate-500' },
-  cancelled: { label: 'หยุดแล้ว', cls: 'border-rose-200 bg-rose-50 text-rose-600' },
+const STATE_BADGE: Record<Campaign['state'], { label: string; tone: BadgeTone }> = {
+  active: { label: 'กำลังแจก', tone: 'success' },
+  ended: { label: 'สิ้นสุดแล้ว', tone: 'neutral' },
+  cancelled: { label: 'หยุดแล้ว', tone: 'danger' },
 };
 
 /** วันที่ (YYYY-MM-DD) ตามเวลาไทย บวก n วัน */
@@ -134,19 +135,14 @@ export function PointCampaigns() {
     }
   }
 
-  const inputCls =
-    'w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100';
-
   return (
     <div className="space-y-6">
-      <section className="space-y-5 rounded-[28px] border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
+      <section className={cx(cardClass, 'space-y-5 p-4 sm:p-5')}>
         <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
-            <Gift className="h-5 w-5" />
-          </span>
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">แจกแต้มให้สมาชิก</h2>
-            <p className="text-xs text-slate-500">
+          <IconTile icon={Gift} tone="emerald" size="md" />
+          <div className="min-w-0 space-y-0.5">
+            <h2 className="text-lg font-bold text-fg">แจกแต้มให้สมาชิก</h2>
+            <p className="text-sm text-fg-muted">
               แจกทันทีให้สมาชิกที่อนุมัติแล้วทุกคน และคนที่ได้รับอนุมัติก่อนวันสิ้นสุดจะได้อัตโนมัติ · คนละครั้งต่อรอบ
             </p>
           </div>
@@ -154,11 +150,11 @@ export function PointCampaigns() {
 
         <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
           <label className="grid gap-1.5 sm:col-span-2">
-            <span className="text-xs font-bold text-slate-600">ชื่อรอบแจก (ขึ้นในแจ้งเตือน)</span>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} className={inputCls} />
+            <span className="text-sm font-medium text-fg">ชื่อรอบแจก (ขึ้นในแจ้งเตือน)</span>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} className={inputClass} />
           </label>
           <label className="grid gap-1.5">
-            <span className="text-xs font-bold text-slate-600">แต้มต่อคน</span>
+            <span className="text-sm font-medium text-fg">แต้มต่อคน</span>
             <div className="relative">
               <input
                 type="number"
@@ -167,86 +163,100 @@ export function PointCampaigns() {
                 max={500}
                 value={points}
                 onChange={(e) => setPoints(e.target.value)}
-                className={`${inputCls} pr-12 tabular-nums`}
+                aria-invalid={!pointsValid}
+                className={`${inputClass} pr-12 tabular-nums`}
               />
-              <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-slate-400">แต้ม</span>
+              <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-fg-muted">แต้ม</span>
             </div>
-            {!pointsValid && <span className="text-[11px] text-rose-600">ใส่จำนวนเต็ม 1–500</span>}
+            {!pointsValid && (
+              <span className="flex items-center gap-1 text-xs text-danger-fg">
+                <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                ใส่จำนวนเต็ม 1–500
+              </span>
+            )}
           </label>
           <label className="grid gap-1.5">
-            <span className="text-xs font-bold text-slate-600">สมาชิกใหม่ได้ถ้าอนุมัติก่อนสิ้นวันที่</span>
-            <input type="date" value={endDate} min={minDate} onChange={(e) => setEndDate(e.target.value)} className={inputCls} />
+            <span className="text-sm font-medium text-fg">สมาชิกใหม่ได้ถ้าอนุมัติก่อนสิ้นวันที่</span>
+            <input type="date" value={endDate} min={minDate} onChange={(e) => setEndDate(e.target.value)} className={inputClass} />
           </label>
           <label className="grid gap-1.5 sm:col-span-2">
-            <span className="text-xs font-bold text-slate-600">ข้อความแจ้งเตือน (ไม่บังคับ)</span>
-            <textarea value={message} onChange={(e) => setMessage(e.target.value)} maxLength={300} rows={2} className={`${inputCls} resize-none`} />
+            <span className="text-sm font-medium text-fg">ข้อความแจ้งเตือน (ไม่บังคับ)</span>
+            <textarea
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              maxLength={300}
+              rows={2}
+              className={cx(inputClass, 'min-h-24 resize-none py-2.5')}
+            />
           </label>
 
-          <div className="flex flex-col gap-3 rounded-2xl bg-slate-50 p-4 sm:col-span-2 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-2 text-xs text-slate-600">
-              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+          {/* สรุปก่อนกดแจก — แยกด้วยเส้น ไม่ซ้อนกล่องในการ์ด */}
+          <div className="flex flex-col gap-3 border-t border-line pt-4 sm:col-span-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2 text-sm text-fg-muted">
+              <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <span>
-                ได้ทันที <b className="text-slate-900">{eligibleNow?.toLocaleString() ?? '–'} คน</b>
+                ได้ทันที <b className="font-semibold text-fg tabular-nums">{eligibleNow?.toLocaleString() ?? '–'} คน</b>
                 {pointsValid && eligibleNow != null && (
-                  <> · รวม <b className="text-slate-900">{(eligibleNow * pointsNum).toLocaleString()} แต้ม</b></>
+                  <> · รวม <b className="font-semibold text-fg tabular-nums">{(eligibleNow * pointsNum).toLocaleString()} แต้ม</b></>
                 )}
                 {' '}· แต้มแจกใช้ในเมนูละลายแต้มได้ แต่ไม่นับเป็นแต้มสะสม
               </span>
             </div>
-            <button
-              type="submit"
-              disabled={!canSubmit}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-indigo-700 active:scale-95 disabled:opacity-50 cursor-pointer"
-            >
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Gift className="h-4 w-4" />} แจกแต้ม
-            </button>
+            <Button type="submit" disabled={!canSubmit} className="shrink-0 whitespace-nowrap">
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Gift className="h-4 w-4" aria-hidden />} แจกแต้ม
+            </Button>
           </div>
         </form>
       </section>
 
-      <section className="space-y-4 rounded-[28px] border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
-        <h3 className="text-base font-bold text-slate-900">รอบแจกที่ผ่านมา</h3>
+      <section className={cx(cardClass, 'space-y-4 p-4 sm:p-5')}>
+        <SectionHeader title="รอบแจกที่ผ่านมา" icon={CalendarClock} tone="blue" />
         {campaigns === null ? (
-          <div className="h-20 animate-pulse rounded-2xl bg-slate-100" />
+          <div className="h-20 animate-pulse rounded-control bg-line" />
         ) : campaigns.length === 0 ? (
-          <p className="rounded-2xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-400">ยังไม่เคยแจกแต้ม</p>
+          <p className="px-4 py-8 text-center text-sm text-fg-muted">ยังไม่เคยแจกแต้ม</p>
         ) : (
-          <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200">
+          <ul className="-mx-4 divide-y divide-line border-t border-line sm:-mx-5">
             {campaigns.map((c) => (
-              <li key={c.id} className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+              <li
+                key={c.id}
+                className="grid gap-3 px-4 py-3 transition-colors hover:bg-surface-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-5"
+              >
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="truncate text-sm font-bold text-slate-900">{c.title}</p>
-                    <span className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold ${STATE_BADGE[c.state].cls}`}>
+                    <p className="min-w-0 break-words text-sm font-medium text-fg">{c.title}</p>
+                    <Badge tone={STATE_BADGE[c.state].tone} className="whitespace-nowrap">
                       {STATE_BADGE[c.state].label}
-                    </span>
+                    </Badge>
                   </div>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
-                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                      <Coins className="h-3.5 w-3.5 text-amber-500" /> {c.points} แต้ม/คน
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
+                      <Coins className="h-3.5 w-3.5" aria-hidden /> {c.points} แต้ม/คน
                     </span>
-                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                      <Users className="h-3.5 w-3.5 text-slate-400" /> ได้แล้ว {c.grantedCount.toLocaleString()} คน ·{' '}
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
+                      <Users className="h-3.5 w-3.5" aria-hidden /> ได้แล้ว {c.grantedCount.toLocaleString()} คน ·{' '}
                       {c.grantedPoints.toLocaleString()} แต้ม
                     </span>
                     <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                      <CalendarClock className="h-3.5 w-3.5 text-slate-400" />
+                      <CalendarClock className="h-3.5 w-3.5" aria-hidden />
                       {c.state === 'cancelled' && c.cancelledAt ? `หยุดเมื่อ ${fmtDate(c.cancelledAt)}` : `ถึง ${fmtDate(c.endsAt)}`}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-xs text-fg-muted">
                     สร้างเมื่อ {fmtDate(c.createdAt)}
                     {c.createdByName ? ` โดย ${c.createdByName}` : ''}
                   </p>
                 </div>
                 {c.state === 'active' && (
-                  <button
+                  <Button
+                    variant="danger"
+                    size="sm"
                     onClick={() => cancel(c)}
                     disabled={busyId === c.id}
-                    className="justify-self-start whitespace-nowrap rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-600 transition hover:bg-rose-50 disabled:opacity-50 cursor-pointer sm:justify-self-end"
+                    className="justify-self-start whitespace-nowrap sm:justify-self-end"
                   >
                     {busyId === c.id ? 'กำลังหยุด…' : 'หยุดรอบแจก'}
-                  </button>
+                  </Button>
                 )}
               </li>
             ))}

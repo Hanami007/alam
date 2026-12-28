@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import * as THREE from 'three';
 import {
@@ -18,8 +18,6 @@ import {
   Map as MapIcon,
   House,
   BookOpen,
-  Link2,
-  MessageCircle,
   Copy,
   Check,
 } from 'lucide-react';
@@ -30,19 +28,17 @@ import {
 } from '@/lib/globe-data';
 import { getProvinceCoords } from '@/lib/thailand-province-coords';
 import { ModalPortal } from '@/components/ui/modal-portal';
+import { Badge, Button, IconTile, PageHeader, SectionHeader, TILE_TONE, cardClass, cx, type TileTone } from '@/components/ui/primitives';
+import { FacebookIcon, LineIcon, socialLinkClass } from '@/components/ui/brand-icons';
 import { facebookProfileUrl, lineAddFriendUrl } from '@/lib/contact-fields';
 
 // ─── Dynamic import (ssr: false) สำหรับ react-globe.gl ───────────────────────
 const ReactGlobe = dynamic(() => import('react-globe.gl').then((m) => m.default ?? m), {
   ssr: false,
   loading: () => (
-    <div className="flex flex-col items-center justify-center w-full h-full gap-4 bg-slate-950">
-      <div className="relative w-20 h-20">
-        <div className="absolute inset-0 rounded-full border-4 border-cyan-400/30 animate-ping" />
-        <div className="absolute inset-2 rounded-full border-4 border-indigo-500/50 animate-spin" style={{ animationDuration: '2s' }} />
-        <div className="absolute inset-4 rounded-full bg-indigo-950/60 backdrop-blur-sm" />
-      </div>
-      <p className="text-cyan-300 text-sm font-bold tracking-wider animate-pulse">กำลังโหลดแผนที่โลกสมจริง 3D & เขตแดนจังหวัด...</p>
+    <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-surface">
+      <div className="h-10 w-10 animate-spin rounded-full border-4 border-line border-t-primary" aria-hidden />
+      <p className="text-sm text-fg-muted">กำลังโหลดแผนที่โลกสมจริง 3D & เขตแดนจังหวัด...</p>
     </div>
   ),
 });
@@ -109,34 +105,132 @@ function transformCoords(
   return coords.map((c: any) => transformCoords(c, scale, origLng, origLat, targetLng, targetLat));
 }
 
+// ─── สีแผนที่ตามธีม (ใช้ร่วมกันทั้งลูกโลก 3D และแผนที่ 2D) ────────────────────
+// WebGL และ SVG fill ใช้ var(--token) ตรงๆ ไม่ได้ → อ่านค่า token จาก <html> ตอนรันจริง แล้วผสมเป็น hex
+// อ่านใหม่ทุกครั้งที่ class ของ <html> เปลี่ยน (สลับโหมดสว่าง/มืด) — ดู useMapPalette
+// ฐานแผนที่เป็นสีกลาง (ทะเล = --line) สีลิงก์ (--link ม่วงแบรนด์) ใช้แสดงข้อมูลอย่างเดียว:
+// ไล่ความเข้ม 3 ระดับตามจำนวนคน · พื้นที่ที่เลือก = --link เต็มสี + เส้นขอบสี --surface
+type MapPalette = {
+  /** ทะเล / พื้นลูกโลก */
+  sea: string;
+  /** แผ่นดินที่ยังไม่มีสมาชิก */
+  land: string;
+  /** เส้นเขตแดนของพื้นที่ที่ยังไม่มีสมาชิก */
+  border: string;
+  /** ผนังข้างของรูปทรง 3D */
+  side: string;
+  /** มีสมาชิก 1–2 คน */
+  tint1: string;
+  /** มีสมาชิก 3–4 คน · ประเทศที่มีสมาชิก */
+  tint2: string;
+  /** มีสมาชิก 5 คนขึ้นไป · ประเทศที่เลือกอยู่ */
+  tint3: string;
+  /** --link: พื้นที่ที่เลือก และเส้นขอบพื้นที่ที่มีสมาชิก */
+  accent: string;
+  /** --surface: เส้นขอบรอบพื้นที่ที่เลือก ให้ตัดกับสีรอบข้าง */
+  halo: string;
+  /** --fg: ผสมทับ 8% ตอนชี้เมาส์ (state layer) */
+  hoverLayer: string;
+};
+
+/** ค่าสำรองตอนอ่าน token ไม่ได้ (ฝั่งเซิร์ฟเวอร์) — สำเนาค่า :root ใน globals.css */
+const LIGHT_TOKEN_FALLBACK: Record<string, string> = {
+  '--surface': '#FFFFFF',
+  '--surface-2': '#F2F0FA',
+  '--line': '#E7E4F3',
+  '--control': '#8A86A8',
+  '--fg': '#14122B',
+  '--link': '#6D28D9',
+};
+
+function parseRgb(value: string): [number, number, number] | null {
+  const v = value.trim();
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v);
+  if (hex) {
+    const h = hex[1].length === 3 ? hex[1].replace(/./g, (c) => c + c) : hex[1];
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  const rgb = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(v);
+  return rgb ? [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] : null;
+}
+
+/** ผสมสี a ทับ b สัดส่วน t (0–1) แบบเดียวกับ color-mix(in srgb, a t%, b) — ได้ hex ที่ three.js อ่านได้ */
+function mixColor(a: string, b: string, t: number): string {
+  const ca = parseRgb(a);
+  const cb = parseRgb(b);
+  if (!ca || !cb) return a;
+  const channel = (i: number) => Math.round(ca[i] * t + cb[i] * (1 - t)).toString(16).padStart(2, '0');
+  return `#${channel(0)}${channel(1)}${channel(2)}`;
+}
+
+function buildMapPalette(dark: boolean): MapPalette {
+  const css = typeof document === 'undefined' ? null : getComputedStyle(document.documentElement);
+  // คืนค่าเป็น #rrggbb เสมอ (three.js อ่าน rgb() แบบเว้นวรรคไม่ได้)
+  const token = (name: string) => {
+    const v = css?.getPropertyValue(name).trim();
+    const value = v && parseRgb(v) ? v : LIGHT_TOKEN_FALLBACK[name];
+    return mixColor(value, value, 1);
+  };
+  const surface = token('--surface');
+  const line = token('--line');
+  const control = token('--control');
+  const link = token('--link');
+  // สว่าง: แผ่นดินขาวบนทะเลเทาอ่อน · มืด: แผ่นดินเทาบนทะเลที่เข้มกว่า (ทั้งคู่ตัดกับพื้นการ์ด bg-surface)
+  const land = dark ? mixColor(control, token('--surface-2'), 0.3) : surface;
+  const steps = dark ? [0.28, 0.46, 0.64] : [0.25, 0.45, 0.7];
+  return {
+    sea: line,
+    land,
+    border: mixColor(control, land, 0.5),
+    side: line,
+    tint1: mixColor(link, land, steps[0]),
+    tint2: mixColor(link, land, steps[1]),
+    tint3: mixColor(link, land, steps[2]),
+    accent: link,
+    halo: surface,
+    hoverLayer: token('--fg'),
+  };
+}
+
+function subscribeThemeClass(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  return () => observer.disconnect();
+}
+const readDarkTheme = () => document.documentElement.classList.contains('dark');
+const readDarkThemeOnServer = () => false;
+
+/** ชุดสีแผนที่ของธีมปัจจุบัน — คำนวณใหม่เมื่อ <html> ถูกสลับ class "dark" */
+function useMapPalette(): MapPalette {
+  const dark = useSyncExternalStore(subscribeThemeClass, readDarkTheme, readDarkThemeOnServer);
+  return useMemo(() => buildMapPalette(dark), [dark]);
+}
+
 // ─── 2D World Map (โหมดแผนที่แบนราบทั่วโลก + รายจังหวัดไทย) ──────────────────
-// สีและเส้นขอบใช้ชุดเดียวกับลูกโลก 3D (polygonCapColor / polygonStrokeColor ตอนซูมเข้าประเทศ)
+// ลูกโลก 3D เรียกฟังก์ชันชุดเดียวกันนี้ (polygonCapColor / polygonStrokeColor) โดยไม่มีสถานะชี้เมาส์
 // เพื่อให้หน้าตาแผนที่ 2D กับ 3D เหมือนกันเป๊ะไม่ว่าจะดูมุมมองไหน
-function getThaiProvinceFill(count: number, isSelected: boolean, isHovered: boolean) {
-  if (isSelected) return '#EC4899';
-  if (isHovered) return '#CFFAFE';
-  if (count >= 5) return '#06B6D4';
-  if (count >= 3) return '#22D3EE';
-  if (count >= 1) return '#67E8F9';
-  return '#F8FAFC';
+function getThaiProvinceFill(palette: MapPalette, count: number, isSelected: boolean, isHovered: boolean) {
+  if (isSelected) return palette.accent;
+  const base = count >= 5 ? palette.tint3 : count >= 3 ? palette.tint2 : count >= 1 ? palette.tint1 : palette.land;
+  return isHovered ? mixColor(palette.hoverLayer, base, 0.08) : base;
 }
 
-function getThaiProvinceStroke(count: number, isSelected: boolean) {
-  if (isSelected) return '#FFFFFF';
-  if (count > 0) return '#0891B2';
-  return '#CBD5E1';
+function getThaiProvinceStroke(palette: MapPalette, count: number, isSelected: boolean) {
+  if (isSelected) return palette.halo;
+  if (count > 0) return palette.accent;
+  return palette.border;
 }
 
-function getCountryFill(hasCluster: boolean, isSelected: boolean, isHovered: boolean) {
-  if (!hasCluster) return isHovered ? '#E2E8F0' : '#F1F5F9';
-  if (isSelected) return '#67E8F9';
-  return isHovered ? '#CFFAFE' : '#A5F3FC';
+function getCountryFill(palette: MapPalette, hasCluster: boolean, isSelected: boolean, isHovered: boolean) {
+  if (hasCluster && isSelected) return palette.tint3;
+  const base = hasCluster ? palette.tint2 : palette.land;
+  return isHovered ? mixColor(palette.hoverLayer, base, 0.08) : base;
 }
 
-function getCountryStroke(hasCluster: boolean, isSelected: boolean) {
-  if (!hasCluster) return '#CBD5E1';
-  if (isSelected) return '#0891B2';
-  return '#06B6D4';
+function getCountryStroke(palette: MapPalette, hasCluster: boolean, isSelected: boolean) {
+  if (!hasCluster) return palette.border;
+  if (isSelected) return palette.halo;
+  return palette.accent;
 }
 
 // แปลงพิกัดภูมิศาสตร์ (lng, lat) เป็นตำแหน่ง x, y บนผืนผ้าใบ SVG แบบ Equirectangular
@@ -327,6 +421,7 @@ function World2DMap({
   /** คำเรียกคนตามตัวกรองสถานะ (memberNoun) */
   noun: string;
 }) {
+  const palette = useMapPalette();
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
   const [hoverInfo, setHoverInfo] = useState<{ label: string; count: number; flag: string } | null>(null);
   const [mousePos, setMousePos] = useState<{ x: number; y: number; containerWidth: number } | null>(null);
@@ -527,6 +622,10 @@ function World2DMap({
     fn();
   };
 
+  // ขนาดป้ายหมุดคงที่ตามพิกเซลจอ (ตัวอักษร 12px) ทั้งตอนซูมและทุกความกว้างจอ — เดิมย่อตามการซูมอย่างเดียว
+  // ป้ายจึงเล็กจนอ่านไม่ออกบนมือถือ (กรอบแคบ = หน่วย SVG ต่อพิกเซลมาก) · ก่อนวัดขนาดได้ใช้ค่าเดิม
+  const pinScale = svgSize.width > 0 ? viewBox.width / svgSize.width : inverseScale;
+
   return (
     <div className="relative w-full h-full">
       <svg
@@ -540,7 +639,7 @@ function World2DMap({
           setMousePos({ x: e.clientX - rect.left, y: e.clientY - rect.top, containerWidth: rect.width });
         }}
       >
-        <rect x={-2000} y={-2000} width={4000} height={4000} fill="#DFE7FF" />
+        <rect x={-2000} y={-2000} width={4000} height={4000} fill={palette.sea} />
 
         {paths.map(({ key, feature, d }) => {
           const p = feature.properties || {};
@@ -558,8 +657,8 @@ function World2DMap({
             flag = '🇹🇭';
             count = activeClusters.find((c) => c.country_code === 'TH' && c.city === label)?.count ?? 0;
             isSelected = selectedArea?.country_code === 'TH' && selectedArea?.city === label;
-            fill = getThaiProvinceFill(count, isSelected, hoveredLabel === label);
-            stroke = getThaiProvinceStroke(count, isSelected);
+            fill = getThaiProvinceFill(palette, count, isSelected, hoveredLabel === label);
+            stroke = getThaiProvinceStroke(palette, count, isSelected);
           } else {
             const c = getClusterForFeature(feature, activeClusters);
             label = c ? c.country_name : p.NAME || p.NAME_LONG || '';
@@ -568,8 +667,8 @@ function World2DMap({
               count = countryLevelClusters.find((x) => x.country_code === c.country_code)?.count ?? c.count;
               isSelected = !!selectedCluster && !selectedArea && selectedCluster.country_code === c.country_code;
             }
-            fill = getCountryFill(!!c, isSelected, hoveredLabel === label);
-            stroke = getCountryStroke(!!c, isSelected);
+            fill = getCountryFill(palette, !!c, isSelected, hoveredLabel === label);
+            stroke = getCountryStroke(palette, !!c, isSelected);
           }
 
           return (
@@ -633,10 +732,11 @@ function World2DMap({
                   display: 'flex',
                   alignItems: 'flex-end',
                   justifyContent: 'center',
-                  transform: `scale(${inverseScale})`,
+                  transform: `scale(${pinScale})`,
                   transformOrigin: 'bottom center',
                 }}
               >
+                {/* หมุดเหมือนบนลูกโลก 3D: แคปซูลพื้น surface ตัวเลขพื้นไล่สีแบรนด์ · หมุดที่เลือก = พื้นไล่สีแบรนด์ ขอบสี surface */}
                 <button
                   onClick={handleGuardedClick(() => {
                     if (isCountryLevel) {
@@ -649,17 +749,23 @@ function World2DMap({
                     }
                   })}
                   style={{ pointerEvents: 'auto' }}
-                  className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] sm:text-[11px] font-extrabold whitespace-nowrap border shadow-sm transition-transform hover:scale-110 cursor-pointer ${
+                  className={cx(
+                    'flex items-center gap-1.5 whitespace-nowrap rounded-full border py-0.5 pl-2 pr-0.5 text-xs font-semibold shadow-card transition-colors',
                     isSelected
-                      ? 'z-20 scale-110 bg-pink-600 text-white border-pink-600'
-                      : isCountryLevel
-                      ? 'z-10 bg-slate-900/90 text-white border-slate-700'
-                      : 'z-10 bg-cyan-600/90 text-white border-cyan-500'
-                  }`}
+                      ? 'border-surface bg-brand text-on-primary shadow-glow-sm'
+                      : cx('bg-surface text-fg hover:bg-surface-2', isCountryLevel ? 'border-line' : 'border-link'),
+                  )}
                 >
                   <span>{pin.flag}</span>
                   <span>{isCountryLevel ? pin.country_name : pin.city}</span>
-                  <span className="rounded-full bg-black/25 px-1.5">{pin.count}</span>
+                  <span
+                    className={cx(
+                      'rounded-full px-1.5 tabular-nums',
+                      isSelected ? 'bg-on-primary text-primary' : 'bg-brand text-on-primary',
+                    )}
+                  >
+                    {pin.count}
+                  </span>
                 </button>
               </div>
             </foreignObject>
@@ -670,7 +776,7 @@ function World2DMap({
       {/* ป้อปอัพลอยตามเมาส์ตอน hover เขตแดน/จังหวัด (แทนทูลทิปเบราว์เซอร์ default) */}
       {hoverInfo && mousePos && (
         <div
-          className="pointer-events-none absolute z-30 flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-slate-900/95 px-3 py-2 text-xs font-bold text-white shadow-xl backdrop-blur-md"
+          className="pointer-events-none absolute z-30 flex max-w-64 items-center gap-2 rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg shadow-pop"
           style={{
             left: mousePos.x + 16,
             top: mousePos.y + 16,
@@ -680,13 +786,13 @@ function World2DMap({
           {hoverInfo.flag ? (
             <span className="text-base leading-none">{hoverInfo.flag}</span>
           ) : (
-            <Globe className="h-4 w-4 shrink-0" aria-hidden />
+            <Globe className="h-4 w-4 shrink-0 text-fg-muted" aria-hidden />
           )}
-          <div className="flex flex-col">
-            <span className="whitespace-nowrap">{hoverInfo.label}</span>
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-300">
+          <div className="flex min-w-0 flex-col">
+            <span className="font-semibold">{hoverInfo.label}</span>
+            <span className="inline-flex items-center gap-1 text-xs text-fg-muted">
               {hoverInfo.count > 0 ? (
-                <><Users className="h-3.5 w-3.5" aria-hidden />{noun} {hoverInfo.count} คน • คลิกเพื่อดู</>
+                <><Users className="h-3.5 w-3.5 shrink-0" aria-hidden />{noun} {hoverInfo.count} คน • คลิกเพื่อดู</>
               ) : `ยังไม่มี${noun}`}
             </span>
           </div>
@@ -699,92 +805,59 @@ function World2DMap({
           className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-[calc(100%+10px)]"
           style={{ left: selectedPopup.x, top: selectedPopup.y }}
         >
-          <div className="flex items-center gap-2 rounded-xl border border-pink-400/60 bg-slate-900/95 px-3 py-2 text-xs font-bold text-white shadow-xl backdrop-blur-md whitespace-nowrap">
+          <div className="flex w-max max-w-56 items-center gap-2 rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg shadow-pop">
             <span className="text-base leading-none">{selectedPopup.flag}</span>
-            <div className="flex flex-col">
-              <span>{selectedPopup.label}</span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-pink-300">
+            <div className="flex min-w-0 flex-col">
+              <span className="font-semibold">{selectedPopup.label}</span>
+              <span className="inline-flex items-center gap-1 text-xs text-fg-muted">
                 {selectedPopup.count > 0 ? (
-                  <><Users className="h-3.5 w-3.5" aria-hidden />{noun} {selectedPopup.count} คน</>
+                  <><Users className="h-3.5 w-3.5 shrink-0" aria-hidden />{noun} {selectedPopup.count} คน</>
                 ) : `ยังไม่มี${noun}`}
               </span>
             </div>
           </div>
           {/* ลูกศรชี้ลงไปที่รูปทรงที่เลือก */}
-          <div className="mx-auto h-2.5 w-2.5 -translate-y-1 rotate-45 bg-slate-900/95 border-r border-b border-pink-400/60" />
+          <div className="mx-auto h-2.5 w-2.5 -translate-y-1 rotate-45 border-b border-r border-line bg-surface" />
         </div>
       )}
     </div>
   );
 }
 
-// ─── อวกาศรอบลูกโลก 3D: พื้นสีเข้ม + ดาว ────────────────────────────────────
-/** พื้นหลังอวกาศ (โชว์เฉพาะมุมมอง 3D) — น้ำเงินเข้มเกือบดำ สว่างขึ้นนิดตรงกลางให้ลูกโลกเด่น */
-const SPACE_BACKGROUND = 'radial-gradient(ellipse at 50% 45%, #0b1430 0%, #050a1c 55%, #02040c 100%)';
-const STARFIELD_NAME = 'csmju-starfield';
-
-/** จุดดาวกลมขอบนุ่ม (ใช้เป็น texture ของ Points) */
-function makeStarTexture(): THREE.Texture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 32;
-  const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(16, 16, 0, 16, 16, 16);
-  grad.addColorStop(0, 'rgba(255,255,255,1)');
-  grad.addColorStop(0.35, 'rgba(255,255,255,0.75)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 32, 32);
-  return new THREE.CanvasTexture(c);
-}
+// ─── ลูกโลก 3D: พื้นโปร่งใส ไม่มีดาว/แสงเรืองรอบโลก ─────────────────────────────
+// ผืนผ้าใบโปร่งใส (backgroundColor) ให้เห็นพื้นการ์ด bg-surface ตามธีม · ทะเล/แผ่นดินมาจาก useMapPalette
 
 /**
- * ดาวเป็นจุดในฉาก 3D จริง (ไม่ใช่รูปพื้นหลัง) — หมุน/ลากลูกโลกแล้วดาวเลื่อนตามมุมกล้อง ดูมีมิติ
- * 3 ชั้น: ดาวเล็กจำนวนมาก · กลาง · ดวงสว่างไม่กี่ดวง ขนาดคงที่ตามพิกเซล (ไม่เล็กลงตามระยะ)
+ * ป้ายชื่อตอนชี้เขตแดน = tooltip ของ globe.gl (div.float-tooltip-kap) ซึ่งไลบรารีตั้งพื้นดำโปร่ง ตัวอักษร 12px ไว้เอง
+ * ทับให้เป็นแผงลอยตามธีม (พื้น --surface ตัวอักษร --fg) — ความกว้างสูงสุดครึ่งกรอบตามไลบรารี ข้อความยาวขึ้นบรรทัดใหม่
  */
-function addStarfield(scene: THREE.Scene) {
-  if (scene.getObjectByName(STARFIELD_NAME)) return;
-  const group = new THREE.Group();
-  group.name = STARFIELD_NAME;
-  const texture = makeStarTexture();
-  const layers = [
-    { count: 2600, size: 2.2, opacity: 0.75 },
-    { count: 600, size: 3.2, opacity: 0.9 },
-    { count: 90, size: 5, opacity: 1 },
-  ];
-  const tints = [new THREE.Color('#ffffff'), new THREE.Color('#cfe0ff'), new THREE.Color('#fff4d6')];
-  for (const layer of layers) {
-    const pos = new Float32Array(layer.count * 3);
-    const col = new Float32Array(layer.count * 3);
-    for (let i = 0; i < layer.count; i++) {
-      // กระจายสม่ำเสมอบนทรงกลมรัศมีไกล (ลูกโลกรัศมี 100 · กล้องมองได้ไกลหลายหมื่น)
-      const u = Math.random() * 2 - 1;
-      const t = Math.random() * Math.PI * 2;
-      const r = 9000 + Math.random() * 3000;
-      const k = Math.sqrt(1 - u * u);
-      pos.set([r * k * Math.cos(t), r * u, r * k * Math.sin(t)], i * 3);
-      const tint = tints[Math.floor(Math.random() * tints.length)];
-      col.set([tint.r, tint.g, tint.b], i * 3);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const mat = new THREE.PointsMaterial({
-      size: layer.size,
-      sizeAttenuation: false,
-      map: texture,
-      vertexColors: true,
-      transparent: true,
-      opacity: layer.opacity,
-      depthWrite: false,
-    });
-    group.add(new THREE.Points(geo, mat));
-  }
-  scene.add(group);
+const GLOBE_TOOLTIP_CSS =
+  '.globe-canvas .float-tooltip-kap{padding:8px 12px;border:1px solid var(--line);border-radius:12px;' +
+  'background:var(--surface);color:var(--fg);font:inherit;font-size:14px;line-height:1.5;' +
+  'box-shadow:0 12px 32px rgb(var(--shadow-color) / 0.16);}';
+
+/** เนื้อหาป้ายชื่อเขตแดน: บรรทัดชื่อ (--fg) + บรรทัดรายละเอียด (--fg-muted) */
+function globeLabelHtml(title: string, meta: string): string {
+  return (
+    `<div style="font-weight:600;color:var(--fg);">${title}</div>` +
+    `<div style="margin-top:2px;font-size:12px;color:var(--fg-muted);">${meta}</div>`
+  );
 }
 
 // ─── ป้ายหมุดบนลูกโลก 3D ─────────────────────────────────────────────────────
-/** พื้นป้ายหมุดสีเข้ม — ทึบ (ไม่โปร่ง) เพื่อให้ลูกศรที่ซ้อนขอบกรอบกลืนเป็นชิ้นเดียวกัน */
-const PIN_DARK = '#0f172a';
+// ป้ายเป็น DOM ซ้อนบนผืนผ้าใบ จึงใช้ var(--token) ได้ตรงๆ — สลับโหมดมืดแล้วสีเปลี่ยนเอง
+// ปกติ: แคปซูลพื้น --surface ตัวอักษร --fg ตัวเลขจำนวนคนพื้นไล่สีแบรนด์ (--grad-brand) · ที่เลือก: พื้นไล่สีแบรนด์ ขอบสี --surface
+// (ตัวหนังสือขาวบน --grad-brand ผ่าน ≥5.1:1 ทุกจุดของไล่สี)
+type PinTone = 'default' | 'inset' | 'selected' | 'header';
+
+const PIN_TONES: Record<PinTone, { bg: string; fg: string; border: string; borderWidth: number; countBg: string; countFg: string }> = {
+  default: { bg: 'var(--surface)', fg: 'var(--fg)', border: 'var(--line)', borderWidth: 1, countBg: 'var(--grad-brand)', countFg: 'var(--on-primary)' },
+  /** หมุดบนโซน 3D แยกขยาย กทม. และปริมณฑล — ขอบสีลิงก์ให้รู้ว่าเป็นส่วนขยาย */
+  inset: { bg: 'var(--surface)', fg: 'var(--fg)', border: 'var(--link)', borderWidth: 1, countBg: 'var(--grad-brand)', countFg: 'var(--on-primary)' },
+  selected: { bg: 'var(--grad-brand)', fg: 'var(--on-primary)', border: 'var(--surface)', borderWidth: 2, countBg: 'var(--on-primary)', countFg: 'var(--primary)' },
+  /** ป้ายหัวข้อโซน 3D แยกขยาย */
+  header: { bg: 'var(--primary-soft)', fg: 'var(--primary-soft-fg)', border: 'var(--line)', borderWidth: 1, countBg: 'var(--grad-brand)', countFg: 'var(--on-primary)' },
+};
 
 /** กล่องจัดกรอบกับลูกศรให้อยู่กึ่งกลางกัน */
 function wrapPin(inner: string): string {
@@ -808,15 +881,24 @@ function pinArrowHtml(bg: string, border: string, borderWidth: number, size: num
   "></div>`;
 }
 
-// ─── Regional Colors ─────────────────────────────────────────────────────────
-const REGION_COLORS: Record<GlobeCountryCluster['region'], { ring: string; glow: string; bg: string; label: string }> = {
-  thailand:   { ring: '#06B6D4', glow: 'rgba(6,182,212,0.35)',  bg: '#ECFEFF', label: 'ไทย' },
-  asia:       { ring: '#10B981', glow: 'rgba(16,185,129,0.35)', bg: '#ECFDF5', label: 'เอเชีย' },
-  americas:   { ring: '#F59E0B', glow: 'rgba(245,158,11,0.35)', bg: '#FFFBEB', label: 'อเมริกา' },
-  europe:     { ring: '#A855F7', glow: 'rgba(168,85,247,0.35)', bg: '#FAF5FF', label: 'ยุโรป' },
-  oceania:    { ring: '#22C55E', glow: 'rgba(34,197,94,0.35)',  bg: '#F0FDF4', label: 'โอเชียเนีย' },
-  middleeast: { ring: '#EF4444', glow: 'rgba(239,68,68,0.35)',  bg: '#FEF2F2', label: 'ตะวันออกกลาง' },
-};
+/**
+ * ป้ายหมุด: [ธง/จุด] ชื่อ [จำนวน] + ลูกศรชี้ตำแหน่ง (ไม่ใส่ลูกศรสำหรับป้ายหัวข้อ)
+ * กว้างไม่เกิน 16rem (ป้ายหัวข้อ กทม. ยาวสุดยังพอดีบรรทัดเดียว) — ชื่อที่ยาวกว่านั้นขึ้นบรรทัดใหม่ ไม่ล้นจอมือถือ
+ */
+function pinHtml(tone: PinTone, label: string, count: string, lead: string, arrowSize: number | null): string {
+  const t = PIN_TONES[tone];
+  const box = `<div style="
+    display:flex;align-items:center;gap:6px;max-width:16rem;
+    padding:4px 4px 4px 10px;border-radius:999px;
+    background:${t.bg};color:${t.fg};border:${t.borderWidth}px solid ${t.border};
+    box-shadow:0 2px 6px rgb(var(--shadow-color) / 0.22);
+    font-family:inherit;font-size:13px;line-height:1.4;white-space:nowrap;
+  ">${lead}<span style="min-width:0;font-weight:600;">${label}</span><span style="
+    flex-shrink:0;padding:0 7px;border-radius:999px;
+    background:${t.countBg};color:${t.countFg};font-weight:600;
+  ">${count}</span></div>`;
+  return wrapPin(arrowSize ? box + pinArrowHtml(t.bg, t.border, t.borderWidth, arrowSize) : box);
+}
 
 // ─── Natural Earth Country Name / ISO Mapping ────────────────────────────────
 const COUNTRY_GEO_MAP: Record<string, string[]> = {
@@ -859,63 +941,199 @@ function getClusterForFeature(feature: any, clusters: GlobeCountryCluster[]): Gl
   return undefined;
 }
 
-// ─── การ์ดศิษย์เก่า ──────────────────────────────────────────────────────────
+// ─── ลดงานวาดของลูกโลก 3D ─────────────────────────────────────────────────────
+// เดิมทุกประเทศ (~250) เป็นรูปทรง 3D แยกชิ้น = draw call ราว 750 ครั้งต่อเฟรม + ยิงเมาส์ตรวจทุกชิ้น → หมุนแล้วกระตุก
+// ตอนนี้: ประเทศที่กดได้ (อยู่ใน COUNTRY_GEO_MAP) + เพื่อนบ้านรอบไทย + 77 จังหวัด เป็นรูปทรง 3D
+// ประเทศที่เหลือวาดรวมลงภาพพื้นผิวลูกโลกภาพเดียว (สีเดียวกับเดิมจาก mapPalette) — กดไม่ได้อยู่แล้วตั้งแต่เดิม
+const NEIGHBOR_BBOX = { minLng: 88, maxLng: 112, minLat: -6, maxLat: 30 };
+
+function featureRings(feature: any): number[][][][] {
+  const g = feature?.geometry;
+  if (!g) return [];
+  if (g.type === 'Polygon') return [g.coordinates];
+  if (g.type === 'MultiPolygon') return g.coordinates;
+  return [];
+}
+
+function isForegroundFeature(feature: any): boolean {
+  const p = feature.properties || {};
+  if (p.isProvince) return true;
+  const iso2 = p.ISO_A2;
+  const iso3 = p.ISO_A3 || p.ADM0_A3;
+  const name = p.NAME || p.NAME_LONG;
+  for (const aliases of Object.values(COUNTRY_GEO_MAP)) {
+    if ((iso2 && iso2 !== '-99' && aliases.includes(iso2)) || (iso3 && aliases.includes(iso3)) || (name && aliases.includes(name))) {
+      return true;
+    }
+  }
+  // เพื่อนบ้านรอบไทย: ซูมเข้าไทยแล้วต้องคม (ภาพพื้นผิวความละเอียดจำกัด ซูมใกล้จะเบลอ)
+  for (const poly of featureRings(feature)) {
+    for (const [lng, lat] of poly[0] ?? []) {
+      if (lng >= NEIGHBOR_BBOX.minLng && lng <= NEIGHBOR_BBOX.maxLng && lat >= NEIGHBOR_BBOX.minLat && lat <= NEIGHBOR_BBOX.maxLat) return true;
+    }
+  }
+  return false;
+}
+
+function ringAreaDeg2(ring: number[][]): number {
+  let a = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] - ring[i][0]) * (ring[j][1] + ring[i][1]);
+  return Math.abs(a / 2);
+}
+
+/**
+ * ประเทศที่เป็นรูปทรง 3D: ตัดเกาะเล็ก (< 0.5 ตร.องศา) ออก เหลือผืนหลัก — ลูกโลกสร้าง 1 ชิ้นต่อเกาะ
+ * (แคนาดา/อินโดนีเซีย/ญี่ปุ่นมีหลายร้อยเกาะ) เกาะเล็กยังเห็นบนภาพพื้นผิว · จังหวัดไทยเก็บครบทุกเกาะ (กดได้)
+ */
+function simplifyForGlobe(feature: any): any {
+  if (feature.properties?.isProvince || feature.geometry?.type !== 'MultiPolygon') return feature;
+  const parts: number[][][][] = feature.geometry.coordinates;
+  const areas = parts.map((poly) => ringAreaDeg2(poly[0] ?? []));
+  const largest = Math.max(...areas);
+  const kept = parts.filter((_, i) => areas[i] >= 0.5 || areas[i] === largest);
+  if (kept.length === parts.length) return feature;
+  return { ...feature, geometry: { type: 'MultiPolygon', coordinates: kept } };
+}
+
+/** วาดแผ่นดินทุกประเทศ (ยกเว้นจังหวัดไทยที่เป็นรูปทรง 3D) ลงภาพ equirectangular ใช้เป็นพื้นผิวลูกโลก */
+function buildLandTexture(features: any[], palette: MapPalette, width: number): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined' || features.length === 0) return null;
+  const height = width / 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const sx = width / 360;
+  const sy = height / 180;
+  ctx.fillStyle = palette.sea;
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = palette.land;
+  ctx.strokeStyle = palette.border;
+  ctx.lineWidth = Math.max(1, width / 3072);
+  ctx.lineJoin = 'round';
+
+  for (const f of features) {
+    if (f.properties?.isProvince) continue;
+    for (const poly of featureRings(f)) {
+      // ต่อเส้นแวงให้ต่อเนื่อง (รูปทรงที่ข้ามเส้น 180°) แล้ววาดซ้ำฝั่งตรงข้ามเมื่อหลุดขอบ
+      let minLng = Infinity;
+      let maxLng = -Infinity;
+      const unwrapped = poly.map((ring) => {
+        let prev: number | null = null;
+        return ring.map(([lng, lat]) => {
+          let x = lng;
+          if (prev !== null) {
+            while (x - prev > 180) x -= 360;
+            while (x - prev < -180) x += 360;
+          }
+          prev = x;
+          if (x < minLng) minLng = x;
+          if (x > maxLng) maxLng = x;
+          return [x, lat] as [number, number];
+        });
+      });
+      const offsets = [0];
+      if (minLng < -180) offsets.push(360);
+      if (maxLng > 180) offsets.push(-360);
+      for (const off of offsets) {
+        ctx.beginPath();
+        for (const ring of unwrapped) {
+          ring.forEach(([lng, lat], i) => {
+            const x = (lng + off + 180) * sx;
+            const y = (90 - lat) * sy;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.closePath();
+        }
+        ctx.fill('evenodd');
+        ctx.stroke();
+      }
+    }
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+// ─── สีประจำตัวคน (คงที่ตาม id) — ใช้กับวงไล่สีรอบรูป/ตัวอักษรย่อ ให้รายชื่อมีสีสันแต่ไม่สุ่มทุกครั้ง ─────
+// สีเดียว (ผู้ใช้ไม่ชอบหลายสี "สีมันเละเทะ" 28 ธ.ค. 2569) — เก็บฟังก์ชันไว้ ถ้าจะกลับไปหลายสีแก้ที่นี่ที่เดียว
+const PERSON_TONES: TileTone[] = ['brand'];
+function personTone(id: GlobeAlumni['id']): TileTone {
+  const key = String(id);
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  return PERSON_TONES[hash % PERSON_TONES.length];
+}
+
+// ─── แถวรายชื่อศิษย์เก่า (อยู่ในการ์ดรายละเอียด จึงไม่มีกรอบ/เงาของตัวเอง) — เป็น <button> กดด้วยคีย์บอร์ดได้ ───
 function AlumniCard({ alumni, onClick }: { alumni: GlobeAlumni; onClick?: () => void }) {
   const isStudent = alumni.student_status === 'student';
   const StatusIcon = isStudent ? BookOpen : GraduationCap;
+  const tone = personTone(alumni.id);
   return (
-    <div
+    <button
+      type="button"
+      data-alumni-row
       onClick={onClick}
-      className="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-50 hover:bg-indigo-50/60 border border-slate-200/80 hover:border-indigo-300 transition-all group cursor-pointer active:scale-[0.99] shadow-2xs hover:shadow-sm"
+      className="flex w-full items-start gap-3 rounded-control p-3 text-left transition-colors hover:bg-surface-2"
     >
-      <div className="relative shrink-0">
-        {alumni.avatar_url ? (
-          <img
-            src={alumni.avatar_url}
-            alt={alumni.name}
-            className="w-11 h-11 rounded-2xl object-cover ring-2 ring-indigo-200/80 group-hover:ring-indigo-400 transition-all shadow-2xs"
-          />
-        ) : (
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-extrabold text-sm shadow-2xs">
-            {alumni.name.charAt(0)}
-          </div>
-        )}
-        <div
-          title={isStudent ? 'ศิษย์ปัจจุบัน' : 'ศิษย์เก่า'}
-          className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center shadow-xs ${
-            isStudent ? 'bg-sky-500' : 'bg-emerald-500'
-          }`}
-        >
-          <StatusIcon className="w-2.5 h-2.5 text-white" aria-hidden />
-        </div>
-      </div>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-1.5 justify-between">
-          <p className="text-slate-900 font-extrabold text-sm truncate group-hover:text-indigo-600 transition-colors">
-            {alumni.name}
-          </p>
-          {alumni.generation && (
-            <span className="shrink-0 px-2 py-0.5 rounded-md bg-indigo-100/80 text-indigo-700 text-[11px] font-black">
-              {alumni.generation}
-              {alumni.student_status === 'student' && ' · ศิษย์ปัจจุบัน'}
+      <span className="relative shrink-0">
+        {/* วงไล่สีรอบรูป (โทนเดียวกับกล่องไอคอน) */}
+        <span className={cx('block rounded-full bg-linear-to-br p-[2px]', TILE_TONE[tone])}>
+          {alumni.avatar_url ? (
+            <img
+              src={alumni.avatar_url}
+              alt={alumni.name}
+              className="h-11 w-11 rounded-full bg-surface object-cover ring-2 ring-surface"
+            />
+          ) : (
+            <span className="flex h-11 w-11 items-center justify-center rounded-full text-base font-bold text-white">
+              {alumni.name.charAt(0)}
             </span>
           )}
-        </div>
-        <p className="text-slate-600 text-xs truncate mt-0.5 font-medium">
+        </span>
+        <span
+          title={isStudent ? 'ศิษย์ปัจจุบัน' : 'ศิษย์เก่า'}
+          className={cx(
+            'absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-surface',
+            isStudent ? 'bg-primary' : 'bg-success',
+          )}
+        >
+          <StatusIcon className="h-3 w-3 text-white" aria-hidden />
+          <span className="sr-only">{isStudent ? 'ศิษย์ปัจจุบัน' : 'ศิษย์เก่า'}</span>
+        </span>
+      </span>
+      <span className="block min-w-0 flex-1">
+        <span className="flex items-start justify-between gap-2">
+          <span className="min-w-0 break-words text-sm font-semibold text-fg">
+            {alumni.name}
+          </span>
+          {alumni.generation && (
+            <Badge tone="accent" className="shrink-0 font-semibold">
+              {alumni.generation}
+              {alumni.student_status === 'student' && ' · ศิษย์ปัจจุบัน'}
+            </Badge>
+          )}
+        </span>
+        <span className="mt-0.5 block break-words text-sm text-fg-muted">
           {alumni.position || (isStudent ? 'ศิษย์ปัจจุบัน CSMJU' : 'ศิษย์เก่า CSMJU')}
-        </p>
+        </span>
         {alumni.company && (
-          <div className="flex items-center gap-1.5 mt-1">
-            <Building2 className="w-3 h-3 text-slate-400 shrink-0" />
-            <p className="text-slate-500 text-xs truncate">{alumni.company}</p>
-          </div>
+          <span className="mt-1 flex items-center gap-1.5">
+            <Building2 className="h-3.5 w-3.5 shrink-0 text-fg-muted" aria-hidden />
+            <span className="min-w-0 break-words text-sm text-fg-muted">{alumni.company}</span>
+          </span>
         )}
-        <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-cyan-600 font-bold">
-          <MapPin className="w-3 h-3 shrink-0" />
-          <span className="truncate">{alumni.city}</span>
-        </div>
-      </div>
-    </div>
+        <span className="mt-1 flex items-center gap-1.5 text-xs text-fg-muted">
+          <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 break-words">{alumni.city}</span>
+        </span>
+      </span>
+    </button>
   );
 }
 
@@ -940,105 +1158,114 @@ function AlumniProfileModal({
   }
 
   return (
-    <ModalPortal>
+    <ModalPortal onClose={onClose}>
       <div
         onClick={onClose}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-md animate-fade-in"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4 animate-fade-in"
       >
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="alumni-profile-name"
           onClick={(e) => e.stopPropagation()}
-          className="relative w-full max-w-md bg-white p-6 sm:p-7 shadow-2xl rounded-[32px] border border-slate-100 space-y-4 animate-scale-up max-h-[90vh] overflow-y-auto"
+          className="relative isolate max-h-[90dvh] w-full max-w-md space-y-4 overflow-y-auto overflow-x-hidden rounded-2xl border border-line bg-surface p-5 shadow-pop sm:p-6"
         >
+          {/* แสงฟุ้งด้านบน (ตกแต่ง) — โทนเดียวกับวงรอบรูป */}
+          <span
+            className={cx(
+              'pointer-events-none absolute -top-20 left-1/2 -z-10 h-48 w-72 -translate-x-1/2 rounded-full bg-linear-to-br opacity-20 blur-3xl',
+              TILE_TONE[personTone(alumni.id)],
+            )}
+            aria-hidden
+          />
           <button
             onClick={onClose}
             aria-label="ปิด"
-            className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 transition-colors cursor-pointer z-10"
+            className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" aria-hidden />
           </button>
 
           {/* Profile Header */}
           <div className="text-center space-y-3">
             <div className="relative inline-block">
-              {alumni.avatar_url ? (
-                <img
-                  src={alumni.avatar_url}
-                  alt={alumni.name}
-                  className="h-28 w-28 rounded-3xl object-cover mx-auto ring-4 ring-indigo-100 shadow-md"
-                />
-              ) : (
-                <div className="h-28 w-28 rounded-3xl bg-gradient-to-tr from-indigo-500 to-purple-600 text-white font-black text-4xl flex items-center justify-center mx-auto ring-4 ring-indigo-100 shadow-md">
-                  {alumni.name.charAt(0)}
-                </div>
-              )}
+              {/* วงไล่สีรอบรูปโปรไฟล์ */}
+              <span className={cx('mx-auto block rounded-full bg-linear-to-br p-1 shadow-card', TILE_TONE[personTone(alumni.id)])}>
+                {alumni.avatar_url ? (
+                  <img
+                    src={alumni.avatar_url}
+                    alt={alumni.name}
+                    className="h-28 w-28 rounded-full bg-surface object-cover ring-4 ring-surface"
+                  />
+                ) : (
+                  <span className="flex h-28 w-28 items-center justify-center rounded-full bg-surface ring-4 ring-surface">
+                    <span className="text-gradient text-4xl font-bold">{alumni.name.charAt(0)}</span>
+                  </span>
+                )}
+              </span>
               {alumni.student_status === 'student' ? (
-                <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap bg-sky-500 text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-full shadow-sm flex items-center gap-1 border-2 border-white">
-                  <BookOpen className="h-3 w-3" aria-hidden /> ศิษย์ปัจจุบัน CSMJU
+                <span className="absolute -bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border-2 border-surface bg-brand px-2.5 py-0.5 text-xs font-semibold text-on-primary">
+                  <BookOpen className="h-3.5 w-3.5" aria-hidden /> ศิษย์ปัจจุบัน CSMJU
                 </span>
               ) : (
-                <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap bg-emerald-500 text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-full shadow-sm flex items-center gap-1 border-2 border-white">
-                  <GraduationCap className="h-3 w-3" aria-hidden /> ศิษย์เก่า CSMJU
+                <span className="absolute -bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border-2 border-surface bg-success px-2.5 py-0.5 text-xs font-semibold text-white">
+                  <GraduationCap className="h-3.5 w-3.5" aria-hidden /> ศิษย์เก่า CSMJU
                 </span>
               )}
             </div>
 
             <div className="pt-1">
-              <div className="flex flex-wrap items-center justify-center gap-1.5 mb-1">
+              <div className="mb-1.5 flex flex-wrap items-center justify-center gap-1.5">
                 {alumni.generation && (
-                  <span className="inline-block bg-indigo-50 text-indigo-700 px-3 py-0.5 text-xs font-black rounded-full border border-indigo-100">
+                  <Badge tone="accent" className="font-semibold">
                     {alumni.generation}
-                  </span>
+                  </Badge>
                 )}
-                <span className="inline-block bg-slate-100 text-slate-600 px-2.5 py-0.5 text-xs font-bold rounded-full">
+                <Badge>
                   {alumni.student_status === 'student' ? 'ศิษย์ปัจจุบัน' : 'ศิษย์เก่า'}
-                </span>
-                <span className="inline-block bg-slate-100 text-slate-600 px-2.5 py-0.5 text-xs font-bold rounded-full">
+                </Badge>
+                <Badge>
                   {alumni.country_name}
-                </span>
+                </Badge>
               </div>
-              <h2 className="text-xl font-extrabold text-slate-900">{alumni.name}</h2>
-              <p className="text-xs text-indigo-600 font-bold mt-0.5 flex items-center justify-center gap-1">
-                <MapPin className="h-3.5 w-3.5" />
+              <h2 id="alumni-profile-name" className="break-words text-xl font-bold text-fg">{alumni.name}</h2>
+              <p className="mt-0.5 flex items-center justify-center gap-1 text-sm text-fg-muted">
+                <MapPin className="h-4 w-4 shrink-0" aria-hidden />
                 <span>{alumni.city} • {alumni.country_name}</span>
               </p>
             </div>
           </div>
 
-          {/* Job & Location Details — ไม่มีข้อมูลงานเลย (เช่น ศิษย์ปัจจุบันที่ยังไม่ทำงาน) ไม่ต้องโชว์กล่องว่าง */}
+          {/* Job & Location Details — ไม่มีข้อมูลงานเลย (เช่น ศิษย์ปัจจุบันที่ยังไม่ทำงาน) ไม่ต้องโชว์กล่องว่าง
+              พื้นรองไม่มีกรอบ (อยู่ในการ์ดป๊อปอัปแล้ว ไม่ซ้อนกรอบ) */}
           {(alumni.position || alumni.company || alumni.career_type) && (
-          <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 space-y-3 text-left">
+          <div className="space-y-3 rounded-control bg-surface-2 p-4 text-left">
             {alumni.position && (
               <div className="flex items-start gap-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600 mt-0.5">
-                  <Briefcase className="h-4 w-4" />
-                </div>
+                <IconTile icon={Briefcase} tone="blue" size="sm" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">ตำแหน่งงาน</p>
-                  <p className="text-sm font-extrabold text-slate-800 break-words">{alumni.position}</p>
+                  <p className="text-xs text-fg-muted">ตำแหน่งงาน</p>
+                  <p className="break-words text-sm font-semibold text-fg">{alumni.position}</p>
                 </div>
               </div>
             )}
 
             {alumni.company && (
               <div className="flex items-start gap-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-teal-100 text-teal-600 mt-0.5">
-                  <Building2 className="h-4 w-4" />
-                </div>
+                <IconTile icon={Building2} tone="cyan" size="sm" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">บริษัท / หน่วยงาน</p>
-                  <p className="text-sm font-extrabold text-slate-800 break-words">{alumni.company}</p>
+                  <p className="text-xs text-fg-muted">บริษัท / หน่วยงาน</p>
+                  <p className="break-words text-sm font-semibold text-fg">{alumni.company}</p>
                 </div>
               </div>
             )}
 
             {alumni.career_type && (
               <div className="flex items-start gap-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-purple-100 text-purple-600 mt-0.5">
-                  <Sparkles className="h-4 w-4" />
-                </div>
+                <IconTile icon={Sparkles} tone="pink" size="sm" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">กลุ่มสายอาชีพ</p>
-                  <p className="text-sm font-extrabold text-slate-800 break-words">{alumni.career_type}</p>
+                  <p className="text-xs text-fg-muted">กลุ่มสายอาชีพ</p>
+                  <p className="break-words text-sm font-semibold text-fg">{alumni.career_type}</p>
                 </div>
               </div>
             )}
@@ -1053,9 +1280,9 @@ function AlumniProfileModal({
                   href={facebookProfileUrl(alumni.facebook_url)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-w-0 items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-100 hover:bg-indigo-100 transition-colors"
+                  className={socialLinkClass('facebook', 'w-full min-w-0')}
                 >
-                  <Link2 className="h-3.5 w-3.5 shrink-0" />
+                  <FacebookIcon className="h-5 w-5" />
                   <span className="truncate">เปิด Facebook</span>
                 </a>
               )}
@@ -1065,35 +1292,57 @@ function AlumniProfileModal({
                     href={lineAddFriendUrl(alumni.line_id)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex-1 inline-flex min-w-0 items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-100 hover:bg-emerald-100 transition-colors"
+                    className={socialLinkClass('line', 'min-w-0 flex-1')}
                   >
-                    <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                    <LineIcon className="h-5 w-5" />
                     <span className="truncate">LINE: {alumni.line_id}</span>
                   </a>
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
                     onClick={() => copyLineId(alumni.line_id!)}
                     aria-label={lineCopied ? 'คัดลอก LINE ID แล้ว' : 'คัดลอก LINE ID'}
-                    className="inline-flex shrink-0 items-center justify-center gap-1 px-3 rounded-xl border border-emerald-100 bg-white text-emerald-700 text-xs font-bold hover:bg-emerald-50 transition-colors"
+                    className="shrink-0"
                   >
-                    {lineCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {lineCopied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
                     {lineCopied ? 'คัดลอกแล้ว' : 'คัดลอก'}
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
           )}
 
-          <button
-            onClick={onClose}
-            className="w-full py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm shadow-md shadow-indigo-200 transition-all cursor-pointer"
-          >
-            ปิดหน้าต่าง
-          </button>
+          <div className="flex justify-end">
+            <Button variant="secondary" onClick={onClose}>
+              ปิดหน้าต่าง
+            </Button>
+          </div>
         </div>
       </div>
     </ModalPortal>
   );
+}
+
+// ─── ตัวเลือกแบบแบ่งช่อง: รางแคปซูล · ช่องที่เลือก = แคปซูลไล่สีแบรนด์ + เรืองแสง (กติกาสถานะเลือกของระบบดีไซน์) ──
+const SEGMENT_TRACK = 'inline-flex flex-wrap items-center gap-1 rounded-full bg-surface-2 p-1';
+
+function segmentClass(active: boolean) {
+  // px-2.5 บนมือถือ: ตัวกรอง 3 ช่องยังอยู่แถวเดียวในจอกว้าง 360px
+  return cx(
+    'inline-flex min-h-9 items-center gap-1.5 rounded-full px-2.5 text-sm font-semibold transition-[background-color,box-shadow,color] sm:px-3.5',
+    active ? 'bg-brand text-on-primary shadow-glow-sm' : 'text-fg-muted hover:bg-surface hover:text-fg',
+  );
+}
+
+/** ชิปเลือกพื้นที่ในการ์ดรายละเอียด: ที่เลือก = แคปซูลไล่สี + เรืองแสง · ไม่เลือก = ขอบบาง ตัวหนังสือรอง */
+function chipClass(active: boolean) {
+  return cx(
+    'inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-semibold transition-[background-color,box-shadow,color]',
+    active ? 'bg-brand text-on-primary shadow-glow-sm' : 'border border-line text-fg-muted hover:bg-surface-2 hover:text-fg',
+  );
+}
+
+function chipCountClass(active: boolean) {
+  return cx('rounded-full px-1.5 text-xs tabular-nums', active ? 'bg-on-primary/20 text-on-primary' : 'bg-surface-2 text-fg-muted');
 }
 
 export function GlobePanel({
@@ -1112,10 +1361,12 @@ export function GlobePanel({
   const [selectedArea, setSelectedArea] = useState<GlobeCountryCluster | null>(null);
   const [selectedAlumnus, setSelectedAlumnus] = useState<GlobeAlumni | null>(null);
   const [isZoomedIn, setIsZoomedIn] = useState(false);
-  const [autoRotate, setAutoRotate] = useState(true);
+  // ยังไม่ได้ต่อเข้ากับ controls ของลูกโลก (ลูกโลกไม่หมุนเอง) — เอาป้าย "กำลังหมุนโลก" ออกแล้ว เก็บ state ไว้เผื่อทำหมุนอัตโนมัติจริง
+  const [, setAutoRotate] = useState(true);
   const [globeReady, setGlobeReady] = useState(false);
   const [allPolygons, setAllPolygons] = useState<any[]>([]);
   const noun = memberNoun(statusFilter);
+  const mapPalette = useMapPalette();
 
   // ─── Fetch GeoJSON: World Countries + Thailand 77 Provinces ─────────────────
   useEffect(() => {
@@ -1323,7 +1574,7 @@ export function GlobePanel({
           lat: pLat,
           lng: pLng,
           count: 1,
-          flag: p.flag || '🌐',
+          flag: p.flag || '', // ไม่มีธงจริง → ช่องธงแสดงไอคอนลูกโลก (ไม่ใช้อีโมจิแทน)
           alumni: [alumnusObj],
           region: 'asia',
         };
@@ -1335,16 +1586,25 @@ export function GlobePanel({
     return [...thaiClusters, ...intlClusters];
   }, [mode, statusFilter, hometownData, workplaceData]);
 
-  // Clean light material fallback
+  // Clean material (ทะเล) — สีตามธีมจาก token สร้างใหม่เมื่อสลับโหมดสว่าง/มืด
+  // พื้นผิวลูกโลก = ทะเล + แผ่นดินทุกประเทศวาดลงภาพเดียว (ประเทศ/จังหวัดที่กดได้เป็นรูปทรง 3D ทับด้านบน)
+  // จอเล็กใช้ภาพ 2048 พอ (หน่วยความจำ GPU น้อยกว่า 4 เท่า)
+  const landTexture = useMemo(
+    () => buildLandTexture(allPolygons, mapPalette, typeof window !== 'undefined' && window.innerWidth < 768 ? 2048 : 4096),
+    [allPolygons, mapPalette]
+  );
+  useEffect(() => () => landTexture?.dispose(), [landTexture]);
   const globeMaterial = useMemo(() => {
     // ทะเลไม่รับแสง (MeshBasic) — แบบมีแสงสีจะไล่จากขาวไปเทาม่วงหม่นตามมุม ให้สีเรียบเท่ากับแผนที่ 2D
-    return new THREE.MeshBasicMaterial({ color: '#dfe7ff' });
-  }, []);
+    return landTexture
+      ? new THREE.MeshBasicMaterial({ map: landTexture })
+      : new THREE.MeshBasicMaterial({ color: mapPalette.sea });
+  }, [landTexture, mapPalette.sea]);
+  useEffect(() => () => globeMaterial.dispose(), [globeMaterial]);
 
   // Globe ready callback
   const handleGlobeReady = useCallback(() => {
     setGlobeReady(true);
-    if (globeRef.current?.scene) addStarfield(globeRef.current.scene());
     // จอความละเอียดสูง (มือถือ/โน้ตบุ๊ก DPR 2–3) วาดเกิน 1.5 เท่าแทบไม่ต่างตาแต่หนักขึ้นหลายเท่า
     globeRef.current?.renderer?.()?.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     if (globeRef.current) {
@@ -1527,12 +1787,13 @@ export function GlobePanel({
   const totalMetroAlumni = metroClusters.reduce((sum, c) => sum + c.count, 0);
 
   // ─── Polygons ที่จะแสดงบนลูกโลก 3D (รวมรูปทรง 3D แยกขยายเมื่อซูมเข้าดูประเทศไทย) ─
+  const foregroundPolygons = useMemo(() => allPolygons.filter(isForegroundFeature).map(simplifyForGlobe), [allPolygons]);
   const activePolygons = useMemo(() => {
     if (isZoomedIn && selectedCluster?.country_code === 'TH') {
-      return allPolygons;
+      return foregroundPolygons;
     }
-    return allPolygons.filter((p: any) => !p.properties?.isMetro3D);
-  }, [allPolygons, isZoomedIn, selectedCluster]);
+    return foregroundPolygons.filter((p: any) => !p.properties?.isMetro3D);
+  }, [foregroundPolygons, isZoomedIn, selectedCluster]);
 
 
   // ─── หมุดที่จะแสดงผลบนลูกโลก (รวมหมุด 3D Inset เมื่อซูมเข้าประเทศไทย) ─────────
@@ -1565,7 +1826,7 @@ export function GlobePanel({
           lat: transformed[1],
           lng: transformed[0],
           count: match?.count ?? 0,
-          flag: '🏙️',
+          flag: '🇹🇭', // โซน 3D แยกขยาย กทม. = จังหวัดในไทย (เดิมอีโมจิตึก ตกแต่งล้วน)
           alumni: match?.alumni ?? [],
           region: 'thailand' as const,
           isMetro3D: true,
@@ -1579,17 +1840,83 @@ export function GlobePanel({
         lat: METRO_3D_TARGET.lat + 2.1,
         lng: METRO_3D_TARGET.lng,
         count: totalMetroAlumni,
-        flag: '🏙️',
+        flag: '🇹🇭', // โซน 3D แยกขยาย กทม. = จังหวัดในไทย (เดิมอีโมจิตึก ตกแต่งล้วน)
         alumni: [],
         region: 'thailand' as const,
         isMetro3DHeader: true,
       };
 
-      return [...currentCountryAreas, ...metro3DPins, headerPin, ...otherCountries];
+      // หมุดจังหวัดในโซนขยายที่ไม่มีคน (0) ซ้อนกันแน่นจนกดยาก — แสดงเฉพาะจังหวัดที่มีคน (ป้ายหัวโซนบอกยอดรวมอยู่แล้ว)
+      return [...currentCountryAreas, ...metro3DPins.filter((pin) => pin.count > 0), headerPin, ...otherCountries];
     }
 
     return [...currentCountryAreas, ...otherCountries];
   }, [isZoomedIn, selectedCluster, countryLevelClusters, activeClusters, totalMetroAlumni]);
+
+  // ─── หมุดบนลูกโลก 3D (HTML) ─────────────────────────────────────────────
+  // useCallback: ลูกโลกสร้างหมุดใหม่ทั้งหมดทุกครั้งที่ฟังก์ชันนี้เปลี่ยน — เดิมเป็นฟังก์ชันใหม่ทุกเรนเดอร์ หมุดถูกแทนที่ระหว่างกด (กดพลาด)
+  // ชั้นหมุดของลูกโลกตั้ง pointer-events: none (สืบทอดถึงหมุด) → เดิมคลิกทะลุไปโดนแผนที่ใต้หมุด ต้องเปิด auto ที่กล่องกดเอง
+  // CSS2DRenderer วางกึ่งกลาง el ที่พิกัด → เลื่อนกล่องข้างในขึ้นครึ่งความสูงตัวเอง ให้ปลายลูกศรชี้จุดจริงพอดี
+  const pinElement = useCallback(
+    (d: any) => {
+      const el = document.createElement('div');
+      const isCountryLevel = !!d.isCountryLevel;
+      const isMetro3DHeader = !!d.isMetro3DHeader;
+      const isMetro3D = !!d.isMetro3D;
+      const isAreaSel =
+        !isCountryLevel &&
+        !isMetro3DHeader &&
+        selectedArea &&
+        selectedArea.city === d.city &&
+        selectedArea.country_code === d.country_code;
+      const isCountrySel = isCountryLevel && selectedCluster && selectedCluster.country_code === d.country_code;
+
+      // ไม่ตั้ง transform / z-index ที่ el — CSS2DRenderer เขียนทับทุกเฟรม · will-change ให้เบราว์เซอร์ย้ายด้วย GPU ไม่วาดใหม่ทุกเฟรม
+      el.style.cssText = 'user-select: none; will-change: transform;';
+      const hit = document.createElement('div');
+      // padding = ขยายพื้นที่กด (≥ 40px สูง) โดยไม่ขยายตัวป้าย · ไม่มี padding ล่าง ปลายลูกศรจะได้อยู่ที่พิกัด
+      hit.style.cssText = `pointer-events: auto; cursor: pointer; padding: 8px 8px 0; ${isMetro3DHeader ? '' : 'transform: translateY(-50%);'}`;
+      el.appendChild(hit);
+
+      if (isMetro3DHeader) {
+        // ป้ายหัวข้อ 3D Header สำหรับโซนแยกขยาย (ไม่มีลูกศร — กึ่งกลางที่พิกัด)
+        hit.style.padding = '0';
+        hit.style.pointerEvents = 'none';
+        hit.innerHTML = pinHtml('header', 'กทม. และปริมณฑล (3D แยกขยาย)', `${d.count} คน`, '', null);
+        return el;
+      }
+
+      if (isCountryLevel) {
+        // หมุดระดับประเทศ (ตอนซูมออก)
+        const flag = d.flag ? `<span style="font-size:14px;line-height:1;">${d.flag}</span>` : '';
+        hit.innerHTML = pinHtml(isCountrySel ? 'selected' : 'default', d.country_name, `${d.count}`, flag, 9);
+      } else {
+        // หมุดระดับจังหวัด/พื้นที่ (ตอนซูมเข้า และบนโซน 3D Inset) — จุดสีลิงก์นำหน้าชื่อ
+        const dot = `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;flex-shrink:0;background:${
+          isAreaSel ? 'var(--on-primary)' : 'var(--link)'
+        };"></span>`;
+        hit.innerHTML = pinHtml(isAreaSel ? 'selected' : isMetro3D ? 'inset' : 'default', d.city, `${d.count}`, dot, 8);
+      }
+      hit.setAttribute('role', 'button');
+      hit.setAttribute('aria-label', `${isCountryLevel ? d.country_name : d.city} ${d.count} คน`);
+
+      // ลูกโลกฟัง pointerdown/pointerup ที่กล่องครอบ แล้วยิง "คลิกโดนเขตแดนใต้เมาส์" ในเฟรมถัดไป — ไม่กันไว้
+      // กดหมุดประเทศไทยแล้วจังหวัดใต้หมุดถูกเลือกตามไปด้วย (เจอตอนทดสอบ: กดหมุดไทยแล้วได้น่าน)
+      hit.addEventListener('pointerdown', (e) => e.stopPropagation());
+      hit.onclick = (e) => {
+        e.stopPropagation();
+        if (isCountryLevel) {
+          const matched = countryLevelClusters.find((c) => c.country_code === d.country_code) || d;
+          handleZoomCountry(matched);
+        } else {
+          handleSelectArea(d);
+        }
+      };
+
+      return el;
+    },
+    [selectedArea, selectedCluster, countryLevelClusters, handleZoomCountry, handleSelectArea]
+  );
 
   // ─── เขตแดนสำหรับแผนที่ 2D ทั่วโลก (ตัดรูปทรง 3D แยกขยายที่ใช้เฉพาะโหมดลูกโลกออก) ─
   const flatPolygons = useMemo(
@@ -1612,184 +1939,136 @@ export function GlobePanel({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* ─── Header ────────────────────────────────────────────────────────── */}
-      <div className="relative overflow-hidden rounded-[32px] bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-950 p-6 sm:p-8 border border-slate-800 shadow-hero text-white">
-        {/* Glow backdrop */}
-        <div className="absolute -top-16 -right-16 w-64 h-64 rounded-full bg-cyan-500/20 blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-16 -left-16 w-64 h-64 rounded-full bg-indigo-500/20 blur-3xl pointer-events-none" />
+      {/* ชื่อหน้าสำหรับโปรแกรมอ่านจอ (PageHeader ไม่แสดงบนจอแล้ว) — สถิติย่อย้ายไปอยู่ในแถบตัวเลือกด้านล่าง */}
+      <PageHeader title="แผนที่ศิษย์เก่า" />
 
-        <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-3 mb-2">
-              <div className="p-2.5 rounded-2xl bg-cyan-500/20 text-cyan-400 border border-cyan-400/30 shadow-blue-glow">
-                <Globe className="h-6 w-6" />
-              </div>
-              <div>
-                <h1 className="text-xl sm:text-2xl font-black tracking-tight">
-                  CSMJU Global Network
-                </h1>
-                <p className="text-xs text-cyan-300 font-semibold">
-                  แผนที่เครือข่ายศิษย์ทั่วโลก • คลิกเลือกประเทศเพื่อซูมดูรายจังหวัด
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Quick Stats Grid */}
-          <div className="grid grid-cols-3 gap-2 sm:gap-3 shrink-0 self-stretch sm:self-auto">
-            <div className="rounded-2xl bg-white/10 backdrop-blur-md p-3 border border-white/10 text-center">
-              <div className="flex items-center justify-center gap-1 text-cyan-400 mb-0.5">
-                <Globe className="w-3.5 h-3.5" />
-                <span className="text-[10px] font-bold uppercase tracking-wider">ประเทศ</span>
-              </div>
-              <p className="text-lg sm:text-xl font-black text-white">{totalCountryCount}</p>
-            </div>
-
-            <div className="rounded-2xl bg-white/10 backdrop-blur-md p-3 border border-white/10 text-center">
-              <div className="flex items-center justify-center gap-1 text-emerald-400 mb-0.5">
-                <MapPin className="w-3.5 h-3.5" />
-                <span className="text-[10px] font-bold uppercase tracking-wider">พิกัดเมือง</span>
-              </div>
-              <p className="text-lg sm:text-xl font-black text-white">{totalPinsCount}</p>
-            </div>
-
-            <div className="rounded-2xl bg-white/10 backdrop-blur-md p-3 border border-white/10 text-center">
-              <div className="flex items-center justify-center gap-1 text-amber-400 mb-0.5">
-                <Users className="w-3.5 h-3.5" />
-                <span className="text-[10px] font-bold uppercase tracking-wider">
-                  {noun}
-                </span>
-              </div>
-              <p className="text-lg sm:text-xl font-black text-white">{totalAlumniInMode}</p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ─── Control Bar ────────────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-3 rounded-[28px] bg-white p-4 sm:p-5 border border-slate-200/80 shadow-card">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Mode Tabs */}
-          <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-2xl border border-slate-200/80 shadow-xs">
-            {([
-              { key: 'hometown', label: 'ภูมิลำเนา', Icon: House },
-              { key: 'workplace', label: 'สถานที่ทำงาน', Icon: Briefcase },
-            ] as const).map(({ key, label, Icon }) => (
-              <button
-                key={key}
-                onClick={() => {
-                  setMode(key);
-                  setSelectedArea(null);
-                }}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all duration-200 cursor-pointer ${
-                  mode === key
-                    ? 'bg-white text-indigo-700 shadow-md shadow-indigo-100'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" aria-hidden />
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {/* Student Status Filter */}
-          <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-2xl border border-slate-200/80 shadow-xs">
-            {([
-              { key: 'all', label: 'ทั้งหมด', Icon: null },
-              { key: 'alumni', label: 'ศิษย์เก่า', Icon: GraduationCap },
-              { key: 'studying', label: 'ศิษย์ปัจจุบัน', Icon: BookOpen },
-            ] as const).map(({ key, label, Icon }) => (
-              <button
-                key={key}
-                onClick={() => {
-                  setStatusFilter(key);
-                  setSelectedArea(null);
-                }}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all duration-200 cursor-pointer ${
-                  statusFilter === key
-                    ? 'bg-white text-indigo-700 shadow-md shadow-indigo-100'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                {Icon && <Icon className="h-3.5 w-3.5" aria-hidden />}
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {/* 3D / 2D Map View Toggle */}
-          <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-2xl border border-slate-200/80 shadow-xs">
+      {/* ─── Control Bar: ตัวเลือกแบบแบ่งช่อง (ช่องที่เลือก = แคปซูลไล่สีในราง surface-2) + สถิติย่อชิดขวา ── */}
+      <div className={cx(cardClass, 'flex flex-wrap items-center gap-3 p-3 sm:p-4')}>
+        {/* Mode Tabs */}
+        <div className={SEGMENT_TRACK}>
+          {([
+            { key: 'hometown', label: 'ภูมิลำเนา', Icon: House },
+            { key: 'workplace', label: 'สถานที่ทำงาน', Icon: Briefcase },
+          ] as const).map(({ key, label, Icon }) => (
             <button
-              onClick={() => handleSetMapView('3d')}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all duration-200 cursor-pointer ${
-                mapView === '3d'
-                  ? 'bg-white text-cyan-700 shadow-md shadow-cyan-100'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
+              key={key}
+              aria-pressed={mode === key}
+              onClick={() => {
+                setMode(key);
+                setSelectedArea(null);
+              }}
+              className={segmentClass(mode === key)}
             >
-              <Globe className="w-3.5 h-3.5" />
-              <span>โลก 3D</span>
+              <Icon className="h-4 w-4" aria-hidden />
+              {label}
             </button>
-            <button
-              onClick={() => handleSetMapView('2d')}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold transition-all duration-200 cursor-pointer ${
-                mapView === '2d'
-                  ? 'bg-white text-teal-700 shadow-md shadow-teal-100'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <MapIcon className="w-3.5 h-3.5" />
-              <span>แผนที่ 2D</span>
-            </button>
-          </div>
+          ))}
         </div>
+
+        {/* Student Status Filter */}
+        <div className={SEGMENT_TRACK}>
+          {([
+            { key: 'all', label: 'ทั้งหมด', Icon: null },
+            { key: 'alumni', label: 'ศิษย์เก่า', Icon: GraduationCap },
+            { key: 'studying', label: 'ศิษย์ปัจจุบัน', Icon: BookOpen },
+          ] as const).map(({ key, label, Icon }) => (
+            <button
+              key={key}
+              aria-pressed={statusFilter === key}
+              onClick={() => {
+                setStatusFilter(key);
+                setSelectedArea(null);
+              }}
+              className={segmentClass(statusFilter === key)}
+            >
+              {Icon && <Icon className="h-4 w-4" aria-hidden />}
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {/* 3D / 2D Map View Toggle */}
+        <div className={SEGMENT_TRACK}>
+          <button
+            aria-pressed={mapView === '3d'}
+            onClick={() => handleSetMapView('3d')}
+            className={segmentClass(mapView === '3d')}
+          >
+            <Globe className="h-4 w-4" aria-hidden />
+            <span>โลก 3D</span>
+          </button>
+          <button
+            aria-pressed={mapView === '2d'}
+            onClick={() => handleSetMapView('2d')}
+            className={segmentClass(mapView === '2d')}
+          >
+            <MapIcon className="h-4 w-4" aria-hidden />
+            <span>แผนที่ 2D</span>
+          </button>
+        </div>
+
+        {/* สถิติย่อของโหมดที่เลือก — อยู่ในบริบทของตัวกรอง (ไม่ใช่แถวหัวหน้า) · ในการ์ดใช้พื้นรอง ไม่ซ้อนกรอบ */}
+        <dl className="grid w-full grid-cols-3 gap-2 xl:ml-auto xl:w-auto">
+          {([
+            { key: 'countries', label: 'ประเทศ', value: totalCountryCount, Icon: Globe, tone: 'cyan' },
+            { key: 'pins', label: 'พิกัดเมือง', value: totalPinsCount, Icon: MapPin, tone: 'emerald' },
+            { key: 'members', label: noun, value: totalAlumniInMode, Icon: Users, tone: 'blue' },
+          ] as const).map(({ key, label, value, Icon, tone }) => (
+            // <div> ใน <dl> มีได้แค่ dt/dd → กล่องไอคอนอยู่ใน dt แล้ววางตำแหน่งแบบ absolute ชิดซ้ายของช่อง
+            <div key={key} className="relative min-w-0 rounded-control bg-surface-2 py-1.5 pl-11 pr-3">
+              <dt className="text-xs leading-tight text-fg-muted">
+                <IconTile
+                  icon={Icon}
+                  tone={tone}
+                  size="sm"
+                  className="absolute left-2 top-1/2 h-7! w-7! -translate-y-1/2"
+                />
+                {label}
+              </dt>
+              <dd className="text-gradient text-lg font-bold leading-tight tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
 
       {/* ─── Globe + Side Panel ──────────────────────────────────────────────── */}
       <div className="flex flex-col gap-6">
 
-        {/* Globe Canvas Container */}
+        {/* Globe Canvas Container — พื้นการ์ดตามธีม (เดิมเป็นพื้นอวกาศไล่สี + ดาว) */}
         <div
           ref={containerRef}
-          className={`relative rounded-[32px] overflow-hidden shadow-hero w-full border ${
-            mapView === '3d' ? 'border-slate-800' : 'bg-gradient-to-b from-[#F8FAFF] to-[#EEF2FF] border-indigo-100'
-          }`}
-          style={{ height: dimensions.height, background: mapView === '3d' ? SPACE_BACKGROUND : undefined }}
+          className={cx(cardClass, 'globe-canvas relative w-full overflow-hidden')}
+          style={{ height: dimensions.height }}
         >
           {/* Active Zoom Spotlight Banner */}
           {selectedCluster && isZoomedIn && (
-            <div className="absolute top-4 left-4 z-20 flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-slate-900/90 text-white border border-cyan-500/40 shadow-xl backdrop-blur-md max-w-[90%]">
-              <span className="text-2xl sm:text-3xl shrink-0">{selectedCluster.flag}</span>
+            <div className="glass absolute inset-x-3 top-3 z-20 flex items-center gap-3 rounded-2xl border border-line p-3 shadow-pop animate-popover-down sm:right-auto sm:max-w-md">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-2 text-2xl leading-none" aria-hidden>
+                {selectedCluster.flag || <Globe className="h-5 w-5 text-fg-muted" />}
+              </span>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse shrink-0" />
-                  <p className="text-cyan-400 text-[10px] sm:text-[11px] font-black uppercase tracking-wide truncate">
-                    {selectedArea ? `กำลังดูเขตพื้นที่: ${selectedArea.city}` : `กำลังดู: ${selectedCluster.country_name}`}
-                  </p>
-                </div>
-                <p className="text-white text-xs sm:text-sm font-extrabold truncate">
+                <p className="break-words text-xs text-fg-muted">
+                  {selectedArea ? `กำลังดูเขตพื้นที่: ${selectedArea.city}` : `กำลังดู: ${selectedCluster.country_name}`}
+                </p>
+                <p className="break-words text-sm font-bold text-fg">
                   {selectedArea ? `${selectedArea.city} (${selectedArea.count} คน)` : selectedCluster.country_name}
                 </p>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex shrink-0 items-center gap-2">
                 {selectedArea && (
-                  <button
+                  <Button
+                    variant="secondary"
                     onClick={handleResetToCountry}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-all cursor-pointer"
                     title="ดูทั้งประเทศ"
                   >
                     ทั้งประเทศ
-                  </button>
+                  </Button>
                 )}
-                <button
-                  onClick={handleResetZoom}
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-black transition-all shadow-md shadow-cyan-500/30 cursor-pointer active:scale-95"
-                >
-                  <ZoomOut className="w-3.5 h-3.5" />
+                <Button onClick={handleResetZoom} aria-label="ซูมออก">
+                  <ZoomOut className="h-4 w-4" aria-hidden />
                   <span className="hidden sm:inline">ซูมออก</span>
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -1810,12 +2089,15 @@ export function GlobePanel({
                 noun={noun}
               />
             ) : (
+            <>
+            <style>{GLOBE_TOOLTIP_CSS}</style>
             <ReactGlobe
               ref={globeRef}
               onGlobeReady={handleGlobeReady}
               width={dimensions.width}
               height={dimensions.height}
-              backgroundColor={isDarkCanvas ? '#020617' : 'rgba(0,0,0,0)'}
+              // ผืนผ้าใบโปร่งใสเสมอ ให้เห็นพื้นการ์ด bg-surface ตามธีม
+              backgroundColor="rgba(0,0,0,0)"
               globeImageUrl={
                 globeTheme === 'satellite'
                   ? '/textures/earth-blue-marble.jpg'
@@ -1829,62 +2111,41 @@ export function GlobePanel({
               showGlobe={true}
               globeMaterial={globeTheme === 'clean' ? globeMaterial : undefined}
               showGraticules={globeTheme === 'clean'}
-              showAtmosphere
-              atmosphereColor={globeTheme === 'night' ? '#6366f1' : '#38bdf8'}
-              atmosphereAltitude={0.12}
+              // ไม่มีแสงเรืองสีรอบลูกโลก (ตัดแสง/เงาสีออกทั้งหน้า)
+              showAtmosphere={false}
 
-              // ─── Polygons (แสดงเขตแดนทุกประเทศ + ฟ้าไล่เฉด + รูปทรง 3D แยกขยาย กทม. และปริมณฑล) ───────
+              // ─── Polygons (แสดงเขตแดนทุกประเทศ + ไล่ความเข้มตามจำนวนคน + รูปทรง 3D แยกขยาย กทม. และปริมณฑล) ───────
+              // สีทั้งหมดมาจาก mapPalette (token ของธีม) ชุดเดียวกับแผนที่ 2D
               polygonsData={activePolygons}
               polygonGeoJsonGeometry={(d: any) => d.geometry}
               polygonCapColor={(d: any) => {
                 const p = d.properties || {};
                 const isThaiProv = p.isProvince;
                 const provName = p.name_th;
-                const isMetro3D = !!p.isMetro3D;
 
                 // ถ้าเป็นจังหวัดของไทย (ทั้งบนแผ่นดินใหญ่และรูปทรง 3D แยกขยาย)
                 if (isThaiProv) {
                   const isAreaSel = selectedArea?.city === provName;
                   const clusterMatch = activeClusters.find((c) => c.country_code === 'TH' && c.city === provName);
                   const count = clusterMatch?.count ?? 0;
-
-                  if (isAreaSel) {
-                    return '#ec4899'; // สีชมพูเน้นชัดเจนเมื่อเลือก
-                  }
-                  if (count >= 5) {
-                    return isDarkCanvas ? 'rgba(3, 105, 161, 0.85)' : '#06b6d4'; // ฟ้าเข้ม (หนาแน่นมาก)
-                  }
-                  if (count >= 3) {
-                    return isDarkCanvas ? 'rgba(14, 165, 233, 0.70)' : '#22d3ee'; // ฟ้าสด (ปานกลาง)
-                  }
-                  if (count >= 1) {
-                    return isDarkCanvas ? 'rgba(56, 189, 248, 0.45)' : '#67e8f9'; // ฟ้าอ่อน (น้อย)
-                  }
-                  // จังหวัดที่ไม่มีคน: โชว์สีพื้นผิวสะอาด
-                  return isMetro3D
-                    ? (isDarkCanvas ? 'rgba(15, 23, 42, 0.85)' : '#f8fafc')
-                    : (isDarkCanvas ? 'rgba(255, 255, 255, 0.05)' : '#f8fafc');
+                  return getThaiProvinceFill(mapPalette, count, isAreaSel, false);
                 }
 
                 // ประเทศอื่นๆ ในโลก
                 const c = getClusterForFeature(d, activeClusters);
-                if (!c) return isDarkCanvas ? 'rgba(255, 255, 255, 0.03)' : '#f1f5f9';
-                if (selectedCluster?.country_code === c.country_code) {
-                  return isDarkCanvas ? 'rgba(2, 132, 199, 0.60)' : '#67e8f9';
-                }
-                return isDarkCanvas ? 'rgba(6, 182, 212, 0.22)' : '#a5f3fc';
+                return getCountryFill(mapPalette, !!c, !!c && selectedCluster?.country_code === c.country_code, false);
               }}
               polygonSideColor={(d: any) => {
                 const p = d.properties || {};
                 if (p.isMetro3D) {
                   const isAreaSel = selectedArea?.city === p.name_th;
-                  return isAreaSel ? '#ec4899' : '#7dd3fc';
+                  return isAreaSel ? mapPalette.accent : mapPalette.tint2;
                 }
                 if (p.isProvince) {
                   const isAreaSel = selectedArea?.city === p.name_th;
-                  return isAreaSel ? '#0284c7' : isDarkCanvas ? 'rgba(56, 189, 248, 0.3)' : '#e2e8f0';
+                  return isAreaSel ? mapPalette.accent : mapPalette.side;
                 }
-                return isDarkCanvas ? 'rgba(99, 102, 241, 0.3)' : '#e2e8f0';
+                return mapPalette.side;
               }}
               polygonStrokeColor={(d: any) => {
                 const p = d.properties || {};
@@ -1894,27 +2155,19 @@ export function GlobePanel({
 
                 if (isMetro3D) {
                   const isAreaSel = selectedArea?.city === provName;
-                  return isAreaSel ? '#ffffff' : '#38bdf8';
+                  return isAreaSel ? mapPalette.halo : mapPalette.accent;
                 }
 
                 // เส้นแบ่งเขตแดนแต่ละจังหวัดในไทย
                 if (isThaiProv) {
                   const isAreaSel = selectedArea?.city === provName;
-                  if (isAreaSel) return '#ffffff';
                   const clusterMatch = activeClusters.find((c) => c.country_code === 'TH' && c.city === provName);
-                  if (clusterMatch && clusterMatch.count > 0) {
-                    return isDarkCanvas ? '#38bdf8' : '#0891b2';
-                  }
-                  return isDarkCanvas ? 'rgba(255, 255, 255, 0.75)' : '#cbd5e1';
+                  return getThaiProvinceStroke(mapPalette, clusterMatch?.count ?? 0, isAreaSel);
                 }
 
                 // เส้นขอบเขตประเทศ
                 const c = getClusterForFeature(d, activeClusters);
-                if (!c) return isDarkCanvas ? 'rgba(255, 255, 255, 0.35)' : '#cbd5e1';
-                if (selectedCluster?.country_code === c.country_code) {
-                  return '#0284c7';
-                }
-                return isDarkCanvas ? '#38bdf8' : '#06b6d4';
+                return getCountryStroke(mapPalette, !!c, !!c && selectedCluster?.country_code === c.country_code);
               }}
               // ความสูงระนาบ 3D: ให้เขต 3D ขยาย ลอยตัวสูงขึ้นอย่างสวยงาม
               polygonAltitude={(d: any) => {
@@ -1925,6 +2178,7 @@ export function GlobePanel({
                 }
                 return selectedArea?.city === p.name_th ? 0.008 : 0.005;
               }}
+              // ป้ายชื่อตอนชี้: กรอบ/พื้นมาจาก GLOBE_TOOLTIP_CSS ข้อความจาก globeLabelHtml (สีตามธีม)
               polygonLabel={(d: any) => {
                 const p = d.properties || {};
                 if (p.isProvince && p.name_th) {
@@ -1933,95 +2187,33 @@ export function GlobePanel({
                   const count = clusterMatch?.count ?? 0;
 
                   if (isMetro3D) {
-                    return `
-                      <div style="
-                        background: rgba(15, 23, 42, 0.95);
-                        color: #ffffff;
-                        padding: 8px 12px;
-                        border-radius: 12px;
-                        border: 1.5px solid #38bdf8;
-                        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.7);
-                        font-family: inherit;
-                        text-align: left;
-                      ">
-                        <div style="font-weight: 800; font-size: 13px; display: flex; align-items: center; gap: 6px;">
-                          <span>${p.name_th} (3D แยกขยาย)</span>
-                        </div>
-                        <div style="font-size: 11px; color: #38bdf8; margin-top: 3px; font-weight: 700;">
-                          ${count > 0 ? `${noun} ${count} ท่าน • แตะเพื่อดูรายชื่อ` : 'เขตแดน 3D ขยาย'}
-                        </div>
-                      </div>
-                    `;
+                    return globeLabelHtml(
+                      `${p.name_th} (3D แยกขยาย)`,
+                      count > 0 ? `${noun} ${count} ท่าน • แตะเพื่อดูรายชื่อ` : 'เขตแดน 3D ขยาย'
+                    );
                   }
 
                   // ถ้ากำลังซูมดูประเทศไทยอยู่
                   if (isZoomedIn && selectedCluster?.country_code === 'TH') {
-                    return `
-                      <div style="
-                        background: rgba(15, 23, 42, 0.95);
-                        color: #ffffff;
-                        padding: 8px 12px;
-                        border-radius: 12px;
-                        border: 1.5px solid rgba(56, 189, 248, 0.7);
-                        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.7);
-                        font-family: inherit;
-                        text-align: left;
-                      ">
-                        <div style="font-weight: 800; font-size: 13px; display: flex; align-items: center; gap: 6px;">
-                          <span>🇹🇭</span>
-                          <span>เขตจังหวัด${p.name_th}</span>
-                        </div>
-                        <div style="font-size: 11px; color: #38bdf8; margin-top: 3px; font-weight: 700;">
-                          ${count > 0 ? `${noun} ${count} ท่าน • แตะเพื่อดูรายชื่อ` : 'เขตแดนจังหวัด'}
-                        </div>
-                      </div>
-                    `;
+                    return globeLabelHtml(
+                      `🇹🇭 เขตจังหวัด${p.name_th}`,
+                      count > 0 ? `${noun} ${count} ท่าน • แตะเพื่อดูรายชื่อ` : 'เขตแดนจังหวัด'
+                    );
                   }
                   // ถ้ายังไม่ได้ซูมเข้าประเทศไทย โชว์ข้อมูลภาพรวมประเทศไทย
                   const thaiTotal = countryLevelClusters.find((c) => c.country_code === 'TH')?.count ?? 0;
-                  return `
-                    <div style="
-                      background: rgba(15, 23, 42, 0.95);
-                      color: #ffffff;
-                      padding: 8px 12px;
-                      border-radius: 12px;
-                      border: 1.5px solid rgba(6, 182, 212, 0.7);
-                      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.7);
-                      font-family: inherit;
-                      text-align: left;
-                    ">
-                      <div style="font-weight: 800; font-size: 13px; display: flex; align-items: center; gap: 6px;">
-                        <span>🇹🇭</span>
-                        <span>ประเทศไทย (Thailand)</span>
-                      </div>
-                      <div style="font-size: 11px; color: #38bdf8; margin-top: 3px; font-weight: 700;">
-                        ${noun}รวม ${thaiTotal} ท่าน • คลิกเพื่อซูมดูรายจังหวัด
-                      </div>
-                    </div>
-                  `;
+                  return globeLabelHtml(
+                    '🇹🇭 ประเทศไทย (Thailand)',
+                    `${noun}รวม ${thaiTotal} ท่าน • คลิกเพื่อซูมดูรายจังหวัด`
+                  );
                 }
                 const c = getClusterForFeature(d, activeClusters);
                 const name = p.NAME || p.NAME_LONG || (c ? c.country_name : 'ดินแดน');
                 const count = c ? countryLevelClusters.find((x) => x.country_code === c.country_code)?.count ?? c.count : 0;
-                return `
-                  <div style="
-                    background: rgba(15, 23, 42, 0.95);
-                    color: #ffffff;
-                    padding: 8px 12px;
-                    border-radius: 12px;
-                    border: 1.5px solid rgba(99, 102, 241, 0.7);
-                    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.7);
-                    font-family: inherit;
-                    text-align: left;
-                  ">
-                    <div style="font-weight: 800; font-size: 13px;">
-                      ${c ? c.flag + ' ' : ''}${c ? c.country_name : name}
-                    </div>
-                    <div style="font-size: 11px; color: #818cf8; margin-top: 3px; font-weight: 700;">
-                      ${count > 0 ? `${noun} ${count} ท่าน • แตะเพื่อดู` : 'คลิกเพื่อซูม'}
-                    </div>
-                  </div>
-                `;
+                return globeLabelHtml(
+                  `${c ? c.flag + ' ' : ''}${c ? c.country_name : name}`,
+                  count > 0 ? `${noun} ${count} ท่าน • แตะเพื่อดู` : 'คลิกเพื่อซูม'
+                );
               }}
               // 0 = เปลี่ยนสี/ความสูงขอบเขตทันที — ค่าเดิม 300ms ไล่แอนิเมชันกว่า 300 ชิ้นพร้อมกันทุกครั้งที่เลือก/ซูม (กระตุก)
               polygonsTransitionDuration={0}
@@ -2043,408 +2235,256 @@ export function GlobePanel({
               htmlElementsData={displayedPins}
               htmlLat="lat"
               htmlLng="lng"
-              htmlAltitude={0.025}
-              htmlElement={(d: any) => {
-                const el = document.createElement('div');
-                const isCountryLevel = !!d.isCountryLevel;
-                const isMetro3DHeader = !!d.isMetro3DHeader;
-                const isMetro3D = !!d.isMetro3D;
-                const isAreaSel = !isCountryLevel && !isMetro3DHeader && selectedArea && selectedArea.city === d.city && selectedArea.country_code === d.country_code;
-                const isCountrySel = isCountryLevel && selectedCluster && selectedCluster.country_code === d.country_code;
-                const color = REGION_COLORS[d.region as GlobeCountryCluster['region']]?.ring ?? '#06B6D4';
-
-                // ไม่ตั้ง display ที่ตัว el — ลูกโลกสั่ง el.style.display = '' ตอนซ่อน/แสดงป้าย ทำให้ flex หาย
-                // (ลูกศรเคยหลุดไปชิดซ้าย) จึงจัดกลางด้วยกล่องข้างใน (wrapPin) แทน
-                el.style.cssText = `
-                  cursor: pointer;
-                  user-select: none;
-                  filter: drop-shadow(0 4px 10px rgba(0,0,0,0.45));
-                  transform: ${isAreaSel ? 'scale(1.28) translateY(-8px)' : isCountrySel ? 'scale(1.15) translateY(-6px)' : isCountryLevel ? 'scale(1.08) translateY(-4px)' : 'scale(1) translateY(-2px)'};
-                  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
-                  z-index: ${isAreaSel ? 50 : isCountrySel ? 40 : isMetro3DHeader ? 45 : isCountryLevel ? 30 : 20};
-                `;
-
-                if (isMetro3DHeader) {
-                  // ป้ายหัวข้อ 3D Header สำหรับโซนแยกขยาย
-                  el.innerHTML = `
-                    <div style="
-                      display: flex;
-                      align-items: center;
-                      gap: 6px;
-                      background: linear-gradient(135deg, #0284c7, #4f46e5);
-                      color: #ffffff;
-                      border: 2px solid #38bdf8;
-                      border-radius: 9999px;
-                      padding: 4px 12px;
-                      white-space: nowrap;
-                      font-family: inherit;
-                      box-shadow: 0 0 20px rgba(56,189,248,0.7);
-                      backdrop-filter: blur(8px);
-                    ">
-                      <span style="font-size: 11.5px; font-weight: 900; letter-spacing: -0.2px;">กทม. และปริมณฑล (3D แยกขยาย)</span>
-                      <span style="
-                        background: #0f172a;
-                        color: #38bdf8;
-                        font-size: 10px;
-                        font-weight: 900;
-                        padding: 1.5px 6.5px;
-                        border-radius: 10px;
-                        line-height: 1.3;
-                        border: 1px solid #38bdf8;
-                      ">${d.count} คน</span>
-                    </div>
-                  `;
-                  el.innerHTML = wrapPin(el.innerHTML);
-                  return el;
-                }
-
-                if (isCountryLevel) {
-                  // หมุดระดับประเทศ (ตอนซูมออก)
-                  el.innerHTML = `
-                    <div style="
-                      display: flex;
-                      align-items: center;
-                      gap: 6px;
-                      background: ${isCountrySel ? '#0369a1' : PIN_DARK};
-                      color: #ffffff;
-                      border: ${isCountrySel ? '2px solid #38bdf8' : `1.8px solid ${color}`};
-                      border-radius: 9999px;
-                      padding: 3.5px 10px;
-                      white-space: nowrap;
-                      font-family: inherit;
-                      box-shadow: ${isCountrySel ? '0 0 16px rgba(6,182,212,0.7)' : '0 4px 12px rgba(0,0,0,0.3)'};
-                      backdrop-filter: blur(6px);
-                    ">
-                      ${d.flag ? `<span style="font-size: 13px; line-height: 1;">${d.flag}</span>` : ''}
-                      <span style="font-size: 12px; font-weight: 800; letter-spacing: -0.2px;">${d.country_name}</span>
-                      <span style="
-                        background: ${isCountrySel ? '#164e63' : color};
-                        color: #ffffff;
-                        font-size: 10.5px;
-                        font-weight: 900;
-                        padding: 1.5px 6.5px;
-                        border-radius: 10px;
-                        line-height: 1.3;
-                      ">${d.count}</span>
-                    </div>
-                    ${pinArrowHtml(isCountrySel ? '#0369a1' : PIN_DARK, isCountrySel ? '#38bdf8' : color, isCountrySel ? 2 : 1.8, 9)}
-                  `;
-                } else {
-                  // หมุดระดับจังหวัด/พื้นที่ (ตอนซูมเข้า และบนโซน 3D Inset)
-                  el.innerHTML = `
-                    <div style="
-                      display: flex;
-                      align-items: center;
-                      gap: 5px;
-                      background: ${isAreaSel ? '#ec4899' : isMetro3D ? PIN_DARK : isCountrySel ? '#0e7490' : PIN_DARK};
-                      color: #ffffff;
-                      border: ${isAreaSel ? '2px solid #ffffff' : isMetro3D ? '1.8px solid #38bdf8' : isCountrySel ? '2px solid #38bdf8' : `1.5px solid ${color}`};
-                      border-radius: 9999px;
-                      padding: 2.5px 8px;
-                      white-space: nowrap;
-                      font-family: inherit;
-                      box-shadow: ${isAreaSel ? '0 0 20px rgba(236,72,153,0.9)' : isMetro3D ? '0 0 10px rgba(56,189,248,0.5)' : isCountrySel ? '0 0 12px rgba(6,182,212,0.6)' : 'none'};
-                      backdrop-filter: blur(4px);
-                    ">
-                      <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${isAreaSel ? '#ffffff' : isMetro3D ? '#38bdf8' : color};flex-shrink:0;"></span>
-                      <span style="font-size: 11px; font-weight: 800; letter-spacing: -0.2px;">${d.city}</span>
-                      <span style="
-                        background:${isAreaSel ? '#9d174d' : isMetro3D ? '#0369a1' : isCountrySel ? '#164e63' : color};
-                        color:#ffffff;
-                        font-size: 10px;
-                        font-weight: 900;
-                        padding:1px 6px;
-                        border-radius:10px;
-                        line-height:1.3;
-                      ">${d.count}</span>
-                    </div>
-                    ${pinArrowHtml(
-                      isAreaSel ? '#ec4899' : isMetro3D ? PIN_DARK : isCountrySel ? '#0e7490' : PIN_DARK,
-                      isAreaSel ? '#ffffff' : isMetro3D ? '#38bdf8' : isCountrySel ? '#38bdf8' : color,
-                      isAreaSel || isCountrySel ? 2 : isMetro3D ? 1.8 : 1.5,
-                      8
-                    )}
-                  `;
-                }
-
-                el.innerHTML = wrapPin(el.innerHTML);
-
-                el.onclick = (e) => {
-                  e.stopPropagation();
-                  if (isCountryLevel) {
-                    const matched = countryLevelClusters.find((c) => c.country_code === d.country_code) || d;
-                    handleZoomCountry(matched);
-                  } else {
-                    handleSelectArea(d);
-                  }
-                };
-
-                el.onmouseenter = () => {
-                  el.style.transform = isCountryLevel ? 'scale(1.22) translateY(-6px)' : 'scale(1.32) translateY(-8px)';
-                };
-                el.onmouseleave = () => {
-                  el.style.transform = isAreaSel
-                    ? 'scale(1.28) translateY(-8px)'
-                    : isCountrySel
-                    ? 'scale(1.15) translateY(-6px)'
-                    : isCountryLevel
-                    ? 'scale(1.08) translateY(-4px)'
-                    : 'scale(1) translateY(-2px)';
-                };
-
-                return el;
-              }}
+              // ชิดผิวลูกโลก (เขตจังหวัดสูง 0.005–0.011) — ลอยสูงไป มุมเอียงแล้วปลายหมุดเหลื่อมจากจุดจริง
+              htmlAltitude={0.012}
+              htmlElement={pinElement}
 
               enablePointerInteraction={true}
             />
+            </>
             )}
           </div>
 
 
-          {/* Auto-rotate indicator */}
-          {mapView === '3d' && autoRotate && (
-            <div className="absolute bottom-4 right-4 flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/80 border border-slate-700 text-white shadow-sm backdrop-blur-sm">
-              <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span className="text-xs font-semibold">กำลังหมุนโลก</span>
-            </div>
-          )}
+          {/* แถบล่างของแผนที่: คำแนะนำ + สถานะหมุนโลก — ห่อบรรทัดได้บนจอแคบ ไม่ทับกันและไม่ทับแบนเนอร์ด้านบน */}
+          <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex flex-wrap items-end justify-between gap-2">
+            {/* Hint */}
+            {(mapView === '3d' ? globeReady : true) && (
+              <p className="glass pointer-events-auto inline-flex max-w-full items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs text-fg-muted shadow-card">
+                <MapIcon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
+                <span className="min-w-0">
+                  {mapView === '3d'
+                    ? `แตะที่เขตแดนหรือหมุดจังหวัดเพื่อดู${noun}`
+                    : `แตะประเทศ/จังหวัดบนแผนที่ทั่วโลกเพื่อดู${noun}`}
+                </span>
+              </p>
+            )}
 
-          {/* Hint */}
-          {(mapView === '3d' ? globeReady : true) && (
-            <div className="absolute top-4 right-4 px-3 py-1.5 rounded-full bg-slate-900/80 border border-slate-700 text-white shadow-sm backdrop-blur-sm">
-              <span className="inline-flex items-center gap-1 text-xs font-semibold">
-                <MapIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                {mapView === '3d'
-                  ? `แตะที่เขตแดนหรือหมุดจังหวัดเพื่อดู${noun}`
-                  : `แตะประเทศ/จังหวัดบนแผนที่ทั่วโลกเพื่อดู${noun}`}
-              </span>
-            </div>
-          )}
+          </div>
         </div>
 
         {/* ─── Below Globe: Country Detail / Specific Area Alumni List ────────────── */}
         <div className="space-y-4">
 
-          {/* Active Zoomed Country / Area Details */}
+          {/* Active Zoomed Country / Area Details — การ์ดชั้นเดียว แบ่งส่วนด้วยเส้นคั่น ไม่มีกล่องซ้อน */}
           {selectedCluster && (
-            <div className="relative rounded-[28px] bg-white border border-indigo-200/80 shadow-xl overflow-hidden animate-fade-in">
-              <div
-                className="absolute top-0 left-0 right-0 h-2 rounded-t-[28px]"
-                style={{
-                  background: selectedArea
-                    ? '#0284c7'
-                    : REGION_COLORS[selectedCluster.region]?.ring ?? '#06B6D4',
-                }}
-              />
-              <div className="p-5">
-                {/* Header with Country Flag & Name */}
-                <div className="flex items-start justify-between gap-3 mb-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="text-3xl sm:text-4xl leading-none shrink-0">{selectedCluster.flag}</span>
-                    <div className="min-w-0">
-                      <h3 className="text-slate-900 font-black text-lg sm:text-xl leading-tight truncate">
-                        {selectedCluster.country_name}
-                      </h3>
-                      <p className="text-slate-500 text-xs font-medium truncate">
-                        มีทั้งหมด {countryAreas.length} พื้นที่/เมือง • รวม {selectedCountryTotalCount} คน
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={handleResetZoom}
-                    className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 transition-colors cursor-pointer shrink-0"
-                    title="ปิด / ซูมออกมุมมองโลก"
+            <div className={cx(cardClass, 'p-4 sm:p-5 animate-fade-in')}>
+              {/* Header with Country Flag & Name */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-surface-2 text-3xl leading-none sm:h-14 sm:w-14 sm:text-4xl"
+                    aria-hidden
                   >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* ─── Area Selector Chips ────────────────────────────────────── */}
-                {countryAreas.length > 1 && (
-                  <div className="mb-3.5 pt-2 border-t border-slate-100">
-                    <p className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mb-2 flex items-center gap-1">
-                      <Sparkles className="w-3 h-3 text-cyan-600" />
-                      <span>เลือกเจาะจงพื้นที่ ({countryAreas.length} จุด):</span>
+                    {selectedCluster.flag || <Globe className="h-6 w-6 text-fg-muted" />}
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="break-words text-lg font-bold text-fg">
+                      {selectedCluster.country_name}
+                    </h3>
+                    <p className="text-sm text-fg-muted">
+                      มีทั้งหมด {countryAreas.length} พื้นที่/เมือง • รวม {selectedCountryTotalCount} คน
                     </p>
-                    <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
-                      <button
-                        onClick={handleResetToCountry}
-                        className={`flex items-center gap-1 shrink-0 rounded-full px-3 py-1 text-xs font-extrabold transition-all cursor-pointer border ${
-                          !selectedArea
-                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        <Globe className="h-3.5 w-3.5" aria-hidden />
-                        <span>ทุกพื้นที่</span>
-                        <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                          !selectedArea ? 'bg-indigo-800 text-white' : 'bg-slate-200 text-slate-600'
-                        }`}>
-                          {selectedCountryTotalCount}
-                        </span>
-                      </button>
+                  </div>
+                </div>
+                <button
+                  onClick={handleResetZoom}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                  title="ปิด / ซูมออกมุมมองโลก"
+                  aria-label="ปิด / ซูมออกมุมมองโลก"
+                >
+                  <X className="h-5 w-5" aria-hidden />
+                </button>
+              </div>
 
-                      {countryAreas.map((area) => {
-                        const isThisArea = selectedArea?.city === area.city;
-                        return (
-                          <button
-                            key={`area-chip-${area.city}`}
-                            onClick={() => handleSelectArea(area)}
-                            className={`flex items-center gap-1 shrink-0 rounded-full px-3 py-1 text-xs font-extrabold transition-all cursor-pointer border ${
-                              isThisArea
-                                ? 'bg-pink-600 text-white border-pink-600 shadow-sm scale-105'
-                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                            }`}
-                          >
-                            <MapPin className="h-3.5 w-3.5" aria-hidden />
-                            <span>{area.city}</span>
-                            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                              isThisArea ? 'bg-pink-800 text-white' : 'bg-slate-200 text-slate-600'
-                            }`}>
-                              {area.count}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
+              {/* ─── Area Selector Chips ────────────────────────────────────── */}
+              {countryAreas.length > 1 && (
+                <div className="mt-4 border-t border-line pt-4">
+                  <p className="mb-2 flex items-center gap-1.5 text-sm font-medium text-fg-muted">
+                    <Sparkles className="h-4 w-4 shrink-0 text-accent" aria-hidden />
+                    <span>เลือกเจาะจงพื้นที่ ({countryAreas.length} จุด):</span>
+                  </p>
+                  {/* pt-1/pb-2: เว้นขอบให้แสงเรืองของชิปที่เลือกไม่โดนตัดในแถบเลื่อน */}
+                  <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-2 pt-1 scrollbar-hide">
+                    <button
+                      aria-pressed={!selectedArea}
+                      onClick={handleResetToCountry}
+                      className={chipClass(!selectedArea)}
+                    >
+                      <Globe className="h-4 w-4" aria-hidden />
+                      <span>ทุกพื้นที่</span>
+                      <span className={chipCountClass(!selectedArea)}>
+                        {selectedCountryTotalCount}
+                      </span>
+                    </button>
+
+                    {countryAreas.map((area) => {
+                      const isThisArea = selectedArea?.city === area.city;
+                      return (
+                        <button
+                          key={`area-chip-${area.city}`}
+                          aria-pressed={isThisArea}
+                          onClick={() => handleSelectArea(area)}
+                          className={chipClass(isThisArea)}
+                        >
+                          <MapPin className="h-4 w-4" aria-hidden />
+                          <span>{area.city}</span>
+                          <span className={chipCountClass(isThisArea)}>
+                            {area.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Selected Status Bar */}
+              <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-4">
+                <div className="flex min-w-0 items-center gap-2">
+                  <IconTile icon={Users} tone="blue" size="sm" />
+                  <span className="min-w-0 break-words text-sm font-medium text-fg">
+                    {selectedArea ? (
+                      <>{noun}ในเขต <span className="font-semibold">{selectedArea.city}</span> ({displayedAlumni.length} คน)</>
+                    ) : (
+                      <>{noun}ใน {selectedCluster.country_name} ({displayedAlumni.length} คน)</>
+                    )}
+                  </span>
+                </div>
+                {selectedArea && (
+                  <button
+                    onClick={handleResetToCountry}
+                    className="min-h-9 shrink-0 rounded-full px-3 text-sm font-semibold text-link transition-colors hover:bg-surface-2"
+                  >
+                    ดูทุกพื้นที่
+                  </button>
+                )}
+              </div>
+
+              {/* Alumni List — แถวไม่มีกรอบ (อยู่ในการ์ดนี้แล้ว) เลื่อนดูได้ */}
+              <div className="-mx-3 mt-2 max-h-80 space-y-1 overflow-y-auto scrollbar-thin">
+                {displayedAlumni.length === 0 && (
+                  <div className="p-6 text-center text-sm text-fg-muted">
+                    <MapPin className="mx-auto mb-2 h-6 w-6" aria-hidden />
+                    ยังไม่มี{noun}ปักหมุดในพื้นที่นี้
                   </div>
                 )}
+                {displayedAlumni.map((a) => (
+                  <AlumniCard
+                    key={a.id}
+                    alumni={a}
+                    onClick={() => setSelectedAlumnus(a)}
+                  />
+                ))}
+              </div>
 
-                {/* Selected Status Bar */}
-                <div className="flex items-center justify-between mb-3 p-3 rounded-2xl bg-cyan-50/80 border border-cyan-100">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Users className="h-4 w-4 text-cyan-600 shrink-0" />
-                    <span className="text-slate-900 font-extrabold text-xs sm:text-sm truncate">
-                      {selectedArea ? (
-                        <>{noun}ในเขต <span className="text-pink-600 font-black">{selectedArea.city}</span> ({displayedAlumni.length} คน)</>
-                      ) : (
-                        <>{noun}ใน {selectedCluster.country_name} ({displayedAlumni.length} คน)</>
-                      )}
-                    </span>
-                  </div>
-                  {selectedArea && (
-                    <button
-                      onClick={handleResetToCountry}
-                      className="text-[11px] text-cyan-700 hover:text-cyan-900 font-bold underline shrink-0 cursor-pointer"
-                    >
-                      ดูทุกพื้นที่
-                    </button>
+              {/* Switch map view button */}
+              <div className="mt-4 border-t border-line pt-4">
+                <Button
+                  variant="secondary"
+                  onClick={() => handleSetMapView(mapView === '3d' ? '2d' : '3d')}
+                  className="w-full"
+                >
+                  {mapView === '3d' ? (
+                    <>
+                      <MapIcon className="h-4 w-4 shrink-0" aria-hidden />
+                      <span>สลับไปดูแผนที่ 2D {selectedArea?.city ? `(เน้น ${selectedArea.city})` : ''}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Globe className="h-4 w-4 shrink-0" aria-hidden />
+                      <span>สลับไปดูลูกโลก 3D</span>
+                    </>
                   )}
-                </div>
-
-                {/* Alumni List */}
-                <div className="space-y-2 max-h-80 overflow-y-auto pr-1 scrollbar-thin">
-                  {displayedAlumni.length === 0 && (
-                    <div className="p-6 text-center text-slate-400 text-xs font-medium">
-                      ยังไม่มี{noun}ปักหมุดในพื้นที่นี้
-                    </div>
-                  )}
-                  {displayedAlumni.map((a) => (
-                    <AlumniCard
-                      key={a.id}
-                      alumni={a}
-                      onClick={() => setSelectedAlumnus(a)}
-                    />
-                  ))}
-                </div>
-
-                {/* Switch map view button */}
-                <div className="mt-3.5 pt-3 border-t border-slate-100">
-                  <button
-                    onClick={() => handleSetMapView(mapView === '3d' ? '2d' : '3d')}
-                    className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gradient-to-r from-cyan-50 to-indigo-50 hover:from-cyan-100 hover:to-indigo-100 text-indigo-800 text-xs font-extrabold border border-indigo-100 transition-colors cursor-pointer"
-                  >
-                    {mapView === '3d' ? (
-                      <>
-                        <MapIcon className="w-3.5 h-3.5 text-indigo-600" />
-                        <span>สลับไปดูแผนที่ 2D {selectedArea?.city ? `(เน้น ${selectedArea.city})` : ''}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Globe className="w-3.5 h-3.5 text-indigo-600" />
-                        <span>สลับไปดูลูกโลก 3D</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+                </Button>
               </div>
             </div>
           )}
 
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-start">
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           {/* Country & Area Pins Directory */}
-          <div className="rounded-[28px] bg-white border border-slate-200/90 shadow-card overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/50">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <MapPin className="h-4 w-4 text-cyan-600" />
-                  <h2 className="font-extrabold text-slate-800 text-sm sm:text-base">พื้นที่และจังหวัดที่มี{noun}</h2>
-                </div>
-                <span className="text-xs font-bold text-slate-600 bg-white border border-slate-200 px-2.5 py-1 rounded-full shadow-xs">
-                  {totalPinsCount} พื้นที่
-                </span>
-              </div>
+          <div className={cx(cardClass, 'overflow-hidden')}>
+            <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
+              {/* หัวการ์ดแบบ SectionHeader แต่ให้ชื่อขึ้นบรรทัดใหม่ได้ (คำว่า "ศิษย์ปัจจุบัน" ยาว ไม่ตัดเป็น …) */}
+              <h2 className="flex min-w-0 items-center gap-2.5 text-base font-semibold text-fg">
+                <IconTile icon={MapPin} tone="cyan" size="sm" />
+                <span className="min-w-0">พื้นที่และจังหวัดที่มี{noun}</span>
+              </h2>
+              <Badge tone="accent" className="shrink-0 whitespace-nowrap font-semibold tabular-nums">
+                {totalPinsCount} พื้นที่
+              </Badge>
             </div>
 
-            <div className="divide-y divide-slate-100 max-h-[440px] overflow-y-auto scrollbar-hide">
+            <div className="max-h-[440px] divide-y divide-line overflow-y-auto scrollbar-hide">
               {activeClusters.map((cluster) => {
-                const colors = REGION_COLORS[cluster.region] ?? { ring: '#06B6D4', bg: '#ECFEFF' };
                 const isSelected = selectedArea?.city === cluster.city && selectedArea?.country_code === cluster.country_code;
 
                 return (
                   <button
                     key={`${cluster.country_code}-${cluster.city}`}
                     onClick={() => handleSelectArea(cluster)}
-                    className={`w-full flex items-center gap-3 px-4 sm:px-5 py-3 text-left transition-all duration-150 cursor-pointer ${
-                      isSelected ? 'bg-pink-50/90 border-l-4 border-pink-600' : 'hover:bg-slate-50'
-                    }`}
+                    aria-pressed={isSelected}
+                    className={cx(
+                      'flex w-full items-center gap-3 px-4 py-3 text-left transition-colors sm:px-5',
+                      isSelected ? 'bg-primary-soft' : 'hover:bg-surface-2',
+                    )}
                   >
-                    <span className="text-2xl shrink-0">{cluster.flag}</span>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-bold text-slate-800 text-sm truncate flex items-center gap-1">
-                        <span>{cluster.city}</span>
+                    <span
+                      className={cx(
+                        'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xl leading-none',
+                        isSelected ? 'bg-surface' : 'bg-surface-2',
+                      )}
+                      aria-hidden
+                    >
+                      {cluster.flag || <Globe className="h-5 w-5 text-fg-muted" />}
+                    </span>
+                    <span className="block min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-fg">
+                        <span className="min-w-0 break-words">{cluster.city}</span>
                         {isSelected && (
-                          <span className="text-[10px] font-extrabold px-1.5 py-0.2 rounded-md bg-pink-100 text-pink-700">
+                          <Badge tone="brand" className="font-semibold">
                             Active
-                          </span>
+                          </Badge>
                         )}
-                      </p>
-                      <p className="text-slate-400 text-xs truncate">{cluster.country_name}</p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className="text-xs font-extrabold px-2.5 py-1 rounded-full"
-                        style={{ background: colors.bg, color: colors.ring, border: `1px solid ${colors.ring}30` }}
-                      >
-                        {cluster.count} คน
                       </span>
-                      <ZoomIn className={`w-4 h-4 transition-colors ${isSelected ? 'text-pink-600' : 'text-slate-400'}`} />
-                    </div>
+                      <span className="block break-words text-xs text-fg-muted">{cluster.country_name}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <Badge tone={isSelected ? 'primary' : 'neutral'} className="font-semibold tabular-nums">
+                        {cluster.count} คน
+                      </Badge>
+                      <ZoomIn className={cx('h-4 w-4', isSelected ? 'text-primary-soft-fg' : 'text-fg-muted')} aria-hidden />
+                    </span>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Legend */}
-          <div className="rounded-[24px] bg-white border border-slate-200/80 p-4 shadow-xs">
-            <p className="text-slate-500 text-xs font-bold uppercase tracking-wider mb-2.5">คำอธิบายสัญลักษณ์</p>
-            <div className="grid grid-cols-2 gap-2 text-xs">
+          {/* Legend — สีตัวอย่างมาจาก mapPalette ชุดเดียวกับแผนที่ */}
+          <div className={cx(cardClass, 'p-4')}>
+            <SectionHeader as="h2" icon={MapIcon} tone="cyan" title="คำอธิบายสัญลักษณ์" className="mb-3" />
+            <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm text-fg">
               <div className="flex items-center gap-2">
-                <span className="w-3.5 h-1 rounded-full bg-white border border-slate-400" />
-                <span className="text-slate-700 font-semibold">เส้นแบ่ง 77 จังหวัด</span>
+                <span
+                  className="h-2 w-4 shrink-0 rounded-full border"
+                  style={{ backgroundColor: mapPalette.land, borderColor: mapPalette.border }}
+                  aria-hidden
+                />
+                <span>เส้นแบ่ง 77 จังหวัด</span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="w-3.5 h-1 rounded-full bg-cyan-400" />
-                <span className="text-slate-700 font-semibold">จังหวัดที่มี{noun}</span>
+                {/* 3 ระดับความเข้มตามจำนวนคน (1–2 / 3–4 / 5+) ชุดเดียวกับบนแผนที่ */}
+                <span className="flex h-2 w-6 shrink-0 overflow-hidden rounded-full" aria-hidden>
+                  <span className="flex-1" style={{ backgroundColor: mapPalette.tint1 }} />
+                  <span className="flex-1" style={{ backgroundColor: mapPalette.tint2 }} />
+                  <span className="flex-1" style={{ backgroundColor: mapPalette.tint3 }} />
+                </span>
+                <span>จังหวัดที่มี{noun}</span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-full bg-pink-500" />
-                <span className="text-slate-700 font-semibold">พื้นที่ที่กำลังดู</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-full bg-amber-400" />
-                <span className="text-slate-700 font-semibold">Origin: ม.แม่โจ้</span>
+                <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: mapPalette.accent }} aria-hidden />
+                <span>พื้นที่ที่กำลังดู</span>
               </div>
             </div>
           </div>

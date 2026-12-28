@@ -33,17 +33,12 @@ export default function MapPage() {
   return (
     <AppShell>
       {loading ? (
-        /* Loading Skeleton */
-        <div className="space-y-6 animate-pulse">
-          <div className="h-36 rounded-[32px] bg-slate-200/70" />
-          <div className="flex gap-3">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-10 w-32 rounded-full bg-slate-200/70" />
-            ))}
-          </div>
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,30%)]">
-            <div className="h-[620px] rounded-[32px] bg-slate-200/70" />
-            <div className="h-[620px] rounded-[32px] bg-slate-200/70" />
+        /* Loading Skeleton — โครงเดียวกับหน้าจริง: แถบตัวเลือก (+ สถิติ 3 ช่อง) · กรอบแผนที่ (หน้านี้ไม่มีแถบหัวบนจอ) */
+        <div role="status">
+          <span className="sr-only">กำลังโหลดแผนที่ศิษย์เก่า...</span>
+          <div className="space-y-6 animate-pulse" aria-hidden>
+            <div className="h-28 rounded-card bg-line xl:h-[72px]" />
+            <div className="h-[560px] rounded-card bg-line" />
           </div>
         </div>
       ) : (

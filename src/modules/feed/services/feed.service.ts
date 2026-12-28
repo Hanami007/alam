@@ -5,6 +5,9 @@ import { DEFAULT_COMMENT_EMOJI } from '@/lib/reactions';
 import { MAX_POST_IMAGES, deletePostImageFile, savePostImageFromDataUrl } from '@/lib/upload-storage';
 import { notificationDbService } from '@/modules/notifications/services/notification.service';
 import { ShopError, shopService, type ShopSticker } from '@/modules/shop/services/shop.service';
+import type { StickerRarity } from '@/modules/shop/types';
+import { FIRST_POST_BONUS } from './weekly-top.service';
+import { parseAudience, type PostAudience } from '../audience';
 
 export interface FeedComment {
   id: number;
@@ -32,7 +35,7 @@ export interface FeedComment {
   replyTo?: FeedReplyQuote;
   editedAt?: string;
   /** สติกเกอร์จากเมนูละลายแต้ม (มีแล้วใช้คอมเมนต์ได้ไม่จำกัด) */
-  sticker?: { id: number; name: string; imageUrl: string | null; emoji: string | null };
+  sticker?: { id: number; name: string; imageUrl: string | null; emoji: string | null; rarity: StickerRarity };
 }
 
 export interface FeedReplyQuote {
@@ -99,6 +102,8 @@ export interface FeedPostItem {
   commentsList: FeedComment[];
   poll?: FeedPoll;
   editedAt?: string;
+  /** กลุ่มผู้อ่านที่แอดมินเจาะจง — 'all' = ทุกคน */
+  audience: PostAudience;
 }
 
 /**
@@ -147,11 +152,17 @@ export class FeedDbService {
     try {
       // กรองหมวดหมู่ฝั่ง server — ฟีดดึงแค่ 50 โพสต์ล่าสุด ถ้ากรองฝั่งหน้าเว็บจะไม่เห็นโพสต์เก่าในหมวดนั้น
       const categoryFilter = category?.trim() || null;
+      // โพสต์เจาะจงกลุ่ม (audience): เห็นเมื่อเป็นโพสต์ทุกคน / ผู้ดูเป็นเจ้าของ / แอดมิน-อาจารย์ /
+      // หรือสถานะผู้ดูตรงกลุ่ม (student_status 'alumni' | 'studying' ใช้ค่าเดียวกับ audience) — ไม่ล็อกอินเห็นแค่ 'all'
+      const audienceOk = (alias: string, ownerSql: string) => `(
+            ${alias}.audience = 'all' OR ${ownerSql}
+            OR EXISTS (SELECT 1 FROM ms_users v WHERE v.id = $2
+                       AND (v.role IN ('admin', 'teacher') OR v.student_status = ${alias}.audience)))`;
       // โพสต์ + โพล (ตารางระดับเดียวกัน) เรียงรวมกัน: ปักหมุดก่อน แล้วตามเวลาเผยแพร่
       const { rows: posts } = await pool.query(`
         SELECT * FROM (
           SELECT
-            'post' AS kind, p.id, p.category, p.title, p.content AS body, p.pinned, p.created_at, p.edited_at,
+            'post' AS kind, p.id, p.category, p.title, p.content AS body, p.pinned, p.created_at, p.edited_at, p.audience,
             COALESCE(p.published_at, p.created_at) AS sort_time,
             -- ผู้เขียน = คนขอโพสต์ (requested_by) ก่อน ถ้าไม่มีแปลว่าแอดมินโพสต์เอง (published_by)
             -- เดิมเอา published_by ขึ้นก่อน โพสต์ของสมาชิกที่แอดมินกดอนุมัติจึงขึ้นชื่อแอดมินเป็นคนเขียน
@@ -165,19 +176,21 @@ export class FeedDbService {
           LEFT JOIN ms_users req ON req.id = p.requested_by
           WHERE p.status IN ('published', 'approved') AND NOT p.is_hidden
             AND ($1::text IS NULL OR p.category = $1)
+            AND ${audienceOk('p', 'p.requested_by = $2 OR p.published_by = $2')}
           UNION ALL
           SELECT
-            'poll', pl.id, pl.category, pl.question, COALESCE(pl.description, ''), pl.pinned, pl.created_at, pl.edited_at,
+            'poll', pl.id, pl.category, pl.question, COALESCE(pl.description, ''), pl.pinned, pl.created_at, pl.edited_at, pl.audience,
             pl.created_at,
             u.id, u.name, u.avatar_url, u.role, COALESCE(u.is_available_for_mentorship, false)
           FROM tr_polls pl
           JOIN ms_users u ON u.id = pl.author_id
           WHERE NOT pl.is_hidden
             AND ($1::text IS NULL OR pl.category = $1)
+            AND ${audienceOk('pl', 'pl.author_id = $2')}
         ) feed
         ORDER BY pinned DESC, sort_time DESC, created_at DESC
         LIMIT 50
-      `, [categoryFilter]);
+      `, [categoryFilter, currentUserId ?? 0]);
 
       if (posts.length === 0) return [];
       const postIds = posts.filter((p) => p.kind === 'post').map((p) => p.id);
@@ -204,7 +217,7 @@ export class FeedDbService {
                 u.name as user_name, u.avatar_url as user_avatar, u.is_available_for_mentorship,
                 ru.name as reply_to_name,
                 st.id AS sticker_id, st.name AS sticker_name, st.image_url AS sticker_image, st.emoji AS sticker_emoji,
-                pi.reply_to_comment_id, rcu.name AS quote_author, rc.is_hidden AS quote_hidden,
+                st.rarity AS sticker_rarity, pi.reply_to_comment_id, rcu.name AS quote_author, rc.is_hidden AS quote_hidden,
                 LEFT(rc.content, 80) AS quote_content, rcs.name AS quote_sticker
          FROM tr_post_interactions pi
          JOIN ms_users u ON u.id = pi.user_id
@@ -320,7 +333,7 @@ export class FeedDbService {
               : undefined,
             editedAt: c.edited_at ?? undefined,
             sticker: c.sticker_id
-              ? { id: c.sticker_id, name: c.sticker_name, imageUrl: c.sticker_image, emoji: c.sticker_emoji }
+              ? { id: c.sticker_id, name: c.sticker_name, imageUrl: c.sticker_image, emoji: c.sticker_emoji, rarity: c.sticker_rarity }
               : undefined,
           }));
 
@@ -379,6 +392,7 @@ export class FeedDbService {
           commentsList: postComments,
           poll: formattedPoll,
           editedAt: p.edited_at ?? undefined,
+          audience: (p.audience ?? 'all') as PostAudience,
         };
       });
     } catch (err) {
@@ -676,6 +690,71 @@ export class FeedDbService {
   }
 
   /**
+   * รายชื่อคนที่ถูกใจโพสต์/โพล (ใหม่สุดก่อน) — ผู้ใช้ขอ "อยากให้ดูคนที่กดไลก์เราได้" (28 ธ.ค. 2569)
+   * เห็นได้เฉพาะสมาชิกที่ล็อกอิน (เช็คที่ route) · โพสต์ที่ถูกซ่อน/ยังไม่เผยแพร่ ไม่คืนรายชื่อ
+   */
+  async listLikers(target: FeedTarget, limit = 200) {
+    const t = TARGET_SQL[target.kind];
+    const { rows: post } = await pool.query(
+      `SELECT 1 FROM ${t.table} WHERE id = $1 AND ${t.live} AND NOT is_hidden`,
+      [target.id]
+    );
+    if (post.length === 0) throw new Error(t.notFound);
+
+    const { rows } = await pool.query(
+      `SELECT u.id, u.name, COALESCE(u.nickname, '') AS nickname, u.avatar_url AS "avatarUrl",
+              gen.label AS generation, pi.created_at AS "likedAt",
+              COUNT(*) OVER()::int AS total
+       FROM tr_post_interactions pi
+       JOIN ms_users u ON u.id = pi.user_id
+       LEFT JOIN ms_generations gen ON gen.id = u.generation_id
+       WHERE pi.${t.fk} = $1 AND pi.type = 'reaction' AND u.status = 'approved'
+       ORDER BY pi.created_at DESC, pi.id DESC
+       LIMIT $2`,
+      [target.id, limit]
+    );
+    return {
+      total: rows[0]?.total ?? 0,
+      likers: rows.map(({ total: _total, ...r }) => r),
+    };
+  }
+
+  /**
+   * รายชื่อผู้โหวตโพล แยกตามตัวเลือก — สำหรับแอดมินเท่านั้น (route ตรวจสิทธิ์ก่อนเรียก)
+   * สมาชิกทั่วไปยังเห็นแค่ยอดรวมต่อตัวเลือก (getFeed ส่งเฉพาะโหวตของผู้ดูเอง)
+   * เจ้าของเว็บขอ "การโหวตโพลแอดมินสามารถดูได้ว่าใครมาโหวต" (28 ธ.ค. 2569)
+   */
+  async listPollVoters(pollId: number) {
+    const { rows: poll } = await pool.query(`SELECT id, question FROM tr_polls WHERE id = $1`, [pollId]);
+    if (poll.length === 0) throw new Error(TARGET_SQL.poll.notFound);
+
+    const { rows: options } = await pool.query(
+      `SELECT id, option_text AS text FROM tr_poll_options WHERE poll_id = $1 ORDER BY id ASC`,
+      [pollId]
+    );
+    const { rows: votes } = await pool.query(
+      `SELECT pv.option_id AS "optionId", u.id, u.name, COALESCE(u.nickname, '') AS nickname,
+              u.avatar_url AS "avatarUrl", gen.label AS generation, pv.voted_at AS "votedAt"
+       FROM tr_poll_votes pv
+       JOIN ms_users u ON u.id = pv.user_id
+       LEFT JOIN ms_generations gen ON gen.id = u.generation_id
+       WHERE pv.poll_id = $1
+       ORDER BY pv.voted_at DESC, pv.id DESC`,
+      [pollId]
+    );
+
+    return {
+      question: poll[0].question as string,
+      total: votes.length,
+      options: options.map((o) => ({
+        id: o.id as number,
+        text: o.text as string,
+        voters: votes.filter((v) => v.optionId === o.id).map(({ optionId: _optionId, ...v }) => v),
+      })),
+    };
+  }
+
+  /**
    * Toggle Like โพสต์ — กด = +1, ยกเลิก = −1 (ไลก์/เลิกไลก์วนไปมาได้แต้มสุทธิ 0)
    * ทุกขั้นอยู่ใน transaction เดียว และมี unique index (post_id, user_id) กันกดเบิ้ลได้ 2 แถว (migration 028)
    */
@@ -824,7 +903,8 @@ export class FeedDbService {
     category: string,
     postType: 'normal' | 'poll' = 'normal',
     pollData?: { question: string; options: string[]; pointsPerVote?: number },
-    imageDataUrls: string[] = []
+    imageDataUrls: string[] = [],
+    audienceInput: unknown = 'all'
   ) {
     if (imageDataUrls.length > MAX_POST_IMAGES) {
       throw new Error(`แนบรูปได้ไม่เกิน ${MAX_POST_IMAGES} รูปต่อโพสต์`);
@@ -837,9 +917,26 @@ export class FeedDbService {
     if (!title || title.trim().length === 0) {
       throw new Error('กรุณาระบุหัวข้อโพสต์');
     }
+
+    // ผู้ใช้ที่ authenticated แล้ว (getCurrentUser ตรวจแล้วก่อนเรียกฟังก์ชันนี้) ต้องมีอยู่จริง
+    // ใน DB เสมอ — เดิมถ้าไม่เจอ (เช่น user ถูกลบไปกลางที่ session ยังไม่หมดอายุ) จะเงียบๆ
+    // สวมรอยเป็นโพสต์ของ user คนแรกในตารางแทน (ระบุตัวคนโพสต์ผิดคน) ควรปฏิเสธคำขอแทน
+    const userCheck = await pool.query(
+      'SELECT id, name, role, generation_id FROM ms_users WHERE id = $1',
+      [requestedBy]
+    );
+    if (userCheck.rows.length === 0) {
+      throw new Error('ไม่พบบัญชีผู้ใช้ กรุณาเข้าสู่ระบบใหม่อีกครั้ง');
+    }
+    const author = userCheck.rows[0] as { id: number; name: string; role: string; generation_id: number | null };
+    // แอดมินโพสต์ประกาศจากหน้าวอลล์ได้เลย (แทนแท็บ "สร้างประกาศ" เดิมในหน้าแอดมิน) — หัวข้อ/เนื้อหาโพสต์ปกติ
+    // ยาวได้เท่าประกาศ และเลือกหมวดเฉพาะแอดมิน (ประกาศทางการ ฯลฯ) ได้ · สมาชิกทั่วไปยังจำกัดเหมือนเดิม
+    const isAdmin = author.role === 'admin';
+    const longForm = isAdmin && postType !== 'poll';
+
     const lengthError =
-      checkLength(title, 'memberPostTitle', 'หัวข้อโพสต์') ||
-      checkLength(content, 'memberPostContent', 'เนื้อหาโพสต์') ||
+      checkLength(title, longForm ? 'postTitle' : 'memberPostTitle', 'หัวข้อโพสต์') ||
+      checkLength(content, longForm ? 'postContent' : 'memberPostContent', 'เนื้อหาโพสต์') ||
       checkLength(category, 'postCategory', 'หมวดหมู่') ||
       (postType === 'poll' && pollData
         ? checkLength(pollData.question, 'pollQuestion', 'คำถามโพล') ||
@@ -847,17 +944,15 @@ export class FeedDbService {
           null
         : null);
     if (lengthError) throw new Error(lengthError);
-    if (!(await this.getCategoryOptions(false)).includes(category)) {
+    const allowedCategories = await this.getCategoryOptions(false);
+    if (isAdmin) allowedCategories.push(...(await this.getCategoryOptions(true)));
+    if (!allowedCategories.includes(category)) {
       throw new Error('หมวดหมู่ไม่ถูกต้อง');
     }
-
-    // ผู้ใช้ที่ authenticated แล้ว (getCurrentUser ตรวจแล้วก่อนเรียกฟังก์ชันนี้) ต้องมีอยู่จริง
-    // ใน DB เสมอ — เดิมถ้าไม่เจอ (เช่น user ถูกลบไปกลางที่ session ยังไม่หมดอายุ) จะเงียบๆ
-    // สวมรอยเป็นโพสต์ของ user คนแรกในตารางแทน (ระบุตัวคนโพสต์ผิดคน) ควรปฏิเสธคำขอแทน
-    const userCheck = await pool.query('SELECT id FROM ms_users WHERE id = $1', [requestedBy]);
-    if (userCheck.rows.length === 0) {
-      throw new Error('ไม่พบบัญชีผู้ใช้ กรุณาเข้าสู่ระบบใหม่อีกครั้ง');
-    }
+    // กลุ่มผู้อ่าน: แอดมินเท่านั้นที่เจาะจงได้ — สมาชิกส่งค่าอื่นที่ไม่ใช่ 'all' มา = ปฏิเสธ ไม่แอบเปลี่ยนให้เงียบๆ
+    const audience = parseAudience(audienceInput ?? 'all');
+    if (!audience) throw new Error('กลุ่มผู้อ่านไม่ถูกต้อง');
+    if (audience !== 'all' && !isAdmin) throw new Error('เฉพาะผู้ดูแลระบบที่เลือกกลุ่มผู้อ่านได้');
 
     // เขียนไฟล์รูปก่อน (sharp ตรวจว่าเป็นรูปจริง) — ถ้ารูปไหนเสีย จะไม่มีโพสต์ครึ่งๆ กลางๆ ค้างใน DB
     const imageUrls: string[] = [];
@@ -880,11 +975,11 @@ export class FeedDbService {
       if (isPoll) {
         const question = title.trim();
         const { rows } = await client.query(
-          `insert into tr_polls (author_id, category, question, description, points_per_vote, status)
-           values ($1, $2, $3, $4, $5, 'active')
+          `insert into tr_polls (author_id, category, question, description, points_per_vote, status, audience)
+           values ($1, $2, $3, $4, $5, 'active', $6)
            returning *`,
           [requestedBy, category, question, pollDescription(question, pollData?.question?.trim() || question, content.trim()),
-           pollData?.pointsPerVote || 5]
+           pollData?.pointsPerVote || 5, audience]
         );
         created = { ...rows[0], kind: 'poll' };
         for (const opt of pollOptions) {
@@ -892,10 +987,10 @@ export class FeedDbService {
         }
       } else {
         const { rows } = await client.query(
-          `insert into tr_posts (requested_by, category, title, content, status, published_at)
-           values ($1, $2, $3, $4, 'published', now())
+          `insert into tr_posts (requested_by, category, title, content, status, published_at, audience)
+           values ($1, $2, $3, $4, 'published', now(), $5)
            returning *`,
-          [requestedBy, category, title, content]
+          [requestedBy, category, title, content, audience]
         );
         created = { ...rows[0], kind: 'post' };
       }
@@ -909,8 +1004,25 @@ export class FeedDbService {
         ]);
       }
 
+      // โบนัสโพสต์แรก (ครั้งเดียวต่อคน — unique index ใน DB กันส่งพร้อมกัน · migration 060) แอดมินไม่ได้
+      let firstPostPoints = 0;
+      if (author.role !== 'admin') {
+        const { rows: bonus } = await client.query(
+          `INSERT INTO tr_point_transactions (user_id, points, reason, reference_id)
+           VALUES ($1, $2, 'first_post', $3)
+           ON CONFLICT (user_id) WHERE reason = 'first_post' DO NOTHING
+           RETURNING points`,
+          [requestedBy, FIRST_POST_BONUS, `${created.kind}-${created.id}`]
+        );
+        firstPostPoints = bonus[0]?.points ?? 0;
+      }
+
       await client.query('COMMIT');
-      return { ...created, images: imageUrls };
+      // แจ้งเตือนเพื่อนร่วมรุ่น — นอก transaction พลาดก็ไม่กระทบโพสต์
+      void this.notifyBatchmatesNewPost(author, created.kind as FeedTarget['kind'], created.id, title.trim()).catch((err) =>
+        console.error('[feed] notify batchmates failed:', err)
+      );
+      return { ...created, images: imageUrls, firstPostPoints };
     } catch (err) {
       await client.query('ROLLBACK');
       await Promise.all(imageUrls.map((url) => deletePostImageFile(url)));
@@ -918,6 +1030,41 @@ export class FeedDbService {
     } finally {
       client.release();
     }
+  }
+
+  /**
+   * แจ้งเตือนเพื่อนร่วมรุ่น (อนุมัติแล้ว ไม่รวมตัวเอง) เมื่อมีโพสต์/โพลใหม่ — migration 060
+   * ผู้โพสต์คนเดียวกันแจ้งได้ไม่เกิน 1 ครั้งต่อ 12 ชม. กันเพื่อนโดนแจ้งเตือนรัวเมื่อโพสต์ติดกันหลายอัน
+   * reference_id = "id ผู้โพสต์:kind-id" ใช้เช็คช่วง 12 ชม. นี้
+   */
+  private async notifyBatchmatesNewPost(
+    author: { id: number; name: string; role: string; generation_id: number | null },
+    kind: FeedTarget['kind'],
+    targetId: number,
+    title: string
+  ) {
+    if (author.role === 'admin' || !author.generation_id) return;
+    await pool.query(
+      `WITH recent AS (
+         SELECT 1 FROM tr_notifications
+         WHERE type = 'batchmate_post' AND reference_id LIKE $1 || ':%' AND created_at > now() - interval '12 hours'
+         LIMIT 1
+       )
+       INSERT INTO tr_notifications (user_id, type, title, message, link, reference_id)
+       SELECT u.id, 'batchmate_post', $2, $3, $4, $1 || ':' || $5
+       FROM ms_users u
+       WHERE u.generation_id = $6 AND u.status = 'approved' AND u.id <> $7::int
+         AND NOT EXISTS (SELECT 1 FROM recent)`,
+      [
+        String(author.id),
+        `${author.name} เพื่อนร่วมรุ่นของคุณ${kind === 'poll' ? 'สร้างโพลใหม่' : 'โพสต์ใหม่'}`,
+        `"${title.slice(0, 60)}" — แวะไปกดถูกใจหรือคอมเมนต์ทักทายกันหน่อย`,
+        `/feed#${kind}-${targetId}`,
+        `${kind}-${targetId}`,
+        author.generation_id,
+        author.id,
+      ]
+    );
   }
 
   /** สร้างโพสต์โดยตรง (admin only) */
@@ -1041,15 +1188,19 @@ export class FeedDbService {
       keepImages: string[];
       newImages: string[];
       poll?: { question: string; options: string[] };
+      /** ไม่ส่งมา = คงกลุ่มผู้อ่านเดิม */
+      audience?: unknown;
     }
   ) {
     const isPoll = target.kind === 'poll';
     const t = TARGET_SQL[target.kind];
     const { rows: found } = await pool.query(
       isPoll
-        ? `SELECT author_id AS requested_by, author_id AS owner_id, COALESCE(description, '') AS current_content
+        ? `SELECT author_id AS requested_by, author_id AS owner_id, COALESCE(description, '') AS current_content,
+                  category AS current_category, audience AS current_audience
            FROM tr_polls WHERE id = $1 AND NOT is_hidden`
-        : `SELECT requested_by, COALESCE(requested_by, published_by) AS owner_id, COALESCE(content, '') AS current_content
+        : `SELECT requested_by, COALESCE(requested_by, published_by) AS owner_id, COALESCE(content, '') AS current_content,
+                  category AS current_category, audience AS current_audience
            FROM tr_posts WHERE id = $1 AND status IN ('published', 'approved') AND NOT is_hidden`,
       [target.id]
     );
@@ -1061,14 +1212,27 @@ export class FeedDbService {
     const content = data.content.trim();
     const category = data.category.trim();
     if (!title) throw new Error(isPoll ? 'กรุณาระบุคำถามของโพล' : 'กรุณาระบุหัวข้อโพสต์');
-    // โพสต์ของสมาชิกใช้เพดานสั้นกว่าประกาศของแอดมิน (เหมือนตอนสร้าง)
-    const isMemberPost = post.requested_by !== null;
+    // โพสต์ของสมาชิกใช้เพดานสั้นกว่าประกาศของแอดมิน (เหมือนตอนสร้าง) — แอดมินโพสต์จากหน้าวอลล์ได้แล้ว
+    // (requested_by = แอดมิน) จึงดูจาก role ของเจ้าของด้วย ไม่ใช่แค่ว่ามาจากฟอร์มสมาชิกหรือไม่
+    const { rows: ownerRows } = await pool.query(`SELECT role FROM ms_users WHERE id = $1`, [userId]);
+    const ownerIsAdmin = ownerRows[0]?.role === 'admin';
+    const isMemberPost = post.requested_by !== null && !ownerIsAdmin;
     const lengthError =
       checkLength(title, isMemberPost ? 'memberPostTitle' : 'postTitle', 'หัวข้อโพสต์') ||
       // ข้อความเดิมที่ไม่ได้แก้ไม่ต้องตรวจซ้ำ — ข้อมูลที่ย้ายมา (เช่นรายละเอียดโพลจาก migration 040) อาจยาวกว่าเพดานปัจจุบัน
       (content === post.current_content ? null : checkLength(content, isMemberPost ? 'memberPostContent' : 'postContent', 'เนื้อหาโพสต์')) ||
       checkLength(category, 'postCategory', 'หมวดหมู่');
     if (lengthError) throw new Error(lengthError);
+    // หมวดต้องอยู่ในรายการที่เลือกได้ (หมวดเฉพาะแอดมินสงวนให้แอดมิน) — หมวดเดิมของโพสต์คงไว้ได้เสมอ
+    if (category !== post.current_category) {
+      const allowedCategories = await this.getCategoryOptions(false);
+      if (ownerIsAdmin) allowedCategories.push(...(await this.getCategoryOptions(true)));
+      if (!allowedCategories.includes(category)) throw new Error('หมวดหมู่ไม่ถูกต้อง');
+    }
+    // กลุ่มผู้อ่าน — เปลี่ยนได้เฉพาะแอดมิน (เจ้าของโพสต์เท่านั้นที่มาถึงตรงนี้)
+    const audience = data.audience === undefined ? (post.current_audience as PostAudience) : parseAudience(data.audience);
+    if (!audience) throw new Error('กลุ่มผู้อ่านไม่ถูกต้อง');
+    if (audience !== post.current_audience && !ownerIsAdmin) throw new Error('เฉพาะผู้ดูแลระบบที่เลือกกลุ่มผู้อ่านได้');
 
     // โพล: หัวเรื่อง = คำถาม · แก้คำถาม/ตัวเลือกได้เฉพาะตอนยังไม่มีใครโหวต
     let pollUpdate: { question: string; options: string[] } | null = null;
@@ -1124,12 +1288,12 @@ export class FeedDbService {
       await client.query('BEGIN');
       const { rows } = isPoll
         ? await client.query(
-            `UPDATE tr_polls SET description = $2, category = $3, edited_at = now() WHERE id = $1 RETURNING edited_at`,
-            [target.id, content && content !== title ? content : null, category]
+            `UPDATE tr_polls SET description = $2, category = $3, audience = $4, edited_at = now() WHERE id = $1 RETURNING edited_at`,
+            [target.id, content && content !== title ? content : null, category, audience]
           )
         : await client.query(
-            `UPDATE tr_posts SET title = $2, content = $3, category = $4, edited_at = now() WHERE id = $1 RETURNING edited_at`,
-            [target.id, title, content, category]
+            `UPDATE tr_posts SET title = $2, content = $3, category = $4, audience = $5, edited_at = now() WHERE id = $1 RETURNING edited_at`,
+            [target.id, title, content, category, audience]
           );
       editedAt = rows[0].edited_at;
 
@@ -1170,6 +1334,7 @@ export class FeedDbService {
       category,
       images: finalImages,
       editedAt,
+      audience,
       pollChanged: Boolean(pollUpdate),
     };
   }

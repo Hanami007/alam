@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { Plus, Trash2, Search, ShieldBan, Loader2, AlertCircle } from 'lucide-react';
+import { Plus, Trash2, Search, ShieldBan, Loader2, AlertCircle, CheckCircle2, Info } from 'lucide-react';
 import { api } from '@/lib/api-client';
+import { Badge, Button, IconTile, cardClass, cx, inputClass } from '@/components/ui/primitives';
 
 interface BannedKeyword {
   id: number;
@@ -76,27 +77,31 @@ export function KeywordFilterManager() {
     : keywords;
 
   return (
-    <section className="rounded-[28px] border border-slate-200/80 bg-white p-6 shadow-xs space-y-6">
+    <section className={cx(cardClass, 'space-y-5 p-4 sm:p-5')}>
       {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-rose-500">Content Moderation</p>
-          <h2 className="text-lg font-bold text-slate-900">ตัวกรองคำไม่เหมาะสม</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            คำที่อยู่ในรายการนี้จะถูกบล็อกอัตโนมัติเมื่อผู้ใช้พยายามสร้างโพสต์หรือโพล
-          </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-[1_1_16rem] items-start gap-3">
+          <IconTile icon={ShieldBan} tone="rose" size="md" />
+          <div className="min-w-0 space-y-0.5">
+            <h2 className="text-lg font-bold text-fg">ตัวกรองคำไม่เหมาะสม</h2>
+            <p className="text-sm text-fg-muted">
+              คำที่อยู่ในรายการนี้จะถูกบล็อกอัตโนมัติเมื่อผู้ใช้พยายามสร้างโพสต์หรือโพล
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-2 rounded-2xl bg-rose-50 px-4 py-2 border border-rose-100">
-          <ShieldBan className="h-4 w-4 text-rose-500" />
-          <span className="text-sm font-bold text-rose-700">{keywords.length} คำ</span>
-        </div>
+        <Badge tone="primary" className="shrink-0 px-3 py-1 text-sm tabular-nums">
+          {keywords.length} คำ
+        </Badge>
       </div>
 
       {/* Add keyword input */}
       <div className="space-y-2">
-        <label className="text-xs font-bold text-slate-700">เพิ่มคำต้องห้ามใหม่</label>
+        <label htmlFor="keyword-filter-new" className="block text-sm font-medium text-fg">
+          เพิ่มคำต้องห้ามใหม่
+        </label>
         <div className="flex gap-2">
           <input
+            id="keyword-filter-new"
             ref={inputRef}
             type="text"
             value={inputValue}
@@ -106,33 +111,30 @@ export function KeywordFilterManager() {
             }}
             onKeyDown={(e) => e.key === 'Enter' && !adding && handleAdd()}
             placeholder="พิมพ์คำที่ต้องการบล็อก แล้วกด Enter หรือปุ่ม +"
-            className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-300 focus:border-rose-300 transition-all"
+            className={`${inputClass} min-w-0 flex-1`}
             disabled={adding}
           />
-          <button
-            onClick={handleAdd}
-            disabled={adding || !inputValue.trim()}
-            className="inline-flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-500 px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:opacity-90 active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-          >
+          <Button onClick={handleAdd} disabled={adding || !inputValue.trim()} className="shrink-0">
             {adding ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
             ) : (
-              <Plus className="h-4 w-4" />
+              <Plus className="h-4 w-4" aria-hidden />
             )}
             เพิ่ม
-          </button>
+          </Button>
         </div>
 
         {/* Error / success feedback */}
         {error && (
-          <div className="flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700">
-            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-            {error}
+          <div className="flex items-start gap-2 rounded-control bg-danger-soft px-3 py-2.5 text-sm text-danger-fg">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span className="min-w-0">{error}</span>
           </div>
         )}
         {success && (
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-700 font-medium">
-            ✓ {success}
+          <div className="flex items-start gap-2 rounded-control bg-success-soft px-3 py-2.5 text-sm text-success-fg">
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span className="min-w-0">{success}</span>
           </div>
         )}
       </div>
@@ -140,13 +142,14 @@ export function KeywordFilterManager() {
       {/* Search */}
       {keywords.length > 5 && (
         <div className="relative">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" aria-hidden />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="ค้นหาคำในรายการ..."
-            className="w-full rounded-2xl border border-slate-200 bg-slate-50 pl-9 pr-4 py-2 text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-200 transition-all"
+            aria-label="ค้นหาคำในรายการ"
+            className={`${inputClass} pl-9`}
           />
         </div>
       )}
@@ -154,14 +157,14 @@ export function KeywordFilterManager() {
       {/* Keywords list */}
       <div className="space-y-2">
         {loading ? (
-          <div className="flex items-center justify-center py-8 gap-2 text-slate-400">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            <span className="text-xs">กำลังโหลด...</span>
+          <div className="flex items-center justify-center gap-2 py-8 text-fg-muted">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            <span className="text-sm">กำลังโหลด...</span>
           </div>
         ) : filtered.length === 0 ? (
-          <div className="rounded-2xl bg-slate-50 border border-dashed border-slate-200 py-8 text-center">
-            <ShieldBan className="h-8 w-8 mx-auto text-slate-300 mb-2" />
-            <p className="text-xs text-slate-400">
+          <div className="py-8 text-center">
+            <ShieldBan className="mx-auto mb-2 h-8 w-8 text-fg-muted" aria-hidden />
+            <p className="text-sm text-fg-muted">
               {searchQuery ? 'ไม่พบคำที่ค้นหา' : 'ยังไม่มีคำต้องห้ามในรายการ'}
             </p>
           </div>
@@ -170,19 +173,21 @@ export function KeywordFilterManager() {
             {filtered.map((kw) => (
               <div
                 key={kw.id}
-                className="group flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 pl-3.5 pr-1.5 py-1 text-sm font-semibold text-rose-800 transition-all hover:border-rose-300 hover:bg-rose-100"
+                className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-2 py-0.5 pl-3.5 pr-0.5 text-sm font-medium text-fg"
               >
                 <span>{kw.keyword}</span>
                 <button
+                  type="button"
                   onClick={() => handleRemove(kw.id, kw.keyword)}
                   disabled={removingId === kw.id}
                   title="ลบคำนี้"
-                  className="flex h-5 w-5 items-center justify-center rounded-full text-rose-400 hover:bg-rose-200 hover:text-rose-700 transition-colors disabled:opacity-40 cursor-pointer"
+                  aria-label={`ลบคำ ${kw.keyword}`}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-full text-danger-fg transition-colors hover:bg-danger hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {removingId === kw.id ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                   ) : (
-                    <Trash2 className="h-3 w-3" />
+                    <Trash2 className="h-4 w-4" aria-hidden />
                   )}
                 </button>
               </div>
@@ -192,9 +197,12 @@ export function KeywordFilterManager() {
       </div>
 
       {/* Footer note */}
-      <p className="text-[11px] text-slate-400 leading-relaxed border-t border-slate-100 pt-4">
-        💡 การตรวจสอบจะทำแบบ case-insensitive และตรวจทั้งหัวข้อ เนื้อหา คำถามโพล และตัวเลือกโพล
-        โพสต์ที่ผ่านการตรวจจะถูกเผยแพร่ทันทีโดยไม่ต้องรออนุมัติ
+      <p className="flex items-start gap-2 border-t border-line pt-4 text-xs leading-relaxed text-fg-muted">
+        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+        <span>
+          การตรวจสอบจะทำแบบ case-insensitive และตรวจทั้งหัวข้อ เนื้อหา คำถามโพล และตัวเลือกโพล
+          โพสต์ที่ผ่านการตรวจจะถูกเผยแพร่ทันทีโดยไม่ต้องรออนุมัติ
+        </span>
       </p>
     </section>
   );

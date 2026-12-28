@@ -3,7 +3,9 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { AppShell } from '@/components/layout/app-shell';
-import { Trophy, Medal, Crown, ChevronDown, ChevronUp, Calendar, Users, ArrowLeft } from 'lucide-react';
+import { Badge, IconTile, PageHeader, RankBadge as MedalRank, cardClass, cx } from '@/components/ui/primitives';
+import { CandidateAvatar, MEDAL } from '@/modules/hall-of-fame/components/hof-parts';
+import { AlertCircle, Trophy, ChevronDown, ChevronUp, Calendar, Users, ArrowLeft } from 'lucide-react';
 
 interface HofResultEntry {
   rank: number;
@@ -34,69 +36,51 @@ function formatDate(d: string | null) {
   });
 }
 
-function RankBadge({ rank }: { rank: number }) {
-  if (rank === 1) return (
-    <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-yellow-500 shadow-md shadow-amber-200">
-      <Crown className="h-5 w-5 text-white" />
-    </div>
-  );
-  if (rank === 2) return (
-    <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-400 to-slate-500 shadow-md shadow-slate-200">
-      <Medal className="h-5 w-5 text-white" />
-    </div>
-  );
-  if (rank === 3) return (
-    <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-700 to-amber-800 shadow-md shadow-amber-100">
-      <Medal className="h-5 w-5 text-white" />
-    </div>
-  );
-  return (
-    <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-slate-100">
-      <span className="text-sm font-extrabold text-slate-500">{rank}</span>
-    </div>
-  );
+/** สีเหรียญของอันดับ 1–3 (ทอง/เงิน/ทองแดง) · อันดับอื่นไม่มี */
+function medalOf(rank: number) {
+  return rank >= 1 && rank <= 3 ? MEDAL[rank - 1] : null;
 }
 
+/** อันดับ 1–3 ใช้สีเหรียญ (ทอง/เงิน ตัวเข้ม · ทองแดง ตัวขาว — ผ่าน 4.5:1) · อันดับอื่นเป็นวงกลมม่วงอ่อน — แสดงตัวเลขเสมอ ไม่สื่ออันดับด้วยสีอย่างเดียว */
+function RankBadge({ rank, size = 'md' }: { rank: number; size?: 'sm' | 'md' }) {
+  // อันดับ 1–3 = ไอคอนเหรียญสี (แบบเดิม) · อันดับอื่นเป็นตัวเลข — ใช้ชิ้นเดียวกับทั้งเว็บ
+  return <MedalRank rank={rank} size={size === 'md' ? 'lg' : 'md'} className={size === 'md' ? 'w-9' : 'w-7'} />;
+}
+
+/** แถวผลโหวต — อยู่ในการ์ดของรอบ จึงเป็นแถวคั่นเส้น ไม่ใช่กล่องซ้อน · TOP 3 มีวงสีเหรียญรอบรูป + คะแนนไล่สี */
 function ResultCard({ entry, isTop3 }: { entry: HofResultEntry; isTop3: boolean }) {
+  const medal = isTop3 ? medalOf(entry.rank) : null;
   return (
-    <div className={`flex items-center gap-4 rounded-2xl border p-4 transition-all hover:shadow-md ${
-      isTop3
-        ? 'border-amber-100 bg-gradient-to-r from-amber-50/60 to-white'
-        : 'border-slate-100 bg-white hover:border-slate-200'
-    }`}>
+    <div className="flex items-center gap-3 px-4 py-3 sm:gap-4 sm:px-5">
       <RankBadge rank={entry.rank} />
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 flex-wrap">
-          {entry.avatar_url && (
-            <img
-              src={entry.avatar_url}
-              alt={entry.name}
-              className="h-8 w-8 rounded-full object-cover ring-2 ring-white shadow-sm"
-            />
-          )}
-          <p className={`font-extrabold truncate ${isTop3 ? 'text-slate-900 text-base' : 'text-slate-800 text-sm'}`}>
-            {entry.name}
-          </p>
-          {entry.generation && (
-            <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 border border-indigo-100">
-              {entry.generation}
-            </span>
-          )}
+      <CandidateAvatar
+        src={entry.avatar_url}
+        name={entry.name}
+        className={cx(
+          'shrink-0 rounded-full',
+          isTop3 ? 'h-11 w-11 text-base' : 'h-9 w-9 text-sm',
+          medal && `ring-2 ring-offset-2 ring-offset-surface ${medal.ring}`
+        )}
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <p className={cx('font-semibold text-fg', isTop3 ? 'text-base' : 'text-sm')}>{entry.name}</p>
+          {entry.generation && <Badge>{entry.generation}</Badge>}
         </div>
         {(entry.position || entry.company) && (
-          <p className="mt-0.5 text-xs text-slate-500 truncate">
+          <p className="mt-0.5 text-sm text-fg-muted">
             {entry.position}{entry.position && entry.company ? ' · ' : ''}{entry.company}
           </p>
         )}
         {entry.achievement && (
-          <p className="mt-1 text-xs text-slate-400 italic line-clamp-2">&ldquo;{entry.achievement}&rdquo;</p>
+          <p className="mt-1 line-clamp-2 text-sm text-fg-muted">&ldquo;{entry.achievement}&rdquo;</p>
         )}
       </div>
       <div className="shrink-0 text-right">
-        <p className={`font-extrabold tabular-nums ${isTop3 ? 'text-amber-600 text-lg' : 'text-slate-700 text-sm'}`}>
-          {entry.total_votes.toLocaleString()}
+        <p className={cx('font-bold leading-tight tabular-nums', isTop3 ? 'text-xl' : 'text-base text-fg')}>
+          {isTop3 ? <span className="text-gradient">{entry.total_votes.toLocaleString()}</span> : entry.total_votes.toLocaleString()}
         </p>
-        <p className="text-[10px] text-slate-400">โหวต</p>
+        <p className="text-xs text-fg-muted">โหวต</p>
       </div>
     </div>
   );
@@ -108,59 +92,57 @@ function CycleSection({ cycle, defaultOpen }: { cycle: HofCycle; defaultOpen: bo
   const rest = cycle.top10.slice(3);
 
   return (
-    <section className={`rounded-[28px] border bg-white shadow-xs transition-all ${
-      defaultOpen ? 'border-indigo-200 ring-1 ring-indigo-100' : 'border-slate-200'
-    }`}>
+    <section className={cx(cardClass, 'overflow-hidden')}>
       {/* Header */}
       <button
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center justify-between gap-4 p-5 text-left"
+        aria-expanded={open}
+        className="flex w-full cursor-pointer items-center justify-between gap-4 p-4 text-left transition-colors hover:bg-surface-2 sm:p-5"
       >
-        <div className="flex items-center gap-3.5">
-          <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
-            defaultOpen ? 'bg-indigo-100 text-indigo-600' : 'bg-slate-100 text-slate-500'
-          }`}>
-            <Trophy className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <p className="font-extrabold text-slate-900">{cycle.title}</p>
-              {defaultOpen && (
-                <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700">
-                  ล่าสุด
-                </span>
-              )}
+        <div className="flex min-w-0 items-center gap-3">
+          {/* รอบล่าสุดใช้ไอคอนสีทอง (รางวัล) · รอบเก่าเป็นไอคอนสีกลาง */}
+          {defaultOpen ? (
+            <IconTile icon={Trophy} tone="amber" />
+          ) : (
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-fg-muted" aria-hidden>
+              <Trophy className="h-5 w-5" aria-hidden />
+            </span>
+          )}
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-lg font-bold text-fg">{cycle.title}</p>
+              {defaultOpen && <Badge tone="brand">ล่าสุด</Badge>}
             </div>
-            <p className="mt-0.5 text-xs text-slate-400 flex items-center gap-1.5">
-              <Calendar className="h-3 w-3" />
+            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-fg-muted">
+              <Calendar className="h-3.5 w-3.5" aria-hidden />
               {formatDate(cycle.period_start)} – {formatDate(cycle.period_end)}
               {cycle.total_votes > 0 && (
                 <>
-                  <span>·</span>
-                  <Users className="h-3 w-3" />
+                  <span aria-hidden>·</span>
+                  <Users className="h-3.5 w-3.5" aria-hidden />
                   {cycle.total_votes.toLocaleString()} โหวตรวม
                 </>
               )}
             </p>
           </div>
         </div>
-        <div className="shrink-0 text-slate-400">
-          {open ? <ChevronUp className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-2 text-fg-muted">
+          {open ? <ChevronUp className="h-5 w-5" aria-hidden /> : <ChevronDown className="h-5 w-5" aria-hidden />}
         </div>
       </button>
 
       {/* TOP 3 Preview (always shown) */}
       {!open && cycle.top10.length > 0 && (
-        <div className="border-t border-slate-50 px-5 pb-4">
-          <div className="flex items-center gap-2 mt-3">
+        <div className="border-t border-line px-4 py-3 sm:px-5">
+          <div className="flex flex-wrap items-center gap-2">
             {top3.map((r) => (
-              <div key={r.rank} className="flex items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-1.5">
-                <RankBadge rank={r.rank} />
-                <p className="text-xs font-bold text-slate-700 truncate max-w-[80px]">{r.name}</p>
+              <div key={r.rank} className="flex items-center gap-2 rounded-full bg-surface-2 py-1 pl-1 pr-3">
+                <RankBadge rank={r.rank} size="sm" />
+                <p className="text-sm font-medium text-fg">{r.name}</p>
               </div>
             ))}
             {cycle.top10.length > 3 && (
-              <p className="text-xs text-slate-400">+{cycle.top10.length - 3} คน</p>
+              <p className="text-sm text-fg-muted">+{cycle.top10.length - 3} คน</p>
             )}
           </div>
         </div>
@@ -168,13 +150,13 @@ function CycleSection({ cycle, defaultOpen }: { cycle: HofCycle; defaultOpen: bo
 
       {/* Full results */}
       {open && (
-        <div className="border-t border-slate-100 p-5 space-y-3">
+        <div className="border-t border-line">
           {cycle.top10.length === 0 ? (
-            <p className="rounded-2xl bg-slate-50 p-6 text-center text-sm text-slate-400">ยังไม่มีผลประกาศ</p>
+            <p className="p-6 text-center text-sm text-fg-muted">ยังไม่มีผลประกาศ</p>
           ) : (
             <>
-              {/* TOP 3 highlighted */}
-              <div className="space-y-2">
+              {/* TOP 3 */}
+              <div className="divide-y divide-line">
                 {top3.map((entry) => (
                   <ResultCard key={entry.rank} entry={entry} isTop3={true} />
                 ))}
@@ -182,12 +164,8 @@ function CycleSection({ cycle, defaultOpen }: { cycle: HofCycle; defaultOpen: bo
               {/* 4-10 */}
               {rest.length > 0 && (
                 <>
-                  <div className="flex items-center gap-2 py-1">
-                    <div className="flex-1 h-px bg-slate-100" />
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">อันดับ 4–10</p>
-                    <div className="flex-1 h-px bg-slate-100" />
-                  </div>
-                  <div className="space-y-2">
+                  <p className="border-y border-line bg-surface-2 px-4 py-2 text-xs font-semibold text-fg-muted sm:px-5">อันดับ 4–10</p>
+                  <div className="divide-y divide-line">
                     {rest.map((entry) => (
                       <ResultCard key={entry.rank} entry={entry} isTop3={false} />
                     ))}
@@ -225,41 +203,35 @@ export default function HofResultsPage() {
 
   return (
     <AppShell>
-      <div className="space-y-6 animate-slide-up">
-        {/* Header */}
+      {/* ความกว้าง/ระยะเดียวกับหน้าโหวต — สลับไปมาแล้วหัวหน้าอยู่ที่เดิม */}
+      <div className="mx-auto max-w-6xl space-y-6 px-2 py-2 animate-slide-up sm:px-4 lg:group-data-[sidebar=collapsed]/shell:max-w-[1600px]">
+        {/* ลิงก์กลับ + h1 สำหรับโปรแกรมอ่านหน้าจอ (ไม่มีแถวหัวหน้าที่มองเห็น) */}
         <div>
           <Link
             href="/hall-of-fame"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-800 transition-colors mb-3"
+            className="inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-link hover:underline"
           >
-            <ArrowLeft className="h-3.5 w-3.5" /> กลับไปยัง Hall of Fame
+            <ArrowLeft className="h-4 w-4" aria-hidden /> กลับไปยัง Hall of Fame
           </Link>
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-yellow-500 shadow-md shadow-amber-200">
-              <Trophy className="h-6 w-6 text-white" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-extrabold text-slate-900">ผล TOP 10 ทุกรอบ</h1>
-              <p className="text-sm text-slate-500">ประวัติศิษย์เก่าดีเด่นประจำทุกไตรมาส</p>
-            </div>
-          </div>
+          <PageHeader title="ผล TOP 10 ทุกรอบ" />
         </div>
 
         {loading ? (
-          <div className="space-y-4 animate-pulse">
+          <div className="space-y-4 animate-pulse" aria-hidden>
             {[1, 2, 3].map((i) => (
-              <div key={i} className="h-32 rounded-[28px] bg-slate-100" />
+              <div key={i} className="h-32 rounded-card bg-line" />
             ))}
           </div>
         ) : error ? (
-          <div className="rounded-[28px] border border-rose-100 bg-rose-50 p-8 text-center">
-            <p className="text-sm font-bold text-rose-700">{error}</p>
-          </div>
+          <p className="flex items-center justify-center gap-2 rounded-card bg-danger-soft p-6 text-center text-sm font-medium text-danger-fg">
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden />
+            {error}
+          </p>
         ) : cycles.length === 0 ? (
-          <div className="rounded-[28px] border-2 border-dashed border-slate-200 p-12 text-center space-y-3">
-            <Trophy className="h-12 w-12 text-slate-300 mx-auto" />
-            <p className="font-bold text-slate-500">ยังไม่มีผลประกาศ TOP 10</p>
-            <p className="text-sm text-slate-400">ผลจะปรากฏที่นี่หลังจากปิดรอบโหวตและประกาศผลแล้ว</p>
+          <div className={cx(cardClass, 'p-10 text-center sm:p-12')}>
+            <IconTile icon={Trophy} tone="amber" size="lg" className="mb-4" />
+            <p className="text-lg font-bold text-fg">ยังไม่มีผลประกาศ TOP 10</p>
+            <p className="mx-auto mt-1 max-w-sm text-sm text-fg-muted">ผลจะปรากฏที่นี่หลังจากปิดรอบโหวตและประกาศผลแล้ว</p>
           </div>
         ) : (
           <div className="space-y-4">

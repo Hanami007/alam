@@ -22,15 +22,32 @@ import {
   UserCheck,
   GraduationCap,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Upload,
   Image as ImageIcon,
   Building2,
   MessageCircle,
   CalendarDays,
   Crown,
+  CircleAlert,
   Medal,
 } from 'lucide-react';
 import { api } from '@/lib/api-client';
+import {
+  Badge,
+  IconTile,
+  PageHeader,
+  RANK_MEDAL_TEXT,
+  SectionHeader,
+  TILE_TONE,
+  buttonClass,
+  cardClass,
+  cardInteractiveClass,
+  cx,
+  inputClass,
+  type TileTone,
+} from '@/components/ui/primitives';
 import { notifyPointsUpdated } from '@/lib/events';
 import { resizeImageToDataUrl } from '@/lib/image-resize';
 import { FIELD_LIMITS } from '@/lib/field-limits';
@@ -39,14 +56,81 @@ import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 import { StickerFace, StickerScatter, TitleTag, type ScatterPiece } from '@/modules/shop/components/shop-parts';
 
 /**
- * เหรียญดาวเด่น 3 อันดับแรก — แสดงตอนเรียง "ดาวมากสุด" (ไอคอน Medal ทอง/เงิน/ทองแดง)
- * tint = สีไอคอนบนพื้นขาว · ringTint = สีไอคอนบนวงกลมสี (เข้มขึ้นให้อ่านออก)
+ * เหรียญดาวเด่น 3 อันดับแรก — แสดงตอนเรียง "ดาวมากสุด" เป็นไอคอนเหรียญสีทอง/เงิน/ทองแดง (แบบเดิม ไม่ใช้อีโมจิ/แผ่นกลมมีเลข)
+ * บอกอันดับด้วย aria-label เสมอ
  */
-const MEDALS = [
-  { ring: 'bg-yellow-300', tint: 'text-amber-500', ringTint: 'text-amber-700' },
-  { ring: 'bg-slate-200', tint: 'text-slate-400', ringTint: 'text-slate-500' },
-  { ring: 'bg-orange-200', tint: 'text-orange-700', ringTint: 'text-orange-700' },
-];
+const MEDALS = RANK_MEDAL_TEXT.map((color) => ({ disc: color }));
+
+/** จำนวนการ์ดต่อหน้า — แสดงทีละ 20 คน แทนการเรนเดอร์ทั้งหมด (รูปโปรไฟล์คือส่วนที่หนัก) */
+const YEARBOOK_PAGE_SIZE = 20;
+
+/** เลขหน้าที่จะแสดง: หน้าแรก · หน้าปัจจุบัน ±1 · หน้าสุดท้าย — ช่วงที่ข้ามใส่ "…" */
+function pageItems(current: number, total: number): (number | 'gap')[] {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const pages = new Set([1, total, current - 1, current, current + 1].filter((n) => n >= 1 && n <= total));
+  const sorted = [...pages].sort((a, b) => a - b);
+  const out: (number | 'gap')[] = [];
+  sorted.forEach((n, i) => {
+    if (i > 0 && n - sorted[i - 1] > 1) out.push('gap');
+    out.push(n);
+  });
+  return out;
+}
+
+/**
+ * การ์ดสีพาสเทลแบบเดิม (เจ้าของเว็บยืนยันให้คงรูปแบบนี้) — ไล่สีจางจากซ้ายไปขวาตามลำดับการ์ด
+ * ใช้โทนชุดเดียวกับ IconTile (ข้อยกเว้นของระบบดีไซน์) แบบโปร่งแสงทับพื้น surface จึงใช้ได้ทั้งธีมสว่างและมืด
+ * ป้ายรุ่น: ตัวหนังสือโทนเข้ม (สว่าง) / โทนอ่อน (มืด) ผ่าน ≥4.5:1 บนพื้นพาสเทล
+ */
+const PASTEL_ORDER: TileTone[] = ['rose', 'cyan', 'brand', 'emerald', 'amber', 'blue', 'pink'];
+const PASTEL: Record<TileTone, { card: string; badge: string; glow: string }> = {
+  rose: {
+    card: 'from-[#E11D48]/15 via-[#E11D48]/5',
+    badge: 'border-[#E11D48]/30 bg-[#E11D48]/10 text-[#9F1239] dark:text-[#FDA4AF]',
+    glow: 'bg-[#E11D48]/15',
+  },
+  cyan: {
+    card: 'from-[#0891B2]/15 via-[#0891B2]/5',
+    badge: 'border-[#0891B2]/30 bg-[#0891B2]/10 text-[#155E75] dark:text-[#67E8F9]',
+    glow: 'bg-[#0891B2]/15',
+  },
+  brand: {
+    card: 'from-[#7C3AED]/15 via-[#7C3AED]/5',
+    badge: 'border-[#7C3AED]/30 bg-[#7C3AED]/10 text-[#5B21B6] dark:text-[#C4B5FD]',
+    glow: 'bg-[#7C3AED]/15',
+  },
+  emerald: {
+    card: 'from-[#059669]/15 via-[#059669]/5',
+    badge: 'border-[#059669]/30 bg-[#059669]/10 text-[#065F46] dark:text-[#6EE7B7]',
+    glow: 'bg-[#059669]/15',
+  },
+  amber: {
+    card: 'from-[#D97706]/15 via-[#D97706]/5',
+    badge: 'border-[#D97706]/30 bg-[#D97706]/10 text-[#92400E] dark:text-[#FCD34D]',
+    glow: 'bg-[#D97706]/15',
+  },
+  blue: {
+    card: 'from-[#2563EB]/15 via-[#2563EB]/5',
+    badge: 'border-[#2563EB]/30 bg-[#2563EB]/10 text-[#1E40AF] dark:text-[#93C5FD]',
+    glow: 'bg-[#2563EB]/15',
+  },
+  pink: {
+    card: 'from-[#DB2777]/15 via-[#DB2777]/5',
+    badge: 'border-[#DB2777]/30 bg-[#DB2777]/10 text-[#9D174D] dark:text-[#F9A8D4]',
+    glow: 'bg-[#DB2777]/15',
+  },
+};
+
+/** ปุ่มดาวบนการ์ด: ชิปเล็กมุมขวาล่าง · ให้ดาววันนี้แล้ว = พื้นเหลืองอ่อน (มีตัวเลข + ไอคอนดาวเต็มดวงกำกับ ไม่พึ่งสีอย่างเดียว) */
+function starChipClass(starredToday: boolean, extra?: string) {
+  return cx(
+    'inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-bold tabular-nums shadow-card transition-[background-color,border-color,color,transform] duration-200 enabled:active:scale-90 disabled:cursor-default',
+    starredToday
+      ? 'border-warning/40 bg-warning-soft text-warning-fg'
+      : 'border-line bg-surface/80 text-fg-muted enabled:hover:bg-warning-soft enabled:hover:text-warning-fg',
+    extra,
+  );
+}
 
 /** ราคาลบสติกเกอร์ที่เพื่อนแปะ — ต้องตรงกับ SHOP_PRICES.stickerRemove / stickerRemoveRefund ใน shop.service */
 const STICKER_REMOVE_COST = 5;
@@ -82,6 +166,38 @@ export interface YearbookAlumnus {
   isAvailableForMentorship?: boolean;
 }
 
+/** แปลงแถวจาก /api/admin/yearbook เป็นข้อมูลการ์ด */
+function toAlumnus(item: any, idx = 0): YearbookAlumnus {
+  const generationLabel = item.generation || '';
+  // API ส่งมาแค่ label ("รุ่น 43") ไม่มี generationNumber แยกมาให้ ต้องแกะเลขรุ่นจาก label เอง
+  const parsedGenNumber = parseInt(String(generationLabel).replace(/\D/g, ''), 10);
+  return {
+    id: item.id || `mju-${idx}`,
+    studentId: item.studentId || '',
+    name: item.name,
+    nickname: item.nickname || '',
+    generation: generationLabel,
+    generationNumber: item.generationNumber || (isNaN(parsedGenNumber) ? 0 : parsedGenNumber),
+    // expected_graduation_year เก็บเป็น พ.ศ. (ดู /api/auth/register)
+    gradYear: item.expectedGraduationYear ? String(item.expectedGraduationYear) : '',
+    studentStatus: item.studentStatus === 'studying' ? 'studying' : 'alumni',
+    isGenerationLeader: Boolean(item.isGenerationLeader),
+    position: item.position || '',
+    company: item.company || '',
+    careerType: item.careerType || '',
+    province: item.province || '',
+    avatarUrl: item.avatarUrl || DEFAULT_AVATAR,
+    quote: item.quote || '',
+    bio: item.quote || '',
+    skills: [],
+    starCount: item.starCount ?? 0,
+    titles: Array.isArray(item.titles) ? item.titles : [],
+    stickers: Array.isArray(item.stickers) ? item.stickers : [],
+    placements: Array.isArray(item.placements) ? item.placements : [],
+    isAvailableForMentorship: Boolean(item.isAvailableForMentorship),
+  };
+}
+
 export function YearbookGrid() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGeneration, setSelectedGeneration] = useState<string>('all');
@@ -94,8 +210,18 @@ export function YearbookGrid() {
   // ใช้ useSearchParams เพื่อให้เปิดได้แม้กดแจ้งเตือนตอนอยู่หน้านี้อยู่แล้ว (URL เปลี่ยนแต่หน้าไม่โหลดใหม่)
   const searchParams = useSearchParams();
   const openUserId = searchParams.get('user');
+  // การ์ดของหน้าที่เปิดอยู่เท่านั้น (server แบ่งหน้าให้ทีละ YEARBOOK_PAGE_SIZE คน — ไม่โหลดทั้งหนังสือรุ่น)
   const [alumniList, setAlumniList] = useState<YearbookAlumnus[]>([]);
-  const [isListLoading, setIsListLoading] = useState(true);
+  const [total, setTotal] = useState(0);
+  // ขนาดหน้าที่ server ใช้จริง (server จำกัดไม่เกิน 60) — คำนวณจำนวนหน้าจากค่านี้ให้ตรงกับ server เสมอ
+  const [pageSize, setPageSize] = useState(YEARBOOK_PAGE_SIZE);
+  const [totalAll, setTotalAll] = useState(0);
+  const [medalRanks, setMedalRanks] = useState<Record<string, number>>({});
+  // รายการของฉัน (ปุ่มแก้ไขของฉันต้องใช้ แม้การ์ดของฉันไม่ได้อยู่ในหน้านี้)
+  const [mine, setMine] = useState<YearbookAlumnus | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
   // รุ่นที่มีข้อมูลจริงในระบบเท่านั้น (ดึงจาก lookup_options) ใช้เป็นตัวเลือกในฟอร์มแก้ไขของฉัน
   // — เลือกได้แค่รุ่นที่มีอยู่จริง กันปัญหาเลือกรุ่นที่ไม่มีในระบบแล้วบันทึกไม่ติด
   const [realGenerationOptions, setRealGenerationOptions] = useState<string[]>([]);
@@ -115,7 +241,11 @@ export function YearbookGrid() {
       if (genSelectRef.current && !genSelectRef.current.contains(e.target as Node)) setIsGenSelectOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsGenSelectOpen(false);
+      // preventDefault: บอกป๊อปอัปที่ครอบอยู่ (ModalPortal) ว่า Esc นี้ใช้ปิดตัวเลือกรุ่นแล้ว ไม่ต้องปิดฟอร์มทั้งอัน
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setIsGenSelectOpen(false);
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -176,44 +306,6 @@ export function YearbookGrid() {
           setCurrentUser(meRes.user);
         }
 
-        const data = await api.admin.getYearbookList().catch(() => null);
-        if (Array.isArray(data)) {
-          const formatted: YearbookAlumnus[] = data.map((item: any, idx: number) => {
-            const generationLabel = item.generation || '';
-            // API ส่งมาแค่ label ("รุ่น 43") ไม่มี generationNumber แยกมาให้ ต้องแกะเลขรุ่นจาก label เอง
-            // (เดิมใช้ item.generationNumber ตรงๆ ซึ่งไม่มีจริง เลย fallback เป็น 43 ทุกคน ทำให้กรองรุ่นไม่ได้ผล)
-            const parsedGenNumber = parseInt(String(generationLabel).replace(/\D/g, ''), 10);
-            return {
-              id: item.id || `mju-${idx}`,
-              studentId: item.studentId || '',
-              name: item.name,
-              nickname: item.nickname || '',
-              generation: generationLabel,
-              generationNumber: item.generationNumber || (isNaN(parsedGenNumber) ? 0 : parsedGenNumber),
-              // expected_graduation_year เก็บเป็น พ.ศ. (ดู /api/auth/register)
-              gradYear: item.expectedGraduationYear ? String(item.expectedGraduationYear) : '',
-              studentStatus: item.studentStatus === 'studying' ? 'studying' : 'alumni',
-              isGenerationLeader: Boolean(item.isGenerationLeader),
-              position: item.position || '',
-              company: item.company || '',
-              careerType: item.careerType || '',
-              province: item.province || '',
-              avatarUrl: item.avatarUrl || DEFAULT_AVATAR,
-              quote: item.quote || '',
-              bio: item.quote || '',
-              skills: [],
-              starCount: item.starCount ?? 0,
-              titles: Array.isArray(item.titles) ? item.titles : [],
-              stickers: Array.isArray(item.stickers) ? item.stickers : [],
-              placements: Array.isArray(item.placements) ? item.placements : [],
-              isAvailableForMentorship: Boolean(item.isAvailableForMentorship),
-            };
-          });
-          setAlumniList(formatted);
-          setStarredTodayIds(new Set(data.filter((item: any) => item.starredToday).map((item: any) => String(item.id))));
-        }
-        setIsListLoading(false);
-
         // ดึงรายชื่อรุ่นที่มีข้อมูลจริงในระบบ (แหล่งเดียวกับหน้าสมัครสมาชิก) มาใช้เป็นตัวเลือก
         // ในฟอร์มแก้ไขข้อมูลของฉัน แทนเลข 1-48 ที่ตั้งไว้ตายตัว
         const lookupRes = await fetch('/api/lookup/register-data').then((r) => r.json()).catch(() => null);
@@ -231,21 +323,29 @@ export function YearbookGrid() {
         }
       } catch (err) {
         console.error('Error fetching yearbook data:', err);
-      } finally {
-        setIsListLoading(false);
       }
     }
 
     loadData();
   }, []);
 
-  // เปิดป๊อปอัปครั้งเดียวต่อ ?user= หนึ่งค่า (จำไว้ว่าเปิดแล้ว — ปิดแล้วรายการอัปเดตจะไม่เด้งกลับมาเอง)
-  const [openedFromLink, setOpenedFromLink] = useState<string | null>(null);
-  if (openUserId && openUserId !== openedFromLink && alumniList.length > 0) {
-    setOpenedFromLink(openUserId);
-    const target = alumniList.find((a) => String(a.id) === openUserId);
-    if (target) setSelectedAlumnus(target);
-  }
+  // ลิงก์ /search?user=ID → ดึงคนนั้นคนเดียวมาเปิดป๊อปอัป (ครั้งเดียวต่อค่า ?user= — ปิดแล้วไม่เด้งกลับมาเอง)
+  // การ์ดของเขาอาจอยู่หน้าอื่น ไม่ต้องโหลดทั้งหนังสือรุ่นมาหา
+  useEffect(() => {
+    if (!openUserId) return;
+    let cancelled = false;
+    api.admin
+      .getYearbookEntry(openUserId)
+      .then((res) => {
+        if (cancelled || !res?.item) return;
+        if (res.item.starredToday) setStarredTodayIds((prev) => new Set(prev).add(String(res.item.id)));
+        setSelectedAlumnus(toAlumnus(res.item));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [openUserId]);
 
   const isOwnEntry = (alumnus: YearbookAlumnus) => Boolean(currentUser) && String(alumnus.id) === String(currentUser.id);
 
@@ -267,6 +367,7 @@ export function YearbookGrid() {
       setStarredTodayIds((prev) => new Set(prev).add(key));
       const bump = (a: YearbookAlumnus) => (String(a.id) === key ? { ...a, starCount: (a.starCount ?? 0) + 1 } : a);
       setAlumniList((prev) => prev.map(bump));
+      setMine((prev) => (prev ? bump(prev) : prev));
       setSelectedAlumnus((prev) => (prev ? bump(prev) : prev));
       setStatusAlert({ type: 'success', message: `ให้ดาวกับคำคมของ ${alumnus.name} แล้ว (ใช้ 2 แต้ม)` });
       notifyPointsUpdated(0);
@@ -298,6 +399,7 @@ export function YearbookGrid() {
         return { ...a, placements, stickers };
       };
       setAlumniList((prev) => prev.map(strip));
+      setMine((prev) => (prev ? strip(prev) : prev));
       setSelectedAlumnus((prev) => (prev ? strip(prev) : prev));
       notifyPointsUpdated(0); // แถบเมนู/โปรไฟล์ดึงแต้มใหม่
       return true;
@@ -319,7 +421,7 @@ export function YearbookGrid() {
           <TitleTag key={t.label} label={t.label} featured={t.isFeatured} suffix={showVotes ? `· ${t.voteCount}` : undefined} />
         ))}
         {showVotes && titles.length > max && (
-          <span className="rounded-full bg-white/70 px-1.5 py-0.5 text-[10px] font-bold text-slate-500 border border-slate-200">
+          <span className="rounded-[6px] bg-surface-2 px-1.5 py-0.5 text-xs font-medium text-fg-muted">
             +{titles.length - max}
           </span>
         )}
@@ -337,10 +439,12 @@ export function YearbookGrid() {
 
   const myExistingEntry = useMemo(() => {
     if (!currentUser) return null;
-    return alumniList.find(
-      (a) => String(a.id) === String(currentUser.id) || a.studentId === currentUser.student_id
+    return (
+      mine ??
+      alumniList.find((a) => String(a.id) === String(currentUser.id) || a.studentId === currentUser.student_id) ??
+      null
     );
-  }, [alumniList, currentUser]);
+  }, [mine, alumniList, currentUser]);
 
   const handleOpenMyModal = () => {
     const isMentor = Boolean(
@@ -416,49 +520,24 @@ export function YearbookGrid() {
 
       const genNum = parseInt(myEntryForm.generation.replace(/\D/g, '')) || 0;
 
-      setAlumniList((prevList) => {
-        const existingIdx = prevList.findIndex(
-          (a) => String(a.id) === String(currentUser.id) || a.studentId === currentUser.student_id
-        );
-
-        if (existingIdx !== -1) {
-          const updated = [...prevList];
-          updated[existingIdx] = {
-            ...updated[existingIdx],
-            name: myEntryForm.name.trim(),
-            nickname: myEntryForm.nickname.trim(),
-            avatarUrl: myEntryForm.avatarUrl.trim(),
-            generation: myEntryForm.generation,
-            generationNumber: genNum,
-            quote: myEntryForm.quote.trim(),
-            bio: myEntryForm.quote.trim(),
-            isAvailableForMentorship: myEntryForm.isAvailableForMentorship,
-          };
-          return updated;
-        } else {
-          const newEntry: YearbookAlumnus = {
-            id: currentUser.id || `user-${Date.now()}`,
-            studentId: currentUser.student_id || '',
-            name: myEntryForm.name.trim(),
-            nickname: myEntryForm.nickname.trim(),
-            generation: myEntryForm.generation,
-            generationNumber: genNum,
-            gradYear: currentUser.expected_graduation_year ? String(currentUser.expected_graduation_year) : '',
-            studentStatus: currentUser.student_status === 'studying' ? 'studying' : 'alumni',
-            position: currentUser.position || '',
-            company: currentUser.company || '',
-            careerType: currentUser.career_type || '',
-            province: currentUser.province || '',
-            avatarUrl: myEntryForm.avatarUrl.trim() || DEFAULT_AVATAR,
-            quote: myEntryForm.quote.trim(),
-            bio: myEntryForm.quote.trim(),
-            skills: [],
-            starCount: 0,
-            isAvailableForMentorship: myEntryForm.isAvailableForMentorship,
-          };
-          return [newEntry, ...prevList];
-        }
-      });
+      const patchMine = (a: YearbookAlumnus): YearbookAlumnus =>
+        String(a.id) === String(currentUser.id) || a.studentId === currentUser.student_id
+          ? {
+              ...a,
+              name: myEntryForm.name.trim(),
+              nickname: myEntryForm.nickname.trim(),
+              avatarUrl: myEntryForm.avatarUrl.trim() || DEFAULT_AVATAR,
+              generation: myEntryForm.generation,
+              generationNumber: genNum,
+              quote: myEntryForm.quote.trim(),
+              bio: myEntryForm.quote.trim(),
+              isAvailableForMentorship: myEntryForm.isAvailableForMentorship,
+            }
+          : a;
+      setAlumniList((prev) => prev.map(patchMine));
+      setMine((prev) => (prev ? patchMine(prev) : prev));
+      // ดึงหน้าปัจจุบันใหม่ — รายการใหม่ (เพิ่งเผยแพร่) จะขึ้นในหน้าแรกของ "ล่าสุด" · ข้อมูลอื่นตรงกับ server
+      setReloadKey((k) => k + 1);
 
       setStatusAlert({ type: 'success', message: 'บันทึกข้อมูลหนังสือรุ่นของคุณเรียบร้อยแล้ว!' });
       setTimeout(() => {
@@ -486,54 +565,11 @@ export function YearbookGrid() {
     ];
   }, [availableGenerations]);
 
-  const careerOptions = useMemo(() => {
-    const types = [...new Set(alumniList.map((a) => a.careerType).filter(Boolean))];
-    return [{ label: 'ทุกสายงาน', value: 'all' }, ...types.map((t) => ({ label: t, value: t }))];
-  }, [alumniList]);
-
-  const provinceOptions = useMemo(() => {
-    const list = [...new Set(alumniList.map((a) => a.province).filter(Boolean))];
-    return [{ label: 'ทุกจังหวัด', value: 'all' }, ...list.map((p) => ({ label: p, value: p }))];
-  }, [alumniList]);
-
-  const filteredAlumni = useMemo(() => {
-    const matched = alumniList.filter((alumnus) => {
-      if (selectedGeneration !== 'all' && alumnus.generationNumber.toString() !== selectedGeneration) {
-        return false;
-      }
-      if (selectedCareer !== 'all' && alumnus.careerType !== selectedCareer) {
-        return false;
-      }
-      if (selectedProvince !== 'all' && alumnus.province !== selectedProvince) {
-        return false;
-      }
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase().trim();
-      return (
-        alumnus.name.toLowerCase().includes(q) ||
-        alumnus.nickname.toLowerCase().includes(q) ||
-        alumnus.studentId.includes(q) ||
-        alumnus.quote.toLowerCase().includes(q) ||
-        alumnus.position.toLowerCase().includes(q) ||
-        alumnus.company.toLowerCase().includes(q)
-      );
-    });
-    // ดาวมากสุด → น้อยสุด (ดาวเท่ากันคงลำดับเดิม = ล่าสุดก่อน)
-    return sortBy === 'stars' ? [...matched].sort((a, b) => (b.starCount ?? 0) - (a.starCount ?? 0)) : matched;
-  }, [searchQuery, selectedGeneration, selectedCareer, selectedProvince, alumniList, sortBy]);
-
-  // เหรียญ 🥇🥈🥉 ตอนเรียง "ดาวมากสุด" (ย้ายมาจากโหมดส่งดาวในหน้าละลายแต้ม)
-  // อันดับนับทั้งหนังสือรุ่น ไม่ขึ้นกับตัวกรอง · ต้องมีดาวอย่างน้อย 1 ดวง · ดาวเท่ากันใครอยู่ก่อนในรายการได้อันดับดีกว่า
-  const medalRankOf = useMemo(() => {
-    const ranks = new Map<string, number>();
-    if (sortBy !== 'stars') return ranks;
-    [...alumniList]
-      .filter((a) => (a.starCount ?? 0) > 0)
-      .sort((a, b) => (b.starCount ?? 0) - (a.starCount ?? 0))
-      .slice(0, 3)
-      .forEach((a, i) => ranks.set(String(a.id), i + 1));
-    return ranks;
-  }, [alumniList, sortBy]);
+  // เหรียญดาวเด่น 3 อันดับแรก (นับทั้งหนังสือรุ่นฝั่ง server ไม่ขึ้นกับตัวกรอง) — แสดงเฉพาะตอนเรียง "ดาวมากสุด"
+  const medalRankOf = useMemo(
+    () => new Map<string, number>(sortBy === 'stars' ? Object.entries(medalRanks) : []),
+    [medalRanks, sortBy]
+  );
 
   const isFiltered =
     searchQuery.trim() !== '' ||
@@ -548,310 +584,392 @@ export function YearbookGrid() {
     setSelectedProvince('all');
   };
 
-  // Pastel color palette per card index
-  const PASTEL_GRADIENTS = [
-    'from-rose-100 via-pink-50 to-white',
-    'from-sky-100 via-blue-50 to-white',
-    'from-violet-100 via-purple-50 to-white',
-    'from-emerald-100 via-teal-50 to-white',
-    'from-amber-100 via-yellow-50 to-white',
-    'from-indigo-100 via-blue-50 to-white',
-    'from-fuchsia-100 via-pink-50 to-white',
-    'from-cyan-100 via-sky-50 to-white',
-  ];
-  const PASTEL_RINGS = [
-    'ring-rose-300',
-    'ring-sky-300',
-    'ring-violet-300',
-    'ring-emerald-300',
-    'ring-amber-300',
-    'ring-indigo-300',
-    'ring-fuchsia-300',
-    'ring-cyan-300',
-  ];
-  const PASTEL_BADGES = [
-    'bg-rose-100 text-rose-700 border-rose-200',
-    'bg-sky-100 text-sky-700 border-sky-200',
-    'bg-violet-100 text-violet-700 border-violet-200',
-    'bg-emerald-100 text-emerald-700 border-emerald-200',
-    'bg-amber-100 text-amber-700 border-amber-200',
-    'bg-indigo-100 text-indigo-700 border-indigo-200',
-    'bg-fuchsia-100 text-fuchsia-700 border-fuchsia-200',
-    'bg-cyan-100 text-cyan-700 border-cyan-200',
-  ];
+  // ─── แบ่งหน้า: server ส่งมาทีละ 20 การ์ด (ไม่โหลดทั้งหนังสือรุ่น — ผู้ใช้ขอให้เร็วขึ้น) ───────────
+  const [page, setPage] = useState(1);
+  const gridTopRef = useRef<HTMLElement>(null);
+
+  // เปลี่ยนตัวกรอง/รุ่น/การเรียง → กลับไปหน้า 1 (ปรับ state ระหว่างเรนเดอร์ ไม่ต้องรอ effect)
+  const pagingKey = [searchQuery, selectedGeneration, selectedCareer, selectedProvince, sortBy].join('|');
+  const [pagingKeySeen, setPagingKeySeen] = useState(pagingKey);
+  if (pagingKeySeen !== pagingKey) {
+    setPagingKeySeen(pagingKey);
+    setPage(1);
+  }
+
+  // คีย์ของคำขอปัจจุบัน — ยังไม่ได้คำตอบของคีย์นี้ = กำลังโหลด (ไม่ตั้ง state loading ใน effect)
+  const requestKey = [pagingKey, page, reloadKey].join('|');
+  useEffect(() => {
+    const ctrl = new AbortController();
+    api.admin
+      .getYearbookPage(
+        {
+          page,
+          pageSize: YEARBOOK_PAGE_SIZE,
+          gen: selectedGeneration !== 'all' ? selectedGeneration : undefined,
+          sort: sortBy,
+          q: searchQuery.trim() || undefined,
+          career: selectedCareer !== 'all' ? selectedCareer : undefined,
+          province: selectedProvince !== 'all' ? selectedProvince : undefined,
+        },
+        { signal: ctrl.signal }
+      )
+      .then((res) => {
+        const items = Array.isArray(res?.items) ? res.items : [];
+        setAlumniList(items.map((item, idx) => toAlumnus(item, idx)));
+        setStarredTodayIds((prev) => {
+          const next = new Set(prev);
+          for (const it of [...items, ...(res.mine ? [res.mine] : [])]) if (it.starredToday) next.add(String(it.id));
+          return next;
+        });
+        setTotal(res.total ?? 0);
+        if (res.pageSize) setPageSize(res.pageSize);
+        setTotalAll(res.totalAll ?? 0);
+        setMedalRanks(res.medalRanks ?? {});
+        setMine(res.mine ? toAlumnus(res.mine) : null);
+        setListError(null);
+        setLoadedKey(requestKey);
+        // server ปรับเลขหน้าให้อยู่ในช่วง (เช่น หน้าสุดท้ายหายไปหลังมีคนซ่อนหนังสือรุ่น)
+        if (res.page && res.page !== page) setPage(res.page);
+      })
+      .catch((err) => {
+        if (err?.name === 'AbortError') return;
+        console.error('Error fetching yearbook page:', err);
+        setListError(err?.message || 'โหลดหนังสือรุ่นไม่สำเร็จ');
+        setLoadedKey(requestKey);
+      });
+    return () => ctrl.abort();
+    // requestKey รวมทุกค่าที่ใช้ในคำขอแล้ว
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestKey]);
+
+  const isListLoading = loadedKey === null; // ยังไม่เคยได้หน้าไหนเลย
+  const isPageLoading = loadedKey !== null && loadedKey !== requestKey; // เปลี่ยนหน้า/ตัวกรองอยู่
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pageStart = (currentPage - 1) * pageSize;
+  const pagedAlumni = alumniList;
+
+  // สีพาสเทลตามลำดับในรายการทั้งหมด (ไม่ใช่ลำดับในหน้า) — การ์ดติดกันสีไม่ซ้ำ และเปลี่ยนหน้าแล้วสีของคนเดิมคงที่
+  // การ์ดของฉัน = โทนเหลืองอำพันเสมอ (แบบเดิม) · ป๊อปอัปรายละเอียดใช้สีเดียวกับการ์ด
+  const toneById = useMemo(() => {
+    const map = new Map<string, TileTone>();
+    alumniList.forEach((a, i) => map.set(String(a.id), PASTEL_ORDER[(pageStart + i) % PASTEL_ORDER.length]));
+    return map;
+  }, [alumniList, pageStart]);
+  const isMine = (alumnus: YearbookAlumnus) =>
+    Boolean(currentUser) &&
+    (String(alumnus.id) === String(currentUser.id) || alumnus.studentId === currentUser.student_id);
+  const toneOf = (alumnus: YearbookAlumnus): TileTone =>
+    isMine(alumnus) ? 'amber' : toneById.get(String(alumnus.id)) ?? 'brand';
+
+  /** เปลี่ยนหน้าแล้วเลื่อนให้หัวกริดอยู่ในจอ (ไม่ใช้ตัวเลขระยะตายตัว) + ย้ายโฟกัสไปที่กริดให้ผู้ใช้คีย์บอร์ดเริ่มจากการ์ดแรก */
+  const goToPage = (next: number) => {
+    setPage(Math.min(Math.max(1, next), totalPages));
+    requestAnimationFrame(() => {
+      const el = gridTopRef.current;
+      if (!el) return;
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+      el.focus({ preventScroll: true });
+    });
+  };
 
   return (
-    <div className="space-y-5 max-w-7xl lg:group-data-[sidebar=collapsed]/shell:max-w-[1600px] mx-auto px-2 sm:px-4 py-2">
-      {/* ─── HERO HEADER BANNER — Soft Pastel ─────────────────────────── */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-violet-100 via-pink-50 to-sky-100 border border-pink-200/60 p-6 sm:p-8 shadow-sm">
-        {/* Decorative blobs */}
-        <div className="absolute -right-8 -top-8 h-48 w-48 rounded-full bg-rose-200/40 blur-3xl pointer-events-none" />
-        <div className="absolute left-1/3 -bottom-8 h-40 w-40 rounded-full bg-violet-200/40 blur-2xl pointer-events-none" />
-        <div className="absolute left-0 top-0 h-32 w-32 rounded-full bg-sky-200/30 blur-2xl pointer-events-none" />
+    <div className="mx-auto max-w-7xl space-y-6 lg:group-data-[sidebar=collapsed]/shell:max-w-[1600px]">
+      {/* ─── ชื่อหน้า (sr-only) + ปุ่มหลักของหน้าชิดขวา ─── */}
+      <PageHeader
+        title="หนังสือรุ่น"
+        icon={BookOpen}
+        tone="blue"
+        actions={
+          <button
+            onClick={handleOpenMyModal}
+            className={buttonClass('primary', 'md', 'shrink-0 whitespace-nowrap')}
+          >
+            <Edit3 className="h-4 w-4 shrink-0" aria-hidden />
+            <span>
+              {myExistingEntry ? 'แก้ไขข้อมูลของฉัน' : 'เพิ่มข้อมูลหนังสือรุ่น'}
+            </span>
+          </button>
+        }
+      />
 
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/70 text-violet-700 text-xs font-bold backdrop-blur-sm border border-violet-200/60 shadow-xs">
-              <GraduationCap className="h-3.5 w-3.5 text-violet-500" />
-              <span>ทำเนียบหนังสือรุ่นศิษย์เก่า CS MJU</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-slate-800 tracking-tight leading-tight">
-              ความทรงจำ &amp; สายสัมพันธ์
-              <span className="block text-transparent bg-clip-text bg-gradient-to-r from-violet-600 to-pink-500">ศิษย์เก่าแม่โจ้</span>
-            </h1>
-            <p className="text-sm text-slate-500 leading-relaxed max-w-lg">
-              รวมเรื่องราว คำคมสุดจำ และทำเนียบศิษย์เก่าภาควิชาวิทยาการคอมพิวเตอร์
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* ─── ACTION BUTTONS BAR ────────────────────────────────────────── */}
-      <div className="flex items-center justify-between gap-2">
-        {/* ปุ่มสำหรับกดเลือกรุ่น (คลิกแล้วเป็นดรอปดาวน์) */}
-        <div className="relative min-w-0" ref={genDropdownWrapRef}>
+      {/* ─── แถบเครื่องมือ: เลือกรุ่น + เรียงลำดับ (ขึ้นบรรทัดใหม่ได้ ไม่ตัดชื่อรุ่นทิ้งบนมือถือ) ─── */}
+      <div className="flex flex-wrap items-center gap-2">
+        {/* ปุ่มสำหรับกดเลือกรุ่น (คลิกแล้วเป็นดรอปดาวน์) — แสดงข้อความรุ่นที่เลือกทุกขนาดจอ
+            กรองรุ่นอยู่ = พื้น primary-soft (บอกด้วยข้อความ "กำลังดู: รุ่น N" ด้วย ไม่พึ่งสีอย่างเดียว) */}
+        <div className="relative" ref={genDropdownWrapRef}>
           <button
             onClick={() => setIsGenModalOpen((v) => !v)}
-            className="inline-flex max-w-full items-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 rounded-full bg-white border border-violet-200 text-violet-800 text-xs sm:text-sm font-bold hover:bg-violet-50 hover:border-violet-400 hover:shadow-md transition-all shadow-sm cursor-pointer active:scale-95"
+            aria-expanded={isGenModalOpen}
+            className={cx(
+              'inline-flex min-h-10 items-center gap-2 rounded-full border pl-1.5 pr-3 text-sm font-semibold transition-colors sm:pr-4',
+              selectedGeneration === 'all'
+                ? 'border-line bg-surface text-fg hover:bg-surface-2'
+                : 'border-transparent bg-primary-soft text-primary-soft-fg',
+            )}
           >
-            <GraduationCap className="h-4 w-4 shrink-0 text-violet-500" />
-            <span className="truncate">
+            <IconTile icon={GraduationCap} tone="blue" size="sm" className="h-7! w-7! rounded-lg!" />
+            <span className="whitespace-nowrap">
               {selectedGeneration === 'all'
                 ? 'เลือกรุ่น (ทุกรุ่น)'
                 : `กำลังดู: รุ่น ${selectedGeneration}`}
             </span>
             <ChevronDown
-              className={`h-3.5 w-3.5 text-violet-400 transition-transform duration-200 ${isGenModalOpen ? 'rotate-180' : ''}`}
+              className={`h-4 w-4 shrink-0 opacity-70 transition-transform duration-200 ${isGenModalOpen ? 'rotate-180' : ''}`}
+              aria-hidden
             />
           </button>
 
-          {/* ─── Generation Dropdown Panel ─────────────────────────────── */}
+          {/* ─── Generation Dropdown Panel — รุ่นเป็นชิปแคปซูล 3 คอลัมน์ ที่เลือก = ชิปไล่สี ─────── */}
           {isGenModalOpen && (
-            <div className="animate-fade-in absolute left-0 top-full z-40 mt-2 w-[min(85vw,260px)] max-h-[70vh] flex flex-col rounded-[28px] border border-slate-100 bg-white p-3 shadow-2xl">
-              <div className="border-b border-slate-100 pb-3 shrink-0">
-                <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                  <GraduationCap className="h-4 w-4 text-indigo-600" />
-                  <span>เลือกรุ่นศิษย์เก่า ({availableGenerations.length} รุ่น)</span>
-                </h2>
-              </div>
+            <div className="animate-popover-down absolute left-0 top-full z-40 mt-2 flex max-h-[70dvh] w-[min(90vw,21rem)] flex-col rounded-2xl border border-line bg-surface p-3 shadow-pop">
+              <SectionHeader
+                as="h2"
+                icon={GraduationCap}
+                tone="blue"
+                title={`เลือกรุ่นศิษย์เก่า (${availableGenerations.length} รุ่น)`}
+                className="shrink-0 px-1 pt-0.5"
+              />
 
               {/* Quick Search Generation */}
-              <div className="relative shrink-0 mt-3">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              <div className="relative mt-3 shrink-0">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" aria-hidden />
                 <input
                   type="text"
                   value={genSearch}
                   onChange={(e) => setGenSearch(e.target.value)}
                   placeholder="ค้นหารุ่น (พิมพ์เลขรุ่น เช่น 1, 43)..."
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50/80 pl-10 pr-4 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none transition-all"
+                  className={`${inputClass} pl-9`}
                 />
               </div>
 
               {/* Show All Option */}
-              <div className="shrink-0 mt-3">
+              <div className="mt-3 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
                     setSelectedGeneration('all');
                     setIsGenModalOpen(false);
                   }}
-                  className={`w-full py-2.5 px-4 rounded-2xl text-xs font-extrabold transition-all border flex items-center justify-between cursor-pointer ${
+                  aria-pressed={selectedGeneration === 'all'}
+                  className={cx(
+                    'flex min-h-10 w-full items-center justify-between gap-2 rounded-full px-4 text-left text-sm font-semibold transition-[background-color,box-shadow,color]',
                     selectedGeneration === 'all'
-                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                  }`}
+                      ? 'bg-brand text-on-primary shadow-glow-sm'
+                      : 'border border-line text-fg hover:bg-surface-2',
+                  )}
                 >
-                  <span className="inline-flex items-center gap-1">
-                    <GraduationCap className="h-3.5 w-3.5" aria-hidden />
+                  <span className="inline-flex items-center gap-1.5">
+                    <GraduationCap className="h-4 w-4 shrink-0" aria-hidden />
                     แสดงศิษย์เก่าทุกรุ่น
                   </span>
-                  <span className="text-[11px] opacity-80">รวม {alumniList.length} รายการ</span>
+                  <span className={`shrink-0 text-xs font-medium ${selectedGeneration === 'all' ? '' : 'text-fg-muted'}`}>รวม {totalAll} รายการ</span>
                 </button>
               </div>
 
               {/* รายการรุ่นที่มีโฟลเดอร์จริงบน NAS เรียงจากรุ่นน้อยไปมาก */}
-              <div className="overflow-y-auto p-1 flex flex-col gap-1.5 flex-1 mt-3 scrollbar-hide">
+              <div className="mt-3 flex-1 overflow-y-auto border-t border-line pt-3">
                 {availableGenerations.length === 0 && (
-                  <p className="text-xs text-slate-400 text-center py-4">ยังไม่มีข้อมูลรุ่นในระบบ</p>
+                  <p className="flex flex-col items-center gap-2 py-4 text-center text-sm text-fg-muted">
+                    <GraduationCap className="h-6 w-6" aria-hidden />
+                    ยังไม่มีข้อมูลรุ่นในระบบ
+                  </p>
                 )}
-                {availableGenerations
-                  .filter((genNum) => !genSearch.trim() || String(genNum).includes(genSearch.trim()))
-                  .map((genNum) => {
-                    const isSelected = selectedGeneration === String(genNum);
+                <div className="grid grid-cols-3 gap-1.5">
+                  {availableGenerations
+                    .filter((genNum) => !genSearch.trim() || String(genNum).includes(genSearch.trim()))
+                    .map((genNum) => {
+                      const isSelected = selectedGeneration === String(genNum);
 
-                    return (
-                      <button
-                        key={genNum}
-                        type="button"
-                        onClick={() => {
-                          setSelectedGeneration(String(genNum));
-                          setIsGenModalOpen(false);
-                        }}
-                        className={`w-full px-4 py-2 rounded-2xl text-xs font-bold flex items-center border transition-all cursor-pointer ${
-                          isSelected
-                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-md'
-                            : 'bg-indigo-50/80 text-indigo-900 border-indigo-200/90 hover:bg-indigo-100'
-                        }`}
-                      >
-                        <span className="font-black text-xs sm:text-sm">รุ่น {genNum}</span>
-                      </button>
-                    );
-                  })}
+                      return (
+                        <button
+                          key={genNum}
+                          type="button"
+                          onClick={() => {
+                            setSelectedGeneration(String(genNum));
+                            setIsGenModalOpen(false);
+                          }}
+                          aria-pressed={isSelected}
+                          className={cx(
+                            'inline-flex min-h-10 items-center justify-center gap-1 rounded-full px-2 text-sm font-semibold tabular-nums transition-[background-color,box-shadow,color]',
+                            isSelected
+                              ? 'bg-brand text-on-primary shadow-glow-sm'
+                              : 'border border-line text-fg-muted hover:bg-surface-2 hover:text-fg',
+                          )}
+                        >
+                          {isSelected && <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />}
+                          <span className="whitespace-nowrap">รุ่น {genNum}</span>
+                        </button>
+                      );
+                    })}
+                </div>
               </div>
             </div>
           )}
         </div>
 
-        {/* เรียงลำดับ: ล่าสุด / ดาวมากสุด → น้อยสุด */}
-        <div className="ml-auto mr-1 inline-flex shrink-0 rounded-full border border-violet-200 bg-white p-0.5 shadow-sm" role="group" aria-label="เรียงลำดับ">
+        {/* เรียงลำดับ: ล่าสุด / ดาวมากสุด → น้อยสุด (segmented control — ที่เลือก = แคปซูลไล่สี) */}
+        <div className="ml-auto inline-flex shrink-0 gap-1 rounded-full border border-line bg-surface p-1 shadow-card" role="group" aria-label="เรียงลำดับ">
           {([
-            { id: 'latest', label: 'ล่าสุด' },
-            { id: 'stars', label: '★ ดาวมากสุด' },
+            { id: 'latest', label: 'ล่าสุด', icon: false },
+            { id: 'stars', label: 'ดาวมากสุด', icon: true },
           ] as const).map((opt) => (
             <button
               key={opt.id}
               onClick={() => setSortBy(opt.id)}
               aria-pressed={sortBy === opt.id}
-              className={`rounded-full px-2.5 py-1.5 text-[11px] font-bold transition-all sm:px-3.5 sm:text-xs cursor-pointer ${
-                sortBy === opt.id ? (opt.id === 'stars' ? 'bg-amber-400 text-white shadow-xs' : 'bg-violet-600 text-white shadow-xs') : 'text-slate-500 hover:text-violet-700'
-              }`}
+              className={cx(
+                // px-2.5 บนมือถือ: ปุ่มเลือกรุ่น + ตัวเรียงอยู่แถวเดียวกันได้ที่จอ 390px (px-3 เกินไป 2px เลยตกบรรทัด)
+                'inline-flex min-h-8 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-sm font-semibold transition-[background-color,box-shadow,color] sm:px-3.5',
+                sortBy === opt.id ? 'bg-brand text-on-primary shadow-glow-sm' : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
+              )}
             >
+              {opt.icon && <Star className="h-3.5 w-3.5 fill-current" aria-hidden />}
               {opt.label}
             </button>
           ))}
         </div>
-
-        {/* ปุ่มเพิ่ม / แก้ไขข้อมูลหนังสือรุ่นของฉัน */}
-        <button
-          onClick={handleOpenMyModal}
-          className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-violet-500 to-pink-500 text-white px-3 py-2 sm:px-5 sm:py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap hover:opacity-90 hover:shadow-lg transition-all shadow-md active:scale-95 cursor-pointer shrink-0"
-        >
-          <Edit3 className="h-4 w-4 shrink-0" />
-          <span>
-            {myExistingEntry ? 'แก้ไขข้อมูลของฉัน' : 'เพิ่มข้อมูลหนังสือรุ่น'}
-          </span>
-        </button>
       </div>
-
-
 
       {/* ─── ALUMNI DISPLAY CONTAINER ─────────────────────────────────── */}
       {isListLoading ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-3xl border border-slate-100 bg-white/70 p-14 text-slate-400">
-          <Loader2 className="h-7 w-7 animate-spin text-violet-400" />
-          <p className="text-sm font-medium">กำลังโหลดหนังสือรุ่น...</p>
+        <div className={cx(cardClass, 'flex flex-col items-center justify-center gap-3 p-14 text-fg-muted')} role="status">
+          <Loader2 className="h-7 w-7 animate-spin text-link" aria-hidden />
+          <p className="text-sm">กำลังโหลดหนังสือรุ่น...</p>
         </div>
-      ) : filteredAlumni.length === 0 ? (
-        <div className="bg-gradient-to-br from-violet-50 to-pink-50 rounded-3xl border border-pink-200/60 p-14 text-center space-y-4 shadow-xs">
-          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-white shadow-sm mx-auto">
-            <BookOpen className="h-8 w-8 text-violet-400" />
-          </div>
-          <h3 className="text-base font-bold text-slate-700">ไม่พบข้อมูลศิษย์เก่าตามเงื่อนไขที่ค้นหา</h3>
-          <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
+      ) : listError && alumniList.length === 0 ? (
+        <div className={cx(cardClass, 'space-y-3 p-10 text-center sm:p-14')} role="alert">
+          <h3 className="text-lg font-bold text-fg">โหลดหนังสือรุ่นไม่สำเร็จ</h3>
+          <p className="mx-auto max-w-sm text-sm text-fg-muted">{listError}</p>
+          <button onClick={() => setReloadKey((k) => k + 1)} className={buttonClass('primary', 'md', 'mt-1')}>
+            <RotateCcw className="h-4 w-4" aria-hidden />
+            <span>ลองใหม่</span>
+          </button>
+        </div>
+      ) : total === 0 ? (
+        <div className={cx(cardClass, 'space-y-3 p-10 text-center sm:p-14')}>
+          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-surface-2 text-fg-muted" aria-hidden>
+            <Search className="h-6 w-6" />
+          </span>
+          <h3 className="text-lg font-bold text-fg">ไม่พบข้อมูลศิษย์เก่าตามเงื่อนไขที่ค้นหา</h3>
+          <p className="mx-auto max-w-sm text-sm text-fg-muted">
             ลองปรับเปลี่ยนคำค้นหา หรือกดปุ่มรีเซ็ตเพื่อแสดงผลศิษย์เก่าทั้งหมด
           </p>
           <button
             onClick={resetFilters}
-            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-gradient-to-r from-violet-500 to-pink-500 text-white text-xs font-bold hover:opacity-90 transition-all cursor-pointer shadow-md"
+            className={buttonClass('primary', 'md', 'mt-1')}
           >
-            <RotateCcw className="h-3.5 w-3.5" />
+            <RotateCcw className="h-4 w-4" aria-hidden />
             <span>แสดงผลศิษย์เก่าทั้งหมด</span>
           </button>
         </div>
-      ) : viewMode === 'grid' ? (
-        /* ── PASTEL HORIZONTAL GRID VIEW ── */
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
-          {filteredAlumni.map((alumnus, idx) => {
-            const isMe =
-              currentUser &&
-              (String(alumnus.id) === String(currentUser.id) || alumnus.studentId === currentUser.student_id);
-            const pastelGrad = isMe ? 'from-amber-50 via-yellow-50 to-white' : PASTEL_GRADIENTS[idx % PASTEL_GRADIENTS.length];
-            const pastelRing = isMe ? 'ring-amber-300' : PASTEL_RINGS[idx % PASTEL_RINGS.length];
-            const pastelBadge = isMe ? 'bg-amber-100 text-amber-700 border-amber-200' : PASTEL_BADGES[idx % PASTEL_BADGES.length];
-
+      ) : (
+        // หัวกริด = จุดที่เลื่อนจอกลับมาเมื่อเปลี่ยนหน้า (scroll-mt เผื่อแถบบนของมือถือ) · tabIndex -1 ให้ย้ายโฟกัสมาได้
+        <section
+          ref={gridTopRef}
+          tabIndex={-1}
+          aria-label={`รายชื่อในหนังสือรุ่น หน้า ${currentPage} จาก ${totalPages}`}
+          aria-busy={isPageLoading}
+          className={cx('scroll-mt-20 space-y-5 outline-none transition-opacity lg:scroll-mt-6', isPageLoading && 'opacity-60')}
+        >
+          {viewMode === 'grid' ? (
+        /* ── PASTEL GRID VIEW — การ์ดแนวนอนแบบเดิม: รูปชิดซ้ายเต็มความสูง พื้นการ์ดไล่สีพาสเทล ป้ายรุ่นสีเดียวกับการ์ด
+           คำคมตัวเอียง ปุ่มดาวมุมขวาล่าง ปุ่มเขียว "ให้คำแนะนำ" บนรูป
+           ทั้งการ์ดกดได้ผ่านปุ่มชื่อ (after:inset-0 คลุมการ์ด) — คีย์บอร์ด/โปรแกรมอ่านจอเข้าถึงได้ · ปุ่มดาวอยู่ชั้นบน (z-10) */
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3">
+          {pagedAlumni.map((alumnus) => {
+            const isMe = isMine(alumnus);
+            const tone = toneOf(alumnus);
+            const pastel = PASTEL[tone];
             const medalRank = medalRankOf.get(String(alumnus.id));
             const medal = medalRank ? MEDALS[medalRank - 1] : null;
+            const starredToday = starredTodayIds.has(String(alumnus.id));
 
             return (
-              <div
+              <article
                 key={alumnus.id}
-                onClick={() => setSelectedAlumnus(alumnus)}
-                className={`group relative isolate flex flex-row items-stretch gap-0 bg-gradient-to-r ${pastelGrad} border border-white/80 rounded-2xl shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 cursor-pointer overflow-hidden`}
+                className={cx(
+                  'group relative isolate flex items-stretch overflow-hidden rounded-card border border-line bg-surface bg-linear-to-r to-transparent shadow-card',
+                  pastel.card,
+                  cardInteractiveClass,
+                )}
               >
-                {/* Decorative blob */}
-                <div className="absolute -right-6 -bottom-6 h-20 w-20 rounded-full bg-white/40 blur-xl pointer-events-none" />
+                {/* แสงจางมุมขวาล่าง — ตกแต่งล้วน */}
+                <span aria-hidden className="pointer-events-none absolute -bottom-6 -right-6 -z-10 h-20 w-20 rounded-full bg-surface/50 blur-xl" />
 
-                {/* เหรียญดาวเด่น (เฉพาะตอนเรียงดาวมากสุด) มุมขวาบน */}
+                {/* เหรียญดาวเด่น (เฉพาะตอนเรียงดาวมากสุด) มุมขวาบน — ไอคอนเหรียญสี */}
                 {medal && (
                   <span
-                    className={`absolute right-2.5 top-2.5 z-20 flex h-11 w-11 rotate-6 items-center justify-center rounded-full border-2 border-white ${medal.ring}`}
+                    className={cx(
+                      'absolute right-2.5 top-2.5 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-surface shadow-card',
+                      medal.disc,
+                    )}
+                    role="img"
                     title={`ดาวเด่นอันดับ ${medalRank}`}
                     aria-label={`ดาวเด่นอันดับ ${medalRank}`}
                   >
-                    <Medal className={`h-6 w-6 ${medal.ringTint}`} aria-hidden />
+                    <Medal className="h-5 w-5" aria-hidden />
                   </span>
                 )}
 
-                {/* 1. รูปภาพสี่เหลี่ยม (ด้านซ้าย ยืดเต็มความสูง มี rounded ซ้ายตามการ์ด) */}
-                <div className="relative shrink-0 w-[96px] sm:w-[110px] overflow-hidden rounded-l-2xl">
+                {/* 1. รูปสี่เหลี่ยม (ซ้าย ยืดเต็มความสูง ชิดขอบการ์ด) */}
+                <div className="relative w-24 shrink-0 overflow-hidden sm:w-[110px]">
                   <img
                     src={alumnus.avatarUrl}
                     alt={alumnus.name}
-                    className="w-full h-full object-cover object-top"
-                    style={{ minHeight: '135px' }}
+                    loading="lazy"
+                    decoding="async"
+                    className="h-full min-h-[135px] w-full bg-surface-2 object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
                   />
-                  {alumnus.isAvailableForMentorship && (
-                    <span
-                      className="absolute bottom-1.5 left-1/2 -translate-x-1/2 flex items-center whitespace-nowrap bg-emerald-500 text-white text-[10px] sm:text-xs font-extrabold px-2 py-0.5 rounded-full shadow-xs border border-white"
-                      role="img"
-                      aria-label="ให้คำแนะนำ"
-                      title="ให้คำแนะนำ"
-                    >
-                      <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-                    </span>
-                  )}
                 </div>
 
-                {/* RIGHT: badge + ชื่อ + คำคม · ปุ่มดาวตรึงมุมขวาล่างทุกการ์ด (เว้นที่ด้านล่างไว้ให้) */}
-                <div className={`flex flex-col min-w-0 flex-1 gap-1.5 relative z-10 pl-4 pt-3.5 pb-11 justify-center ${medal ? 'pr-14' : 'pr-4'}`}>
-                  {/* 2. รุ่น Badge + สถานะ */}
+                {/* RIGHT: ป้าย + ชื่อ + คำคม · ปุ่มดาวตรึงมุมขวาล่าง (เว้นที่ด้านล่างไว้ให้) */}
+                <div className={cx('flex min-w-0 flex-1 flex-col justify-center gap-1.5 pb-11 pl-4 pt-3.5', medal ? 'pr-14' : 'pr-4')}>
+                  {/* 2. รุ่น (สีเดียวกับการ์ด) + สถานะ */}
                   <div className="flex flex-wrap items-center gap-1.5">
                     {alumnus.generation && (
-                      <span className={`inline-block text-[10px] sm:text-[11px] font-extrabold tracking-wider uppercase px-2.5 py-0.5 rounded-full border ${pastelBadge}`}>
+                      <span className={cx('inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-bold', pastel.badge)}>
                         {alumnus.generation}
                       </span>
                     )}
                     {alumnus.studentStatus === 'studying' && (
-                      <span className="inline-block text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-100">
-                        ศิษย์ปัจจุบัน
-                      </span>
+                      <Badge tone="accent" className="whitespace-nowrap font-semibold">ศิษย์ปัจจุบัน</Badge>
                     )}
                     {alumnus.isGenerationLeader && (
-                      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                      <Badge tone="warning" className="whitespace-nowrap font-semibold">
                         <Crown className="h-3.5 w-3.5" aria-hidden />
                         Head
-                      </span>
+                      </Badge>
                     )}
                     {isMe && (
-                      <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400 text-amber-900 border border-amber-300">
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-warning px-2.5 py-0.5 text-xs font-bold text-on-warning">
                         <Sparkles className="h-3.5 w-3.5" aria-hidden />
                         ของฉัน
                       </span>
                     )}
                   </div>
 
-                  {/* 3. ชื่อ */}
-                  <h3 className="text-sm sm:text-base font-bold text-slate-800 leading-snug truncate">
-                    {alumnus.name}
-                    {alumnus.nickname ? <span className="text-xs sm:text-sm font-medium text-slate-500 ml-1">({alumnus.nickname})</span> : null}
+                  {/* 3. ชื่อ = ปุ่มเปิดรายละเอียด (คลุมทั้งการ์ด) — ขึ้นบรรทัดใหม่ได้ 2 บรรทัด แทนการตัดเป็น … */}
+                  <h3 className="text-base font-bold leading-snug text-fg">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAlumnus(alumnus)}
+                      className="text-left after:absolute after:inset-0 after:content-['']"
+                    >
+                      <span className="line-clamp-2">
+                        {alumnus.name}
+                        {alumnus.nickname ? <span className="ml-1 text-sm font-medium text-fg-muted">({alumnus.nickname})</span> : null}
+                      </span>
+                    </button>
                   </h3>
 
                   {/* 3.1 ฉายาหลัก (ฉายาเดียว ไม่ให้การ์ดรก — ดูทั้งหมดในป๊อปอัป) */}
                   {renderTitleChips(alumnus.titles, 1)}
 
-                  {/* 4. คำคม */}
+                  {/* 4. คำคม (ตัวเอียงแบบเดิม) */}
                   {alumnus.quote && (
-                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed line-clamp-2 italic">
+                    <p className="line-clamp-2 text-sm italic leading-relaxed text-fg-muted">
                       &ldquo;{alumnus.quote}&rdquo;
                     </p>
                   )}
@@ -859,88 +977,84 @@ export function YearbookGrid() {
                   {/* 4.1 สติกเกอร์ที่เพื่อนแปะบนคำคม */}
                   <QuoteStickers stickers={alumnus.stickers} size={20} />
 
-                  {/* 5. ปุ่มให้ดาว (ดาวสะสม) */}
+                  {/* 5. ปุ่มให้ดาว (ดาวสะสม) — มุมขวาล่างของการ์ด */}
                   <button
                     onClick={(e) => handleGiveStar(e, alumnus)}
-                    disabled={isOwnEntry(alumnus) || starredTodayIds.has(String(alumnus.id)) || givingStarId !== null}
+                    disabled={isOwnEntry(alumnus) || starredToday || givingStarId !== null}
                     title={starButtonTitle(alumnus)}
-                    className={`absolute bottom-3 right-3 inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full transition-all duration-200 active:scale-90 disabled:cursor-default ${
-                      starredTodayIds.has(String(alumnus.id))
-                        ? 'bg-amber-100 text-amber-700 border border-amber-200 shadow-xs'
-                        : 'bg-white/80 text-slate-500 hover:bg-amber-50 hover:text-amber-600 border border-white shadow-xs'
-                    }`}
+                    aria-label={`${alumnus.starCount ?? 0} ดาว · ${starButtonTitle(alumnus)}`}
+                    className={starChipClass(starredToday, 'absolute bottom-3 right-3 z-10')}
                   >
                     {givingStarId === String(alumnus.id) ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-500" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
                     ) : (
                       <Star
-                        className={`h-3.5 w-3.5 transition-all duration-200 ${
-                          starredTodayIds.has(String(alumnus.id)) || (alumnus.starCount ?? 0) > 0
-                            ? 'fill-amber-400 text-amber-400'
-                            : 'fill-transparent text-amber-300'
+                        className={`h-3.5 w-3.5 ${
+                          starredToday || (alumnus.starCount ?? 0) > 0
+                            ? 'fill-warning text-warning'
+                            : 'fill-transparent text-warning'
                         }`}
+                        aria-hidden
                       />
                     )}
                     <span>{alumnus.starCount ?? 0}</span>
                   </button>
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
-      ) : (
-        /* ── PASTEL LIST VIEW ── */
-        <div className="bg-white/80 backdrop-blur-sm rounded-3xl border border-violet-100 overflow-hidden shadow-xs divide-y divide-violet-50">
-          {filteredAlumni.map((alumnus, idx) => {
-            const isMe =
-              currentUser &&
-              (String(alumnus.id) === String(currentUser.id) || alumnus.studentId === currentUser.student_id);
-            const pastelRing = isMe ? 'ring-amber-300' : PASTEL_RINGS[idx % PASTEL_RINGS.length];
+          ) : (
+        /* ── LIST VIEW ── (ยังไม่มีปุ่มสลับมาโหมดนี้ — คงไว้ให้หน้าตาตรงกับระบบดีไซน์) */
+        <div className={cx(cardClass, 'divide-y divide-line overflow-hidden')}>
+          {pagedAlumni.map((alumnus) => {
+            const isMe = isMine(alumnus);
             const medalRank = medalRankOf.get(String(alumnus.id));
+            const starredToday = starredTodayIds.has(String(alumnus.id));
 
             return (
               <div
                 key={alumnus.id}
-                onClick={() => setSelectedAlumnus(alumnus)}
-                className={`px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-violet-50/50 transition-colors cursor-pointer ${
-                  isMe ? 'bg-amber-50/40' : ''
-                }`}
+                className="relative flex flex-col justify-between gap-3 px-4 py-3 transition-colors hover:bg-surface-2 sm:flex-row sm:items-center"
               >
-                <div className="flex items-center gap-3.5 min-w-0">
+                <div className="flex min-w-0 items-center gap-3">
                   {/* 1. รูปภาพวงกลม */}
                   <img
                     src={alumnus.avatarUrl}
                     alt={alumnus.name}
-                    className={`h-12 w-12 rounded-full object-cover ring-2 ring-offset-1 ${pastelRing} shrink-0 shadow-xs`}
+                    loading="lazy"
+                    decoding="async"
+                    className="h-12 w-12 shrink-0 rounded-full bg-surface-2 object-cover"
                   />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {/* 2. ชื่อ */}
-                      <h4 className="text-sm sm:text-base font-bold text-slate-800 truncate">
-                        {medalRank && (
-                          <span
-                            className="mr-1 inline-flex align-[-0.125em]"
-                            role="img"
-                            title={`ดาวเด่นอันดับ ${medalRank}`}
-                            aria-label={`ดาวเด่นอันดับ ${medalRank}`}
-                          >
-                            <Medal className={`h-4 w-4 ${MEDALS[medalRank - 1].tint}`} aria-hidden />
-                          </span>
-                        )}
-                        {alumnus.name} {alumnus.nickname ? `(${alumnus.nickname})` : ''}
-                      </h4>
-                      {/* 3. รุ่น */}
-                      <span className="text-xs font-extrabold text-violet-600 bg-violet-50 px-2.5 py-0.5 rounded-full border border-violet-100 shrink-0">
-                        {alumnus.generation}
-                      </span>
-                      {alumnus.isAvailableForMentorship && (
-                        <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 shrink-0">
-                          <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-                          ให้คำแนะนำ
+                      {medalRank && (
+                        <span
+                          className={cx(
+                            'flex h-6 w-6 shrink-0 items-center justify-center',
+                            MEDALS[medalRank - 1].disc,
+                          )}
+                          role="img"
+                          title={`ดาวเด่นอันดับ ${medalRank}`}
+                          aria-label={`ดาวเด่นอันดับ ${medalRank}`}
+                        >
+                          <Medal className="h-5 w-5" aria-hidden />
                         </span>
                       )}
+                      {/* 2. ชื่อ = ปุ่มเปิดรายละเอียด (คลุมทั้งแถว) */}
+                      <h4 className="min-w-0 text-base font-semibold text-fg">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedAlumnus(alumnus)}
+                          className="text-left after:absolute after:inset-0 after:content-['']"
+                        >
+                          {alumnus.name} {alumnus.nickname ? `(${alumnus.nickname})` : ''}
+                        </button>
+                      </h4>
+                      {/* 3. รุ่น */}
+                      <Badge tone="accent" className="shrink-0 whitespace-nowrap">{alumnus.generation}</Badge>
                       {isMe && (
-                        <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full shrink-0">
+                        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-warning px-2.5 py-0.5 text-xs font-bold text-on-warning">
                           <Sparkles className="h-3.5 w-3.5" aria-hidden />
                           ฉัน
                         </span>
@@ -948,7 +1062,7 @@ export function YearbookGrid() {
                       {renderTitleChips(alumnus.titles, 1)}
                     </div>
                     {alumnus.quote && (
-                      <p className="text-xs sm:text-sm text-slate-600 italic mt-0.5 truncate max-w-xs sm:max-w-md leading-relaxed">
+                      <p className="mt-0.5 line-clamp-2 max-w-md text-sm italic leading-relaxed text-fg-muted">
                         &ldquo;{alumnus.quote}&rdquo;
                       </p>
                     )}
@@ -957,20 +1071,17 @@ export function YearbookGrid() {
                 </div>
 
                 {/* ปุ่มให้ดาว */}
-                <div className="flex items-center justify-end shrink-0">
+                <div className="flex shrink-0 items-center justify-end">
                   <button
                     onClick={(e) => handleGiveStar(e, alumnus)}
-                    disabled={isOwnEntry(alumnus) || starredTodayIds.has(String(alumnus.id)) || givingStarId !== null}
+                    disabled={isOwnEntry(alumnus) || starredToday || givingStarId !== null}
                     title={starButtonTitle(alumnus)}
-                    className={`inline-flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-full transition-all cursor-pointer disabled:cursor-default ${
-                      starredTodayIds.has(String(alumnus.id))
-                        ? 'bg-amber-100 text-amber-700 border border-amber-200'
-                        : 'bg-slate-50 text-slate-500 hover:bg-amber-50 hover:text-amber-600 border border-slate-200'
-                    }`}
+                    aria-label={`${alumnus.starCount ?? 0} ดาว · ${starButtonTitle(alumnus)}`}
+                    className={starChipClass(starredToday, 'relative z-10')}
                   >
-                    <Star className={`h-3.5 w-3.5 transition-all ${
-                      starredTodayIds.has(String(alumnus.id)) || (alumnus.starCount ?? 0) > 0 ? 'fill-amber-400 text-amber-400' : 'fill-transparent text-amber-300'
-                    }`} />
+                    <Star className={`h-3.5 w-3.5 ${
+                      starredToday || (alumnus.starCount ?? 0) > 0 ? 'fill-warning text-warning' : 'fill-transparent text-warning'
+                    }`} aria-hidden />
                     <span>{alumnus.starCount ?? 0}</span>
                   </button>
                 </div>
@@ -978,87 +1089,161 @@ export function YearbookGrid() {
             );
           })}
         </div>
+          )}
+
+          {/* ─── แถบเลือกหน้า (ทีละ 20 คน) — หน้าปัจจุบัน = แคปซูลไล่สี + aria-current ─── */}
+          {totalPages > 1 && (
+            <nav
+              aria-label="เลือกหน้าหนังสือรุ่น"
+              className={cx(cardClass, 'flex flex-col items-center justify-between gap-3 p-3 sm:flex-row sm:px-4')}
+            >
+              <p className="text-sm text-fg-muted">
+                แสดง <span className="font-semibold tabular-nums text-fg">{pageStart + 1}–{pageStart + pagedAlumni.length}</span> จาก{' '}
+                <span className="font-semibold tabular-nums text-fg">{total}</span> คน
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={currentPage <= 1}
+                  onClick={() => goToPage(currentPage - 1)}
+                  className={buttonClass('secondary', 'sm', 'whitespace-nowrap')}
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden />
+                  ก่อนหน้า
+                </button>
+                <ul className="flex items-center gap-1">
+                  {pageItems(currentPage, totalPages).map((item, i) =>
+                    item === 'gap' ? (
+                      <li key={`gap-${i}`} className="px-1 text-sm text-fg-muted" aria-hidden>
+                        …
+                      </li>
+                    ) : (
+                      <li key={item}>
+                        <button
+                          type="button"
+                          onClick={() => goToPage(item)}
+                          aria-current={item === currentPage ? 'page' : undefined}
+                          aria-label={`หน้า ${item}`}
+                          className={cx(
+                            'h-9 min-w-9 rounded-full px-2 text-sm tabular-nums transition-[background-color,box-shadow,color]',
+                            item === currentPage
+                              ? 'bg-brand font-semibold text-on-primary shadow-glow-sm'
+                              : 'font-medium text-fg-muted hover:bg-surface-2 hover:text-fg',
+                          )}
+                        >
+                          {item}
+                        </button>
+                      </li>
+                    ),
+                  )}
+                </ul>
+                <button
+                  type="button"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => goToPage(currentPage + 1)}
+                  className={buttonClass('secondary', 'sm', 'whitespace-nowrap')}
+                >
+                  ถัดไป
+                  <ChevronRight className="h-4 w-4" aria-hidden />
+                </button>
+              </div>
+              {/* บอกหน้าปัจจุบันให้โปรแกรมอ่านจอเมื่อเปลี่ยนหน้า */}
+              <p className="sr-only" aria-live="polite">
+                หน้า {currentPage} จาก {totalPages}
+              </p>
+            </nav>
+          )}
+        </section>
       )}
 
       {/* ─── Add/Edit My Yearbook Entry Modal ────────────────────────────── */}
       {isEditModalOpen && (
-        <ModalPortal>
+        <ModalPortal onClose={() => setIsEditModalOpen(false)}>
           <div
             onClick={() => setIsEditModalOpen(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm animate-fade-in"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4 animate-fade-in"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="relative w-full max-w-lg bg-white p-6 shadow-2xl rounded-[32px] border border-slate-100 space-y-4 animate-scale-up"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="yearbook-edit-title"
+              className="relative max-h-[90dvh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl border border-line bg-surface p-5 shadow-pop sm:p-6"
             >
               <button aria-label="ปิด"
                 onClick={() => setIsEditModalOpen(false)}
-                className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 transition-colors cursor-pointer"
+                className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" aria-hidden />
               </button>
 
-              <div className="border-b border-slate-100 pb-3">
-                <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
-                  <BookOpen className="h-5 w-5 text-indigo-600" />
+              <div className="border-b border-line pb-4 pr-10">
+                <h2 id="yearbook-edit-title" className="flex items-center gap-3 text-lg font-bold text-fg">
+                  <IconTile icon={BookOpen} tone="blue" size="md" />
                   <span>
                     {myExistingEntry ? 'แก้ไขข้อมูลหนังสือรุ่นของฉัน' : 'เพิ่มข้อมูลหนังสือรุ่นของฉัน'}
                   </span>
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="mt-2 text-sm text-fg-muted">
                   (1 บัญชีผู้ใช้สามารถสร้างข้อมูลหนังสือรุ่นได้ 1 รายการ)
                 </p>
               </div>
 
               {statusAlert && (
                 <div
-                  className={`p-3 rounded-2xl text-xs font-bold border flex items-center gap-2 ${
+                  className={`flex items-start gap-2 rounded-control px-3 py-2.5 text-sm ${
                     statusAlert.type === 'success'
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                      : 'bg-rose-50 text-rose-800 border-rose-200'
+                      ? 'bg-success-soft text-success-fg'
+                      : 'bg-danger-soft text-danger-fg'
                   }`}
                 >
-                  {statusAlert.type === 'success' && <CheckCircle2 className="h-4 w-4 text-emerald-600" />}
+                  {statusAlert.type === 'success' ? (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                  ) : (
+                    <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                  )}
                   <span>{statusAlert.message}</span>
                 </div>
               )}
 
-              <form onSubmit={handleSaveMyEntry} className="space-y-3">
+              <form onSubmit={handleSaveMyEntry} className="space-y-4">
                 {/* ชื่อ & ชื่อเล่น */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    <label htmlFor="yearbook-name" className="mb-1.5 block text-sm font-medium text-fg">
                       ชื่อ - นามสกุล *
                     </label>
                     <input
+                      id="yearbook-name"
                       type="text"
                       required
                       maxLength={FIELD_LIMITS.name}
                       value={myEntryForm.name}
                       onChange={(e) => setMyEntryForm({ ...myEntryForm, name: e.target.value })}
                       placeholder="เช่น สมชาย ใจดี"
-                      className="w-full rounded-xl border border-slate-200 p-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+                      className={inputClass}
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    <label htmlFor="yearbook-nickname" className="mb-1.5 block text-sm font-medium text-fg">
                       ชื่อเล่น
                     </label>
                     <input
+                      id="yearbook-nickname"
                       type="text"
                       value={myEntryForm.nickname}
                       onChange={(e) => setMyEntryForm({ ...myEntryForm, nickname: e.target.value })}
                       placeholder="เช่น ชาย"
-                      className="w-full rounded-xl border border-slate-200 p-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+                      className={inputClass}
                     />
                   </div>
                 </div>
 
                 {/* เลือกรุ่น */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1 flex items-center gap-1">
-                    <GraduationCap className="h-3.5 w-3.5 text-indigo-600" /> รุ่น (Generation) *
+                  <label id="yearbook-gen-label" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-fg">
+                    <GraduationCap className="h-4 w-4 text-fg-muted" aria-hidden /> รุ่น (Generation) *
                   </label>
                   <div ref={genSelectRef} className="relative">
                     <button
@@ -1066,18 +1251,22 @@ export function YearbookGrid() {
                       onClick={() => setIsGenSelectOpen((v) => !v)}
                       aria-haspopup="listbox"
                       aria-expanded={isGenSelectOpen}
-                      className={`w-full flex items-center justify-between rounded-xl border bg-white p-2.5 text-xs font-bold text-slate-900 transition-colors cursor-pointer ${
-                        isGenSelectOpen ? 'border-indigo-500 ring-2 ring-indigo-100' : 'border-slate-200 hover:border-indigo-300'
-                      }`}
+                      aria-labelledby="yearbook-gen-label yearbook-gen-value"
+                      className={cx(
+                        inputClass,
+                        'flex items-center justify-between gap-2 text-left',
+                        isGenSelectOpen && 'border-primary ring-4 ring-primary/15',
+                      )}
                     >
-                      <span>{myEntryForm.generation || 'เลือกรุ่น'}</span>
-                      <ChevronDown className={`h-4 w-4 text-slate-500 transition-transform duration-200 ${isGenSelectOpen ? 'rotate-180' : ''}`} />
+                      <span id="yearbook-gen-value" className={myEntryForm.generation ? '' : 'text-fg-subtle'}>{myEntryForm.generation || 'เลือกรุ่น'}</span>
+                      <ChevronDown className={`h-4 w-4 shrink-0 text-fg-muted transition-transform duration-200 ${isGenSelectOpen ? 'rotate-180' : ''}`} aria-hidden />
                     </button>
 
                     {isGenSelectOpen && (
                       <div
                         role="listbox"
-                        className="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-56 overflow-y-auto rounded-2xl border border-slate-100 bg-white p-1.5 shadow-xl animate-fade-in"
+                        aria-labelledby="yearbook-gen-label"
+                        className="absolute left-0 right-0 top-full z-30 mt-1.5 max-h-56 overflow-y-auto rounded-2xl border border-line bg-surface p-1.5 shadow-pop animate-popover-down"
                       >
                         {sortedGenerationOptions.map((gen) => {
                           const isSelected = gen === myEntryForm.generation;
@@ -1091,12 +1280,12 @@ export function YearbookGrid() {
                                 setMyEntryForm({ ...myEntryForm, generation: gen });
                                 setIsGenSelectOpen(false);
                               }}
-                              className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-bold text-left transition-colors cursor-pointer ${
-                                isSelected ? 'bg-indigo-50 text-indigo-700' : 'text-slate-700 hover:bg-slate-50'
+                              className={`flex min-h-10 w-full cursor-pointer items-center justify-between rounded-control px-3 text-left text-sm transition-colors ${
+                                isSelected ? 'bg-primary-soft font-medium text-primary-soft-fg' : 'text-fg hover:bg-surface-2'
                               }`}
                             >
                               {gen}
-                              {isSelected && <CheckCircle2 className="h-4 w-4 text-indigo-500" />}
+                              {isSelected && <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />}
                             </button>
                           );
                         })}
@@ -1107,48 +1296,54 @@ export function YearbookGrid() {
 
                 {/* วันเกิด (ใช้แสดงในวิดเจ็ต "สุขสันต์วันเกิด" หน้าฟีดเมื่อถึงวันจริง) */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1 flex items-center gap-1">
-                    <CalendarDays className="h-3.5 w-3.5 text-pink-500" /> วันเกิด
+                  <label className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-fg">
+                    <CalendarDays className="h-4 w-4 text-fg-muted" aria-hidden /> วันเกิด
                   </label>
                   <DatePicker
                     value={myEntryForm.birthDate}
                     onChange={(birthDate) => setMyEntryForm({ ...myEntryForm, birthDate })}
                     placeholder="เลือกวันเกิด"
                     disableFuture
-                    triggerClassName="rounded-xl border border-slate-200 bg-white p-2.5 text-xs font-bold text-slate-900 hover:border-indigo-300 focus:border-indigo-500 focus:outline-none"
+                    triggerClassName={inputClass}
                   />
-                  <p className="mt-1 text-[11px] text-slate-400">
+                  <p className="mt-1.5 text-xs text-fg-muted">
                     ระบบจะแสดงคุณในวิดเจ็ต &ldquo;สุขสันต์วันเกิด&rdquo; หน้าฟีดเมื่อถึงวันเกิดจริงของคุณ
                   </p>
                 </div>
 
                 {/* อัปโหลดรูปภาพประจำตัว */}
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-700 uppercase flex items-center gap-1">
-                    <ImageIcon className="h-3.5 w-3.5 text-indigo-600" /> รูปภาพประจำตัว (Upload Photo)
+                  <label className="flex items-center gap-1.5 text-sm font-medium text-fg">
+                    <ImageIcon className="h-4 w-4 text-fg-muted" aria-hidden /> รูปภาพประจำตัว (Upload Photo)
                   </label>
 
                   <div className="flex items-center gap-3">
                     {/* Preview Thumbnail */}
-                    <div className="relative h-14 w-14 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
+                    <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-[14px] bg-surface-2 ring-2 ring-line">
                       {myEntryForm.avatarUrl ? (
-                        <img src={myEntryForm.avatarUrl} alt="Preview" className="w-full h-full object-cover" />
+                        <img src={myEntryForm.avatarUrl} alt="Preview" className="h-full w-full object-cover" />
                       ) : (
-                        <div className="flex h-full w-full items-center justify-center text-slate-400">
-                          <ImageIcon className="h-6 w-6" />
+                        <div className="flex h-full w-full items-center justify-center text-fg-muted">
+                          <ImageIcon className="h-6 w-6" aria-hidden />
                         </div>
                       )}
                     </div>
 
                     <div className="flex-1">
-                      {/* File Upload Input Button */}
-                      <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-indigo-50 text-indigo-700 text-xs font-extrabold border border-indigo-200 hover:bg-indigo-100 transition-colors cursor-pointer active:scale-95 shadow-2xs">
-                        <Upload className="h-4 w-4" />
+                      {/* File Upload Input Button — input ซ่อนแบบ sr-only (ยังกด Tab มาโฟกัสได้) กรอบโฟกัสแสดงที่ปุ่ม */}
+                      <label
+                        className={buttonClass(
+                          'secondary',
+                          'md',
+                          'cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
+                        )}
+                      >
+                        <Upload className="h-4 w-4" aria-hidden />
                         <span>อัปโหลดรูปภาพจากไฟล์...</span>
                         <input
                           type="file"
                           accept="image/*"
-                          className="hidden"
+                          className="sr-only"
                           onChange={async (e) => {
                             const file = e.target.files?.[0];
                             e.target.value = '';
@@ -1169,41 +1364,42 @@ export function YearbookGrid() {
 
                 {/* คำคมประจำใจ */}
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-700 uppercase flex items-center gap-1">
-                    <Quote className="h-3.5 w-3.5 text-amber-500" /> คำคมประจำใจ (Senior Quote) *
+                  <label htmlFor="yearbook-quote" className="flex items-center gap-1.5 text-sm font-medium text-fg">
+                    <Quote className="h-4 w-4 text-fg-muted" aria-hidden /> คำคมประจำใจ (Senior Quote) *
                   </label>
                   <textarea
+                    id="yearbook-quote"
                     rows={3}
                     maxLength={180}
                     required
                     value={myEntryForm.quote}
                     onChange={(e) => setMyEntryForm({ ...myEntryForm, quote: e.target.value })}
                     placeholder="พิมพ์คำคมตลกๆ หรือคติประจำใจของคุณที่นี่..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none transition-all"
+                    className={`${inputClass} py-2.5 leading-relaxed`}
                   />
-                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <div className="flex items-center justify-between text-xs text-fg-muted">
                     <span>จำกัดไม่เกิน 180 ตัวอักษร</span>
-                    <span className="font-mono">{myEntryForm.quote.length} / 180</span>
+                    <span className="tabular-nums">{myEntryForm.quote.length} / 180</span>
                   </div>
                 </div>
 
 
-                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
                   <button
                     type="button"
                     onClick={() => setIsEditModalOpen(false)}
-                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-100 transition-colors cursor-pointer"
+                    className={buttonClass('secondary', 'md')}
                   >
                     ยกเลิก
                   </button>
                   <button
                     type="submit"
                     disabled={isSaving}
-                    className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-xs font-bold hover:opacity-90 transition-opacity rounded-xl shadow-xs cursor-pointer disabled:opacity-50"
+                    className={buttonClass('primary', 'md')}
                   >
                     {isSaving ? (
                       <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                         <span>กำลังบันทึก...</span>
                       </>
                     ) : (
@@ -1219,58 +1415,72 @@ export function YearbookGrid() {
 
       {/* ─── Detail Modal ────────────────────────────────────────────── */}
       {selectedAlumnus && (
-        <ModalPortal>
+        <ModalPortal onClose={() => setSelectedAlumnus(null)}>
           <div
             onClick={() => setSelectedAlumnus(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm animate-fade-in"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4 animate-fade-in"
           >
             {/* กรอบนอก (ไม่ตัดขอบ) ให้สติกเกอร์ยื่นออกนอกการ์ดได้ · การ์ดจริงเลื่อนได้อยู่ข้างใน */}
-            <div onClick={(e) => e.stopPropagation()} className="relative w-full max-w-md animate-scale-up">
-            <div className="relative bg-white p-6 sm:p-7 shadow-2xl rounded-[36px] border border-slate-100 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div
+              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="yearbook-detail-name"
+              className="relative w-full max-w-md"
+            >
+            <div className="relative isolate max-h-[90dvh] space-y-5 overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-pop">
+              {/* แสงจางสีประจำตัวด้านบน — ตกแต่งล้วน */}
+              <span
+                aria-hidden
+                className={cx('pointer-events-none absolute -top-20 left-1/2 -z-10 h-48 w-72 -translate-x-1/2 rounded-full blur-3xl', PASTEL[toneOf(selectedAlumnus)].glow)}
+              />
               <button aria-label="ปิด"
                 onClick={() => setSelectedAlumnus(null)}
-                className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 transition-colors cursor-pointer z-10"
+                className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" aria-hidden />
               </button>
 
               {/* Profile Header (Photo, Gen, Name) */}
-              <div className="text-center space-y-3">
+              <div className="space-y-3 text-center">
                 <div className="relative inline-block">
-                  <img
-                    src={selectedAlumnus.avatarUrl}
-                    alt={selectedAlumnus.name}
-                    className="h-32 w-32 rounded-3xl object-cover mx-auto ring-4 ring-indigo-100 shadow-md"
-                  />
+                  <div className={cx('rounded-[22px] bg-linear-to-br p-1 shadow-card', TILE_TONE[toneOf(selectedAlumnus)])}>
+                    <img
+                      src={selectedAlumnus.avatarUrl}
+                      alt={selectedAlumnus.name}
+                      className="mx-auto h-32 w-32 rounded-[18px] bg-surface-2 object-cover"
+                    />
+                  </div>
                   {selectedAlumnus.isAvailableForMentorship && (
-                    <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap bg-emerald-500 text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-full shadow-sm flex items-center gap-1 border-2 border-white">
-                      <MessageCircle className="h-3 w-3" /> ยินดีให้คำแนะนำ
+                    // ป้ายเขียวบนการ์ดเอาออกแล้ว (เจ้าของเว็บ: "เอาเขียวๆออก") — เหลือบอกในป๊อปอัปเป็นป้ายสีแบรนด์อ่อน
+                    <span className="absolute -bottom-2.5 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border border-line bg-primary-soft px-2.5 py-0.5 text-xs font-semibold text-primary-soft-fg shadow-card">
+                      <MessageCircle className="h-3.5 w-3.5" aria-hidden /> ยินดีให้คำแนะนำ
                     </span>
                   )}
                 </div>
 
-                <div>
-                  <div className="flex flex-wrap items-center justify-center gap-1.5 mb-1.5">
-                    <span className="inline-block bg-indigo-50 text-indigo-700 px-3 py-0.5 text-xs font-extrabold rounded-full border border-indigo-100">
+                <div className="pt-1">
+                  <div className="mb-2 flex flex-wrap items-center justify-center gap-1.5">
+                    <Badge tone="accent" className="whitespace-nowrap font-semibold">
                       {selectedAlumnus.generation}
-                    </span>
+                    </Badge>
                     {selectedAlumnus.studentStatus === 'studying' ? (
-                      <span className="inline-block bg-sky-50 text-sky-700 px-2.5 py-0.5 text-xs font-medium rounded-full border border-sky-100">
+                      <Badge tone="primary">
                         ศิษย์ปัจจุบัน{selectedAlumnus.gradYear ? ` · คาดว่าจบ ${selectedAlumnus.gradYear}` : ''}
-                      </span>
+                      </Badge>
                     ) : (
                       selectedAlumnus.gradYear && (
-                        <span className="inline-block bg-slate-100 text-slate-600 px-2.5 py-0.5 text-xs font-medium rounded-full">
+                        <Badge className="whitespace-nowrap">
                           จบปี {selectedAlumnus.gradYear}
-                        </span>
+                        </Badge>
                       )
                     )}
                   </div>
-                  <h2 className="text-xl font-bold text-slate-900">
+                  <h2 id="yearbook-detail-name" className="text-xl font-bold text-fg">
                     {selectedAlumnus.name} {selectedAlumnus.nickname ? `(${selectedAlumnus.nickname})` : ''}
                   </h2>
                   {selectedAlumnus.studentId && (
-                    <p className="text-xs text-slate-500 font-mono mt-0.5">
+                    <p className="mt-0.5 text-sm tabular-nums text-fg-muted">
                       รหัส: {selectedAlumnus.studentId}
                     </p>
                   )}
@@ -1298,7 +1508,7 @@ export function YearbookGrid() {
                             {others.slice(0, 2).map((t) => renderChip(t, false))}
                             {others.length > 2 && (
                               <span
-                                className="rounded-full border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-bold text-slate-500"
+                                className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-medium text-fg-muted"
                                 title={others.slice(2).map((t) => t.label).join(', ')}
                               >
                                 +{others.length - 2}
@@ -1312,50 +1522,44 @@ export function YearbookGrid() {
                 </div>
               </div>
 
-              {/* Senior Quote (คำคมประจำใจ) */}
+              {/* Senior Quote (คำคมประจำใจ) — พื้นที่ย่อยไม่มีกรอบ (ไม่ซ้อนการ์ดในการ์ด) · เครื่องหมายคำพูดใหญ่ไล่สี */}
               {selectedAlumnus.quote && (
-                <div className="rounded-2xl bg-amber-50/80 p-4 border border-amber-200/60 text-center shadow-2xs relative">
-                  <Quote className="h-4 w-4 text-amber-500 mx-auto mb-1" />
-                  <p className="text-sm font-serif italic font-bold text-amber-950 leading-relaxed">
-                    &ldquo;{selectedAlumnus.quote}&rdquo;
+                <div className="rounded-control bg-surface-2 px-5 pb-4 pt-3 text-center">
+                  <span className="text-gradient block text-4xl font-bold leading-none" aria-hidden>&ldquo;</span>
+                  <p className="text-base font-medium leading-relaxed text-fg">
+                    {selectedAlumnus.quote}
                   </p>
                 </div>
               )}
 
-              {/* Workplace & Position Info Card (ข้อมูลที่ทำงานและตำแหน่งงาน) */}
-              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 space-y-3 text-left">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600 mt-0.5">
-                    <Briefcase className="h-4 w-4" />
-                  </div>
+              {/* Workplace & Position Info (ข้อมูลที่ทำงานและตำแหน่งงาน) — รายการคั่นด้วยเส้น ไม่มีกล่องซ้อน */}
+              <div className="space-y-3 border-t border-line pt-4 text-left">
+                <div className="flex items-center gap-3">
+                  <IconTile icon={Briefcase} tone="blue" size="sm" />
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">ตำแหน่งงาน</p>
-                    <p className="text-sm font-bold text-slate-800 break-words">
+                    <p className="text-xs text-fg-muted">ตำแหน่งงาน</p>
+                    <p className="break-words text-sm font-medium text-fg">
                       {selectedAlumnus.position || 'ไม่ได้ระบุ'}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-start gap-3">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-purple-100 text-purple-600 mt-0.5">
-                    <Building2 className="h-4 w-4" />
-                  </div>
+                <div className="flex items-center gap-3">
+                  <IconTile icon={Building2} tone="cyan" size="sm" />
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">สถานที่ทำงาน / องค์กร</p>
-                    <p className="text-sm font-bold text-slate-800 break-words">
+                    <p className="text-xs text-fg-muted">สถานที่ทำงาน / องค์กร</p>
+                    <p className="break-words text-sm font-medium text-fg">
                       {selectedAlumnus.company || 'ไม่ได้ระบุ'}
                     </p>
                   </div>
                 </div>
 
                 {(selectedAlumnus.province || selectedAlumnus.careerType) && (
-                  <div className="flex items-start gap-3 pt-2 border-t border-slate-200/60">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-600 mt-0.5">
-                      <MapPin className="h-4 w-4" />
-                    </div>
+                  <div className="flex items-center gap-3">
+                    <IconTile icon={MapPin} tone="emerald" size="sm" />
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">พื้นที่ & ประเภทสายงาน</p>
-                      <p className="text-xs sm:text-sm font-semibold text-slate-700">
+                      <p className="text-xs text-fg-muted">พื้นที่ & ประเภทสายงาน</p>
+                      <p className="break-words text-sm font-medium text-fg">
                         {selectedAlumnus.province || 'ไม่ระบุจังหวัด'} {selectedAlumnus.careerType ? `• ${selectedAlumnus.careerType}` : ''}
                       </p>
                     </div>
@@ -1363,29 +1567,31 @@ export function YearbookGrid() {
                 )}
               </div>
 
-              {/* ให้ดาว — ตัวเดียวกับปุ่มบนการ์ด */}
+              {/* ให้ดาว — ตัวเดียวกับปุ่มบนการ์ด (ปุ่มหลักของป๊อปอัปนี้)
+                  ให้ได้ = ปุ่มหลักไล่สี · วันนี้ให้แล้ว = แคปซูลเหลืองอ่อน · คำคมของตัวเอง = แคปซูลขอบเทา (ทุกแบบมีข้อความบอกสถานะ) */}
               <div className="flex justify-center">
                 <button
                   onClick={(e) => handleGiveStar(e, selectedAlumnus)}
                   disabled={isOwnEntry(selectedAlumnus) || starredTodayIds.has(String(selectedAlumnus.id)) || givingStarId !== null}
                   title={starButtonTitle(selectedAlumnus)}
-                  className={`inline-flex items-center gap-2 rounded-full px-5 py-2 text-sm font-bold transition-all active:scale-95 disabled:cursor-default ${
+                  className={
                     starredTodayIds.has(String(selectedAlumnus.id))
-                      ? 'bg-amber-100 text-amber-700 border border-amber-200'
+                      ? 'inline-flex min-h-10 items-center gap-2 rounded-full bg-warning-soft px-5 text-sm font-semibold text-warning-fg disabled:cursor-default'
                       : isOwnEntry(selectedAlumnus)
-                        ? 'bg-white text-slate-600 border border-slate-200'
-                        : 'bg-gradient-to-r from-amber-400 to-orange-400 text-white shadow-sm hover:brightness-105'
-                  }`}
+                        ? 'inline-flex min-h-10 items-center gap-2 rounded-full border border-line bg-surface px-5 text-sm font-semibold text-fg-muted disabled:cursor-default'
+                        : buttonClass('primary', 'md')
+                  }
                 >
                   {givingStarId === String(selectedAlumnus.id) ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                   ) : (
                     <Star
                       className={`h-4 w-4 ${
                         starredTodayIds.has(String(selectedAlumnus.id)) || isOwnEntry(selectedAlumnus)
-                          ? 'fill-amber-400 text-amber-400'
-                          : 'fill-white text-white'
+                          ? 'fill-warning text-warning'
+                          : 'fill-current'
                       }`}
+                      aria-hidden
                     />
                   )}
                   <span>
@@ -1441,12 +1647,12 @@ function QuoteStickers({
       {stickers.map((s) => (
         <span
           key={s.id}
-          className="inline-flex items-center gap-0.5 rounded-full bg-white/80 pr-1.5 ring-1 ring-white"
+          className="inline-flex items-center gap-0.5 rounded-full bg-surface-2 pr-1.5"
           title={`${s.name}${s.count > 1 ? ` ×${s.count}` : ''}`}
         >
           <StickerFace sticker={s} size={size} />
-          {showNames && <span className="text-xs font-semibold text-slate-600">{s.name}</span>}
-          {s.count > 1 && <span className="text-xs font-bold text-slate-500">×{s.count}</span>}
+          {showNames && <span className="text-xs font-medium text-fg-muted">{s.name}</span>}
+          {s.count > 1 && <span className="text-xs font-medium tabular-nums text-fg-muted">×{s.count}</span>}
         </span>
       ))}
     </div>

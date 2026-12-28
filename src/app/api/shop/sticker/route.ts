@@ -16,6 +16,7 @@ export async function GET() {
 /**
  * POST /api/shop/sticker
  *   { action: 'draw' }                     — สุ่ม 5 แต้ม · ได้ซ้ำเก็บซ้อน +1 ชิ้นและคืน 1 แต้ม → { sticker, isDuplicate, refund, quantity }
+ *   { action: 'draw', count: 10 }          — สุ่ม 10 ครั้งรวด 50 แต้ม (ไม่มีส่วนลด) → { results: [...10 ผล], cost, refund }
  *   { action: 'stick', stickerId, toUserId } — แปะในหนังสือรุ่นของเพื่อน ใช้ 1 ชิ้น (ไม่หักแต้ม) → { sticker, remaining }
  *   { action: 'remove', placementId }        — ลบสติกเกอร์ที่เพื่อนแปะในหนังสือรุ่นของตัวเอง 5 แต้ม (คืนคนแปะ 1 แต้ม)
  */
@@ -25,6 +26,12 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     if (body.action === 'draw') {
+      if (body.count === 10) {
+        return NextResponse.json({ success: true, ...(await shopService.drawStickers(user.id, 10)) });
+      }
+      if (body.count !== undefined && body.count !== 1) {
+        return NextResponse.json({ error: 'สุ่มได้ครั้งละ 1 หรือ 10 ครั้ง' }, { status: 400 });
+      }
       return NextResponse.json({ success: true, ...(await shopService.drawSticker(user.id)) });
     }
     if (body.action === 'stick') {

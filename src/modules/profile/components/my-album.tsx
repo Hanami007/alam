@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Check, Images, Loader2, Lock, Tag, Unlock, UserRound, X } from 'lucide-react';
+import { Check, CircleAlert, Images, Loader2, Lock, Tag, Unlock, UserRound, X } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
+import { IconTile, TILE_TONE, buttonClass, cardClass, cx, type TileTone } from '@/components/ui/primitives';
 
 /**
  * แท็บ "อัลบั้มของฉัน" ในหน้าโปรไฟล์ (เจ้าของเท่านั้น) — ข้อมูลจาก GET /api/user/photos
@@ -32,16 +33,27 @@ function photoCaption(p: AlbumPhoto) {
   return [p.generation, p.folder].filter(Boolean).join(' · ') || 'รูปคลังภาพเก่า';
 }
 
-function Section({ icon: Icon, title, subtitle, children }: { icon: typeof Tag; title: string; subtitle?: string; children: React.ReactNode }) {
+/** การ์ดชั้นเดียวของแต่ละหมวด — หัวการ์ด = กล่องไอคอนไล่สีตามความหมาย · ด้านในใช้พื้น surface-2 ไม่ซ้อนกล่องมีกรอบ */
+function Section({
+  icon,
+  tone,
+  title,
+  subtitle,
+  children,
+}: {
+  icon: typeof Tag;
+  tone: TileTone;
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <section className="rounded-3xl border border-slate-200/80 bg-white p-5 sm:p-6 shadow-xs">
-      <div className="mb-4 flex items-start gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-          <Icon className="h-4.5 w-4.5" />
-        </div>
-        <div>
-          <h3 className="text-sm font-bold text-slate-900">{title}</h3>
-          {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
+    <section className={cx(cardClass, 'p-4 sm:p-5')}>
+      <div className="mb-4 flex items-start gap-2.5">
+        <IconTile icon={icon} tone={tone} size="sm" />
+        <div className="min-w-0 pt-1">
+          <h3 className="text-base font-semibold leading-6 text-fg">{title}</h3>
+          {subtitle && <p className="mt-0.5 text-sm text-fg-muted">{subtitle}</p>}
         </div>
       </div>
       {children}
@@ -109,50 +121,73 @@ export function MyAlbum({ onCountsChange }: { onCountsChange?: (tagged: number, 
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center gap-2 rounded-3xl border border-slate-200/80 bg-white p-12 text-sm text-slate-400">
-        <Loader2 className="h-4 w-4 animate-spin" /> กำลังโหลดอัลบั้ม...
+      <div role="status" className={cx(cardClass, 'flex items-center justify-center gap-2 p-12 text-sm text-fg-muted')}>
+        <Loader2 className="h-4 w-4 animate-spin text-link" aria-hidden /> กำลังโหลดอัลบั้ม...
       </div>
     );
   }
-  if (!data) return <p className="rounded-3xl bg-rose-50 p-6 text-sm text-rose-600">{error || 'โหลดอัลบั้มไม่สำเร็จ'}</p>;
+  if (!data) {
+    return (
+      <p className="flex items-start gap-2 rounded-card bg-danger-soft p-4 text-sm text-danger-fg">
+        <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+        <span>{error || 'โหลดอัลบั้มไม่สำเร็จ'}</span>
+      </p>
+    );
+  }
 
   return (
     <div className="space-y-5 animate-fade-in">
-      {error && <p className="rounded-2xl bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-600">{error}</p>}
+      {error && (
+        <p className="flex items-start gap-2 rounded-control bg-danger-soft px-3 py-2.5 text-sm text-danger-fg">
+          <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span>{error}</span>
+        </p>
+      )}
 
-      {/* 1. รอยอมรับ */}
+      {/* 1. รอยอมรับ — การ์ดเดียว รายการด้านในเป็นพื้น surface-2 (ไม่มีกรอบซ้อน) */}
       {data.pendingTags.length > 0 && (
-        <section className="rounded-3xl border border-amber-200 bg-amber-50/70 p-5 sm:p-6">
-          <h3 className="flex items-center gap-2 text-sm font-bold text-amber-900">
-            <Tag className="h-4 w-4" /> มีคนแท็กคุณ {data.pendingTags.length} รูป — ยืนยันว่าเป็นคุณไหม?
+        <section className={cx(cardClass, 'relative isolate overflow-hidden p-4 sm:p-5')}>
+          {/* แสงฟุ้งมุมการ์ด (ตกแต่ง) — ให้รายการที่รอตอบดูเด่นกว่าหมวดอื่น */}
+          <span className="pointer-events-none absolute -right-12 -top-14 -z-10 h-40 w-40 rounded-full bg-[#D97706]/15 blur-2xl" aria-hidden />
+          <h3 className="flex items-start gap-2.5 text-base font-semibold text-fg">
+            <IconTile icon={Tag} tone="amber" size="sm" />
+            <span className="pt-1 leading-6">มีคนแท็กคุณ {data.pendingTags.length} รูป — ยืนยันว่าเป็นคุณไหม?</span>
           </h3>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {data.pendingTags.map((p) => (
-              <div key={p.tagId} className="flex gap-3 rounded-2xl border border-amber-100 bg-white p-3">
-                <button type="button" onClick={() => setViewing({ imageUrl: p.imageUrl, caption: photoCaption(p) })} className="shrink-0">
-                  <img src={p.imageUrl} alt={photoCaption(p)} className="h-20 w-16 rounded-lg object-cover bg-slate-100" />
+              <div key={p.tagId} className="flex gap-3 rounded-control bg-surface-2 p-3">
+                <button
+                  type="button"
+                  onClick={() => setViewing({ imageUrl: p.imageUrl, caption: photoCaption(p) })}
+                  className="group shrink-0 overflow-hidden rounded-control"
+                >
+                  <img
+                    src={p.imageUrl}
+                    alt={photoCaption(p)}
+                    className="h-20 w-16 rounded-control bg-surface object-cover transition-transform duration-300 group-hover:scale-105"
+                  />
                 </button>
-                <div className="flex min-w-0 flex-1 flex-col justify-between">
-                  <div>
-                    <p className="truncate text-xs font-semibold text-slate-700">{photoCaption(p)}</p>
-                    <p className="text-[11px] text-slate-500">แท็กโดย {p.taggedByName ?? 'สมาชิก'}</p>
+                <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="line-clamp-2 text-sm font-semibold text-fg">{photoCaption(p)}</p>
+                    <p className="text-xs text-fg-muted">แท็กโดย {p.taggedByName ?? 'สมาชิก'}</p>
                   </div>
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       disabled={busyTagId === p.tagId}
                       onClick={() => respond(p, 'accept')}
-                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-500 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                      className={buttonClass('primary', 'sm', 'flex-1 whitespace-nowrap')}
                     >
-                      <Check className="h-3.5 w-3.5" /> ใช่ ฉันเอง
+                      <Check className="h-4 w-4" aria-hidden /> ใช่ ฉันเอง
                     </button>
                     <button
                       type="button"
                       disabled={busyTagId === p.tagId}
                       onClick={() => respond(p, 'decline')}
-                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                      className={buttonClass('secondary', 'sm', 'flex-1 whitespace-nowrap')}
                     >
-                      <X className="h-3.5 w-3.5" /> ไม่ใช่
+                      <X className="h-4 w-4" aria-hidden /> ไม่ใช่
                     </button>
                   </div>
                 </div>
@@ -164,29 +199,38 @@ export function MyAlbum({ onCountsChange }: { onCountsChange?: (tagged: number, 
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,260px)_1fr]">
         {/* 2. รูปทำเนียบ */}
-        <Section icon={UserRound} title="รูปทำเนียบของฉัน" subtitle="หาจากคลังภาพอัตโนมัติด้วยรหัสนักศึกษา">
+        <Section icon={UserRound} tone="blue" title="รูปทำเนียบของฉัน" subtitle="หาจากคลังภาพอัตโนมัติด้วยรหัสนักศึกษา">
           {data.portrait ? (
+            // กรอบไล่สีโทนเดียวกับกล่องไอคอนหมวด — แบบเดียวกับรูปในหนังสือรุ่น
             <button
               type="button"
               onClick={() => setViewing({ imageUrl: data.portrait!.imageUrl, caption: 'รูปทำเนียบของฉัน' })}
-              className="block w-full overflow-hidden rounded-2xl bg-slate-100"
+              className={cx('group block w-full rounded-[14px] bg-linear-to-br p-[3px] shadow-card', TILE_TONE.blue)}
             >
-              <img src={data.portrait.imageUrl} alt="รูปทำเนียบของฉัน" className="aspect-[3/4] w-full object-cover transition-transform hover:scale-[1.02]" />
+              <span className="block overflow-hidden rounded-[11px] bg-surface-2">
+                <img
+                  src={data.portrait.imageUrl}
+                  alt="รูปทำเนียบของฉัน"
+                  className="aspect-[3/4] w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                />
+              </span>
             </button>
           ) : (
-            <p className="rounded-2xl bg-slate-50 px-4 py-8 text-center text-xs text-slate-400">
-              ยังไม่พบรูปทำเนียบของคุณในคลังภาพ
-            </p>
+            <div className="rounded-control bg-surface-2 px-4 py-8 text-center">
+              <UserRound className="mx-auto h-8 w-8 text-fg-muted" aria-hidden />
+              <p className="mt-2 text-sm text-fg-muted">ยังไม่พบรูปทำเนียบของคุณในคลังภาพ</p>
+            </div>
           )}
         </Section>
 
         {/* 3. รูปที่มีฉัน */}
-        <Section icon={Images} title={`รูปที่มีคุณ (${data.taggedPhotos.length})`} subtitle="รูปจากคลังภาพเก่าที่คุณหรือเพื่อนแท็กไว้">
+        <Section icon={Images} tone="cyan" title={`รูปที่มีคุณ (${data.taggedPhotos.length})`} subtitle="รูปจากคลังภาพเก่าที่คุณหรือเพื่อนแท็กไว้">
           {data.taggedPhotos.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-200 px-4 py-10 text-center">
-              <p className="text-sm font-semibold text-slate-600">ยังไม่มีรูปที่แท็กคุณ</p>
-              <p className="mt-1 text-xs text-slate-400">เปิดรูปในคลังภาพเก่าแล้วกด &ldquo;นี่คือฉัน&rdquo; หรือให้เพื่อนแท็กคุณ</p>
-              <Link href="/gallery" className="mt-3 inline-block text-xs font-bold text-indigo-600 hover:underline">ไปที่คลังภาพเก่า →</Link>
+            <div className="rounded-control bg-surface-2 px-4 py-10 text-center">
+              <Images className="mx-auto h-8 w-8 text-fg-muted" aria-hidden />
+              <p className="mt-3 text-base font-bold text-fg">ยังไม่มีรูปที่แท็กคุณ</p>
+              <p className="mt-1 text-sm text-fg-muted">เปิดรูปในคลังภาพเก่าแล้วกด &ldquo;นี่คือฉัน&rdquo; หรือให้เพื่อนแท็กคุณ</p>
+              <Link href="/gallery" className={buttonClass('secondary', 'sm', 'mt-4')}>ไปที่คลังภาพเก่า →</Link>
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
@@ -195,10 +239,16 @@ export function MyAlbum({ onCountsChange }: { onCountsChange?: (tagged: number, 
                   key={p.tagId}
                   type="button"
                   onClick={() => setViewing({ imageUrl: p.imageUrl, caption: photoCaption(p), tag: p })}
-                  className="group overflow-hidden rounded-2xl border border-slate-100 bg-slate-50 text-left"
+                  className="group overflow-hidden rounded-control bg-surface-2 text-left transition-shadow duration-200 hover:shadow-card-hover"
                 >
-                  <img src={p.imageUrl} alt={photoCaption(p)} className="aspect-[3/4] w-full object-cover transition-transform group-hover:scale-[1.03]" />
-                  <p className="truncate px-2.5 py-1.5 text-[11px] font-medium text-slate-600">{photoCaption(p)}</p>
+                  <span className="block overflow-hidden">
+                    <img
+                      src={p.imageUrl}
+                      alt={photoCaption(p)}
+                      className="aspect-[3/4] w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                    />
+                  </span>
+                  <span className="line-clamp-2 px-2.5 py-1.5 text-xs text-fg-muted">{photoCaption(p)}</span>
                 </button>
               ))}
             </div>
@@ -207,10 +257,14 @@ export function MyAlbum({ onCountsChange }: { onCountsChange?: (tagged: number, 
       </div>
 
       {/* 4. รุ่นที่ปลดล็อก */}
-      <Section icon={Unlock} title="คลังภาพที่ปลดล็อกแล้ว" subtitle="ตอบคำถามประจำรุ่นถูกแล้ว ดูรูปและแท็กคนในรูปได้">
+      <Section icon={Unlock} tone="emerald" title="คลังภาพที่ปลดล็อกแล้ว" subtitle="ตอบคำถามประจำรุ่นถูกแล้ว ดูรูปและแท็กคนในรูปได้">
         {data.unlockedGenerations.length === 0 ? (
-          <p className="flex items-center gap-2 rounded-2xl bg-slate-50 px-4 py-4 text-xs text-slate-500">
-            <Lock className="h-4 w-4" /> ยังไม่ได้ปลดล็อกรุ่นไหน — ไปตอบคำถามที่ <Link href="/gallery" className="font-bold text-indigo-600 hover:underline">คลังภาพเก่า</Link>
+          <p className="flex flex-wrap items-center gap-2 rounded-control bg-surface-2 px-4 py-4 text-sm text-fg-muted">
+            {/* ยังล็อก = วงเส้นประ + ข้อความ (ปลดล็อกแล้ว = กล่องเขียวไล่สี) */}
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-control" aria-hidden>
+              <Lock className="h-4 w-4" />
+            </span>
+            ยังไม่ได้ปลดล็อกรุ่นไหน — ไปตอบคำถามที่ <Link href="/gallery" className="font-medium text-link hover:underline">คลังภาพเก่า</Link>
           </p>
         ) : (
           <div className="flex flex-wrap gap-2">
@@ -218,9 +272,9 @@ export function MyAlbum({ onCountsChange }: { onCountsChange?: (tagged: number, 
               <Link
                 key={g}
                 href="/gallery"
-                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+                className="inline-flex min-h-9 items-center gap-2 rounded-full border border-line bg-surface py-1 pl-1 pr-3.5 text-sm font-semibold text-fg transition-[background-color,border-color] hover:border-success/50 hover:bg-success-soft"
               >
-                <Unlock className="h-3.5 w-3.5" /> {g}
+                <IconTile icon={Unlock} tone="emerald" size="sm" className="h-7! w-7! rounded-lg!" /> {g}
               </Link>
             ))}
           </div>
@@ -229,28 +283,36 @@ export function MyAlbum({ onCountsChange }: { onCountsChange?: (tagged: number, 
 
       {/* ดูรูปใหญ่ */}
       {viewing && (
-        <ModalPortal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm" onClick={() => setViewing(null)}>
-            <div className="relative w-full max-w-2xl rounded-3xl bg-white p-4" onClick={(e) => e.stopPropagation()}>
+        <ModalPortal onClose={() => setViewing(null)}>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4 animate-fade-in" onClick={() => setViewing(null)}>
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="my-album-viewer-title"
+              className="relative max-h-full w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-surface p-4 shadow-pop"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* ปุ่มปิดลอยบนรูป — ใช้ scrim ดำโปร่งแสงให้เห็นชัดบนรูปทุกสี */}
               <button
                 type="button"
                 onClick={() => setViewing(null)}
-                className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-slate-600 shadow hover:bg-white"
+                aria-label="ปิด"
+                className="absolute right-6 top-6 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/75"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" aria-hidden />
               </button>
-              <img src={viewing.imageUrl} alt={viewing.caption} className="max-h-[70vh] w-full rounded-2xl object-contain bg-slate-100" />
+              <img src={viewing.imageUrl} alt={viewing.caption} className="max-h-[70dvh] w-full rounded-control bg-surface-2 object-contain" />
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1">
-                <div>
-                  <p className="text-sm font-bold text-slate-800">{viewing.caption}</p>
-                  {viewing.tag?.taggedByName && <p className="text-xs text-slate-500">แท็กโดย {viewing.tag.taggedByName}</p>}
+                <div className="min-w-0">
+                  <p id="my-album-viewer-title" className="text-base font-bold text-fg">{viewing.caption}</p>
+                  {viewing.tag?.taggedByName && <p className="text-sm text-fg-muted">แท็กโดย {viewing.tag.taggedByName}</p>}
                 </div>
                 {viewing.tag && (
                   <button
                     type="button"
                     disabled={busyTagId === viewing.tag.tagId}
                     onClick={() => removeTag(viewing.tag!)}
-                    className="rounded-xl border border-rose-200 px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                    className={buttonClass('danger', 'sm')}
                   >
                     เอาแท็กออก
                   </button>

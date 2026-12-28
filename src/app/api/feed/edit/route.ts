@@ -46,6 +46,7 @@ export async function POST(req: Request) {
       keepImages,
       newImages,
       poll: pollData,
+      audience: body.audience, // ไม่ส่งมา = คงเดิม · ตรวจสิทธิ์ใน feed.service
     });
     return NextResponse.json({ success: true, post });
   } catch (err: unknown) {

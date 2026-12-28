@@ -5,10 +5,9 @@ import { AppShell } from '@/components/layout/app-shell';
 import {
   Users,
   CheckCircle2,
-  Sparkles,
   RefreshCw,
+  Shield,
   ShieldCheck,
-  Calendar,
   GraduationCap,
   MapPin,
   Clock,
@@ -18,6 +17,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import Link from 'next/link';
+import { Badge, Button, IconTile, PageHeader, buttonClass, cardClass, cx } from '@/components/ui/primitives';
 import { UnlockQuestionEditor } from '@/modules/member/components/unlock-question-editor';
 
 export default function MemberApprovalsPage() {
@@ -107,59 +107,46 @@ export default function MemberApprovalsPage() {
       <div className="animate-slide-up space-y-6 max-w-5xl mx-auto">
         {/* Floating Toast */}
         {toast && (
-          <div className="fixed top-6 right-6 z-50 animate-bounce-in flex items-center gap-3 rounded-2xl bg-white/95 px-5 py-3.5 shadow-hero border border-slate-200/80 backdrop-blur-md">
-            <div
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
-                toast.type === 'success' ? 'bg-emerald-100 text-emerald-600' : 'bg-rose-100 text-rose-600'
-              }`}
-            >
-              {toast.type === 'success' ? <CheckCircle2 className="h-5 w-5" /> : <AlertCircle className="h-5 w-5" />}
-            </div>
-            <span className="text-sm font-bold text-slate-800">{toast.message}</span>
+          <div className="fixed top-6 right-6 z-50 flex max-w-sm items-start gap-3 rounded-2xl border border-line bg-surface px-4 py-3 shadow-pop animate-slide-up">
+            {toast.type === 'success' ? (
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-success-fg" aria-hidden />
+            ) : (
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-danger-fg" aria-hidden />
+            )}
+            <span className="text-sm font-medium text-fg">{toast.message}</span>
           </div>
         )}
 
-        {/* Header Hero Banner */}
-        <div className="relative overflow-hidden rounded-[32px] bg-gradient-to-r from-indigo-900 via-indigo-800 to-purple-900 p-7 sm:p-8 text-white shadow-xl">
-          <div className="absolute -top-16 -right-16 h-64 w-64 rounded-full bg-indigo-500/20 blur-3xl pointer-events-none" />
-          <div className="absolute -bottom-16 -left-16 h-64 w-64 rounded-full bg-purple-500/20 blur-3xl pointer-events-none" />
-
-          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-            <div className="space-y-2">
-              <div className="inline-flex items-center gap-2 rounded-full bg-white/10 backdrop-blur-md px-3.5 py-1 text-xs font-semibold text-indigo-200 border border-white/15">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+        {/* หัวหน้าแบบบรรทัดเดียว: ไอคอน + ชื่อหน้า · ป้ายสิทธิ์ (แอดมิน/Head) + ปุ่มรีเฟรชอยู่ขวา */}
+        <PageHeader
+          title="จัดการรุ่น"
+          icon={Shield}
+          tone="brand"
+          actions={
+            <>
+              <Badge tone="primary">
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
                 <span>{isAdmin ? 'ผู้ดูแลระบบ · ทุกรุ่น' : `Head ${userGen ? `(${userGen})` : ''}`}</span>
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-                จัดการรุ่น
-              </h1>
-              <p className="text-sm text-indigo-100/80 max-w-2xl leading-relaxed">
-                ยืนยันตัวตนสมาชิกใหม่ที่สมัครเข้ามาในรุ่น และตั้งคำถามปลดล็อกคลังภาพเก่าของรุ่น
-              </p>
-            </div>
-
-            <button
-              onClick={() => loadData(true)}
-              disabled={loading}
-              className="self-start sm:self-center inline-flex items-center gap-2 rounded-2xl bg-white/15 hover:bg-white/25 active:scale-95 px-4 py-2.5 text-xs font-bold text-white border border-white/20 backdrop-blur-md transition-all cursor-pointer disabled:opacity-50"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-              <span>รีเฟรชข้อมูล</span>
-            </button>
-          </div>
-        </div>
+              </Badge>
+              <Button variant="secondary" onClick={() => loadData(true)} disabled={loading}>
+                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden />
+                <span>รีเฟรชข้อมูล</span>
+              </Button>
+            </>
+          }
+        />
 
         {/* ไม่ใช่หัวหน้ารุ่น — ยืนยันสมาชิกได้เฉพาะหัวหน้ารุ่นและแอดมิน */}
         {notLeaderMessage && (
-          <div className="flex items-start gap-3 rounded-[24px] border border-amber-200 bg-amber-50 p-5 text-sm text-amber-800">
-            <AlertCircle className="h-5 w-5 shrink-0" />
+          <div className="flex items-start gap-3 rounded-card bg-warning-soft px-4 py-3 text-sm text-warning-fg">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <p>{notLeaderMessage}</p>
           </div>
         )}
 
         {/* แท็บ: ยืนยันสมาชิก / ตั้งคำถามปลดล็อก */}
         {!notLeaderMessage && (isAdmin || leaderGeneration) && (
-          <div role="tablist" aria-label="จัดการรุ่น" className="flex gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-xs">
+          <div role="tablist" aria-label="จัดการรุ่น" className="flex gap-1 rounded-full border border-line bg-surface p-1 shadow-card">
             {(
               [
                 { id: 'approvals', label: 'ยืนยันสมาชิกใหม่', short: 'ยืนยันสมาชิก', icon: UserCheck, badge: batchmates.length ? String(batchmates.length) : null },
@@ -174,18 +161,19 @@ export default function MemberApprovalsPage() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setTab(t.id)}
-                  className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold transition-colors cursor-pointer sm:text-sm ${
-                    active ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-50'
-                  }`}
+                  className={cx(
+                    'flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-2 rounded-full px-3 text-sm font-medium transition-[background-color,color,box-shadow]',
+                    active ? 'bg-brand text-on-primary shadow-glow-sm' : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
+                  )}
                 >
-                  <t.icon className="h-4 w-4 shrink-0" />
+                  <t.icon className="h-4 w-4 shrink-0" aria-hidden />
                   {/* มือถือใช้ชื่อสั้น ไม่ให้ตัดบรรทัดกลางคำ */}
                   <span className="whitespace-nowrap sm:hidden">{t.short}</span>
                   <span className="hidden whitespace-nowrap sm:inline">{t.label}</span>
                   {t.badge && (
-                    <span className={`rounded-full px-2 py-0.5 text-[11px] ${active ? 'bg-white/25 text-white' : 'bg-rose-500 text-white'}`}>
+                    <Badge tone="warning" className="tabular-nums">
                       {t.badge}
-                    </span>
+                    </Badge>
                   )}
                 </button>
               );
@@ -195,130 +183,117 @@ export default function MemberApprovalsPage() {
 
         {/* Content Section */}
         {!notLeaderMessage && tab === 'approvals' && (
-        <div className="rounded-[32px] border border-slate-200/80 bg-white p-6 sm:p-8 shadow-xs space-y-5">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-                <Users className="h-5 w-5" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-slate-900">
+        <div className={cx(cardClass, 'space-y-4 p-4 sm:p-5')}>
+          <div className="flex items-center justify-between gap-3 border-b border-line pb-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <IconTile icon={Users} tone="blue" size="md" />
+              <div className="min-w-0">
+                <h2 className="text-lg font-bold text-fg">
                   คำขอรอการยืนยัน
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-sm text-fg-muted">
                   รายชื่อเพื่อนในรุ่นที่สมัครสมาชิกและรอการรับรอง
                 </p>
               </div>
             </div>
 
-            <span className="rounded-full bg-indigo-50 px-3.5 py-1 text-xs font-bold text-indigo-700 border border-indigo-100">
-              {batchmates.length} รายการ
-            </span>
+            <Badge tone="primary" className="shrink-0 tabular-nums">{batchmates.length} รายการ</Badge>
           </div>
 
           {loading ? (
-            <div className="space-y-3 py-8">
+            <div className="space-y-3 py-4">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="h-24 rounded-2xl bg-slate-100 animate-pulse" />
+                <div key={i} className="h-24 animate-pulse rounded-control bg-line" />
               ))}
             </div>
           ) : batchmates.length === 0 ? (
-            <div className="py-14 text-center space-y-4">
-              <div className="inline-flex h-16 w-16 items-center justify-center rounded-3xl bg-emerald-50 text-emerald-600 shadow-xs">
-                <CheckCircle2 className="h-8 w-8" />
-              </div>
+            <div className="space-y-4 py-12 text-center">
+              <IconTile icon={CheckCircle2} tone="emerald" size="lg" />
               <div className="space-y-1">
-                <h3 className="text-base font-bold text-slate-800">ไม่มีคำขอรอการยืนยันในรุ่นของคุณ</h3>
-                <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                <h3 className="text-base font-semibold text-fg">ไม่มีคำขอรอการยืนยันในรุ่นของคุณ</h3>
+                <p className="mx-auto max-w-sm text-sm text-fg-muted">
                   เพื่อนร่วมรุ่นทุกคนในรุ่นของคุณได้รับการยืนยันตัวตนเรียบร้อยแล้ว หรือยังไม่มีผู้สมัครใหม่ในรุ่นนี้
                 </p>
               </div>
-              <Link
-                href="/feed"
-                className="inline-flex items-center gap-2 rounded-2xl bg-slate-900 px-5 py-2.5 text-xs font-bold text-white hover:bg-slate-800 transition-all shadow-xs cursor-pointer"
-              >
+              <Link href="/feed" className={buttonClass('primary', 'md')}>
                 <span>กลับสู่ฟีดข่าวสาร</span>
-                <ArrowRight className="h-4 w-4" />
+                <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
             </div>
           ) : (
-            <div className="space-y-3">
+            <ul className="divide-y divide-line">
               {batchmates.map((b) => (
-                <div
+                <li
                   key={b.id}
-                  className="group relative flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-slate-200/90 bg-slate-50/70 p-5 hover:bg-white hover:shadow-md hover:border-indigo-200 transition-all"
+                  className="flex flex-col gap-4 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <div className="flex items-start gap-4">
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-indigo-500 to-purple-600 text-white font-extrabold text-base shadow-md">
+                  <div className="flex min-w-0 items-start gap-4">
+                    <div
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-base font-semibold text-on-primary"
+                      aria-hidden
+                    >
                       {b.name.charAt(0)}
                     </div>
 
-                    <div className="space-y-1 min-w-0">
+                    <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-base font-bold text-slate-900 truncate">{b.name}</p>
-                        <span className="rounded-full bg-indigo-100/80 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">
-                          {b.generation || 'รุ่นของคุณ'}
-                        </span>
-                        <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                          b.student_status === 'alumni'
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-teal-100 text-teal-800'
-                        }`}>
-                          {b.student_status === 'alumni' ? 'ศิษย์เก่า' : 'นักศึกษาปัจจุบัน'}
-                        </span>
+                        <p className="min-w-0 break-words text-base font-semibold text-fg">{b.name}</p>
+                        <Badge tone="primary">{b.generation || 'รุ่นของคุณ'}</Badge>
+                        <Badge>{b.student_status === 'alumni' ? 'ศิษย์เก่า' : 'นักศึกษาปัจจุบัน'}</Badge>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
-                        <span className="flex items-center gap-1 font-medium text-slate-700">
-                          <GraduationCap className="h-3.5 w-3.5 text-indigo-600" />
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-muted">
+                        <span className="flex items-center gap-1 font-medium text-fg tabular-nums">
+                          <GraduationCap className="h-4 w-4 shrink-0 text-fg-muted" aria-hidden />
                           รหัสนักศึกษา: {b.student_id || '-'}
                         </span>
                         {b.province && (
                           <span className="flex items-center gap-1">
-                            <MapPin className="h-3.5 w-3.5 text-rose-500" />
+                            <MapPin className="h-4 w-4 shrink-0" aria-hidden />
                             {b.province}
                           </span>
                         )}
                         <span className="flex items-center gap-1">
-                          <Clock className="h-3.5 w-3.5 text-slate-400" />
+                          <Clock className="h-4 w-4 shrink-0" aria-hidden />
                           สมัครเมื่อ: {new Date(b.created_at).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}
                         </span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200 flex flex-col sm:flex-row gap-2">
+                  <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
                     {isAdmin && (
-                      <button
+                      <Button
+                        variant="danger"
                         onClick={() => handleApprove(b.id, b.name, 'reject')}
                         disabled={actionLoadingId === b.id}
-                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-white px-5 py-2.5 text-xs font-bold text-rose-600 hover:bg-rose-50 active:scale-95 transition-all disabled:opacity-50 cursor-pointer"
+                        className="w-full sm:w-auto"
                       >
-                        <AlertCircle className="h-4 w-4" />
+                        <AlertCircle className="h-4 w-4" aria-hidden />
                         <span>ปฏิเสธ</span>
-                      </button>
+                      </Button>
                     )}
-                    <button
+                    <Button
                       onClick={() => handleApprove(b.id, b.name)}
                       disabled={actionLoadingId === b.id}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-600 via-emerald-700 to-teal-700 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-emerald-600/20 hover:opacity-95 active:scale-95 transition-all disabled:opacity-50 cursor-pointer"
+                      className="w-full sm:w-auto"
                     >
                       {actionLoadingId === b.id ? (
                         <>
-                          <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                          <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
                           <span>กำลังยืนยัน...</span>
                         </>
                       ) : (
                         <>
-                          <CheckCircle2 className="h-4 w-4" />
+                          <CheckCircle2 className="h-4 w-4" aria-hidden />
                           <span>{isAdmin ? 'ยืนยันตัวตน' : 'ยืนยันตัวตนเพื่อนร่วมรุ่น'}</span>
                         </>
                       )}
-                    </button>
+                    </Button>
                   </div>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </div>
         )}

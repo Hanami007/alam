@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { Medal, Trophy } from 'lucide-react';
+import { Trophy } from 'lucide-react';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
+import { RankBadge, SectionHeader, cardClass, cx } from '@/components/ui/primitives';
 
 export interface LeaderboardEntry {
   id: number;
@@ -17,60 +18,51 @@ interface LeaderboardWidgetProps {
   entries: LeaderboardEntry[];
 }
 
-/** ทอง / เงิน / ทองแดง สำหรับอันดับ 1-3 */
-const RANK_MEDAL_CLASS = ['text-amber-500', 'text-slate-400', 'text-orange-700'];
 
 export function LeaderboardWidget({ entries }: LeaderboardWidgetProps) {
   const top = entries.slice(0, 3);
 
   return (
-    <div className="rounded-[26px] border border-amber-200/70 bg-gradient-to-b from-amber-50/50 via-white to-white p-4.5 shadow-card transition-all duration-200">
-      <div className="flex items-center justify-between">
-        <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-          <Trophy className="h-4 w-4 text-amber-500" />
-          <span>ศิษย์เก่าดีเด่น Top 3</span>
-        </h3>
-        <Link href="/hall-of-fame" className="text-xs font-medium text-amber-600 hover:underline">
-          ดูทั้งหมด
-        </Link>
-      </div>
+    <section className={cx(cardClass, 'p-4')}>
+      <SectionHeader
+        icon={Trophy}
+        tone="amber"
+        title="ศิษย์เก่าดีเด่น Top 3"
+        action={
+          <Link href="/hall-of-fame" className="-my-2 inline-flex min-h-10 shrink-0 items-center px-1 text-sm font-semibold text-link hover:underline">
+            ดูทั้งหมด
+          </Link>
+        }
+      />
 
-      <div className="mt-2.5 space-y-2">
+      <ol className="mt-3 space-y-1">
         {top.length === 0 ? (
-          <p className="text-xs text-slate-400 py-2 text-center">ยังไม่มีผู้ได้รับการเสนอชื่อ Hall of Fame</p>
+          <li className="py-3 text-center text-sm text-fg-muted">ยังไม่มีผู้ได้รับการเสนอชื่อ Hall of Fame</li>
         ) : (
           top.map((item, idx) => (
-            <div
-              key={item.id}
-              className={`flex items-center justify-between rounded-2xl p-2 border transition-all ${idx === 0
-                  ? 'bg-gradient-to-r from-amber-50/80 to-amber-100/40 border-amber-200 shadow-2xs'
-                  : idx === 1
-                    ? 'bg-slate-50/80 border-slate-200'
-                    : 'bg-orange-50/40 border-orange-100'
-                }`}
-            >
-              <div className="flex items-center gap-2">
-                <Medal className={`h-4 w-4 shrink-0 ${RANK_MEDAL_CLASS[idx]}`} aria-hidden />
+            <li key={item.id} className="flex items-center justify-between gap-2 py-1.5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <RankBadge rank={idx + 1} />
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={item.avatar || DEFAULT_AVATAR}
                   alt=""
-                  className="h-7 w-7 shrink-0 rounded-full border border-white object-cover shadow-xs"
+                  className="h-9 w-9 shrink-0 rounded-full border border-line object-cover"
                 />
-                <div>
-                  <p className="text-xs font-bold text-slate-800">{item.name}</p>
-                  <p className="text-xs text-slate-400">{item.generation || 'ไม่ระบุรุ่น'}</p>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-fg">{item.name}</p>
+                  <p className="text-xs text-fg-muted">{item.generation || 'ไม่ระบุรุ่น'}</p>
                 </div>
               </div>
 
-              <div className="text-right">
-                <p className="text-xs font-extrabold text-amber-600">{item.points}</p>
-                <p className="text-xs text-slate-400">คะแนนโหวต</p>
+              <div className="shrink-0 text-right">
+                <p className="text-base font-bold tabular-nums text-fg">{item.points}</p>
+                <p className="text-xs text-fg-muted">คะแนนโหวต</p>
               </div>
-            </div>
+            </li>
           ))
         )}
-      </div>
-    </div>
+      </ol>
+    </section>
   );
 }

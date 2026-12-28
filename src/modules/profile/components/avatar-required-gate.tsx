@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { LogOut, Upload } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
+import { buttonClass } from '@/components/ui/primitives';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 import { hasOwnAvatar } from '@/lib/avatar-policy';
 import { resizeImageToDataUrl } from '@/lib/image-resize';
@@ -67,14 +68,13 @@ export function AvatarRequiredGate({
   }
 
   const hadOtherImage = Boolean(avatarUrl);
-  const fileButtonClass = preview
-    ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-    : 'bg-slate-900 text-white hover:bg-slate-800';
+  // ยังไม่เลือกรูป = ปุ่มเลือกไฟล์เป็นปุ่มหลัก · เลือกแล้ว = ปุ่มรอง (ปุ่มบันทึกเป็นปุ่มหลักแทน)
+  const fileButtonClass = buttonClass(preview ? 'secondary' : 'primary', 'lg');
 
   return (
     <ModalPortal>
       <div
-        className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 animate-fade-in"
+        className="fixed inset-0 z-[100] flex animate-fade-in items-center justify-center bg-overlay p-4"
         role="presentation"
       >
         <div
@@ -82,30 +82,32 @@ export function AvatarRequiredGate({
           aria-modal="true"
           aria-labelledby="avatar-required-title"
           aria-describedby="avatar-required-desc"
-          className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl space-y-5"
+          className="relative max-h-full w-full max-w-sm space-y-5 overflow-y-auto overflow-x-hidden rounded-2xl border border-line bg-surface p-6 text-center shadow-pop"
         >
+          {/* แถบไล่สีด้านบน (ตกแต่งล้วน) — รูปโปรไฟล์ซ้อนขอบแบบเดียวกับหน้าโปรไฟล์ */}
+          <span className="absolute inset-x-0 top-0 h-20 bg-vivid" aria-hidden />
           <img
             src={preview || DEFAULT_AVATAR}
             alt={preview ? 'รูปโปรไฟล์ที่เลือก' : 'ยังไม่ได้เลือกรูปโปรไฟล์'}
-            className="mx-auto h-28 w-28 rounded-3xl object-cover border-4 border-indigo-100 bg-slate-100 shadow-md"
+            className="relative mx-auto h-28 w-28 rounded-full bg-surface-2 object-cover shadow-card ring-4 ring-surface"
           />
 
           <div className="space-y-1.5">
-            <h2 id="avatar-required-title" className="text-base font-extrabold text-slate-900">
+            <h2 id="avatar-required-title" className="text-xl font-bold text-fg">
               อัปโหลดรูปโปรไฟล์ของคุณ
             </h2>
-            <p id="avatar-required-desc" className="text-sm text-slate-600 leading-relaxed">
+            <p id="avatar-required-desc" className="text-sm leading-relaxed text-fg-muted">
               สมาชิกทุกคนต้องใช้รูปของตัวเอง เพื่อนในรุ่นจะได้จำกันได้ เลือกรูปที่เห็นหน้าคุณชัด ๆ แล้วกดบันทึกเพื่อใช้งานต่อ
             </p>
             {hadOtherImage && (
-              <p className="text-xs text-slate-500 leading-relaxed">
+              <p className="text-xs leading-relaxed text-fg-muted">
                 รูปตัวเลือกสำเร็จรูปและลิงก์รูปจากเว็บอื่นใช้เป็นรูปโปรไฟล์ไม่ได้แล้ว
               </p>
             )}
           </div>
 
           {error && (
-            <p role="alert" className="rounded-2xl bg-rose-50 border border-rose-100 px-3 py-2 text-xs font-semibold text-rose-700">
+            <p role="alert" className="rounded-control bg-danger-soft px-3 py-2.5 text-sm text-danger-fg">
               {error}
             </p>
           )}
@@ -113,9 +115,9 @@ export function AvatarRequiredGate({
           <div className="space-y-2">
             {/* input เป็น sr-only (ไม่ใช่ hidden) — กด Tab มาโฟกัสแล้วเลือกไฟล์ได้ด้วยคีย์บอร์ด */}
             <label
-              className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-sm font-bold transition-colors cursor-pointer focus-within:ring-2 focus-within:ring-indigo-400 focus-within:ring-offset-2 ${fileButtonClass} ${saving || saved ? 'pointer-events-none opacity-50' : ''}`}
+              className={`${fileButtonClass} w-full cursor-pointer focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-surface ${saving || saved ? 'pointer-events-none opacity-50' : ''}`}
             >
-              <Upload className="h-4 w-4" />
+              <Upload className="h-4 w-4" aria-hidden />
               <span>{preview ? 'เลือกรูปใหม่' : 'เลือกรูปจากเครื่อง'}</span>
               <input
                 type="file"
@@ -132,7 +134,7 @@ export function AvatarRequiredGate({
                 type="button"
                 onClick={handleSave}
                 disabled={saving || saved}
-                className="w-full rounded-2xl bg-slate-900 py-3 text-sm font-bold text-white hover:bg-slate-800 cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                className={buttonClass('primary', 'lg', 'w-full cursor-pointer')}
               >
                 {saved ? 'บันทึกแล้ว กำลังโหลด...' : saving ? 'กำลังบันทึก...' : 'บันทึกรูปโปรไฟล์'}
               </button>
@@ -143,9 +145,9 @@ export function AvatarRequiredGate({
             type="button"
             onClick={onLogout}
             disabled={saving || saved}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer disabled:opacity-50"
+            className={buttonClass('ghost', 'sm', 'cursor-pointer')}
           >
-            <LogOut className="h-3.5 w-3.5" />
+            <LogOut className="h-4 w-4" aria-hidden />
             ออกจากระบบ
           </button>
         </div>

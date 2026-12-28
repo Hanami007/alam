@@ -91,7 +91,9 @@ export async function POST(req: Request) {
       category ? category.trim() : (type === 'poll' ? 'โพลสำรวจความเห็น' : 'ทั่วไป'),
       type,
       pollData,
-      images as string[]
+      images as string[],
+      // กลุ่มผู้อ่าน (เฉพาะแอดมิน) — ตรวจค่า/สิทธิ์ใน feed.service
+      body.audience ?? 'all'
     );
 
     return NextResponse.json({

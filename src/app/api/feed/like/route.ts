@@ -21,3 +21,22 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: publicErrorMessage(err) }, { status: 500 });
   }
 }
+
+/** GET ?postId= หรือ ?pollId= → รายชื่อคนที่ถูกใจ (สมาชิกที่ล็อกอินเท่านั้น) */
+export async function GET(req: Request) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: 'กรุณาเข้าสู่ระบบ' }, { status: 401 });
+    }
+    const sp = new URL(req.url).searchParams;
+    const target = targetFromBody({ postId: sp.get('postId') ?? undefined, pollId: sp.get('pollId') ?? undefined });
+    if (!target) {
+      return NextResponse.json({ error: 'ข้อมูลไม่ครบถ้วน' }, { status: 400 });
+    }
+    const result = await feedDbService.listLikers(target);
+    return NextResponse.json({ success: true, ...result });
+  } catch (err: any) {
+    return NextResponse.json({ error: publicErrorMessage(err) }, { status: 500 });
+  }
+}

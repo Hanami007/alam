@@ -48,7 +48,6 @@ export interface AdminMemberSummary {
   company: string | null;
   position: string | null;
   avatarUrl: string | null;
-  totalPoints: number;
   createdAt: string;
   /** เป็นหัวหน้ารุ่นของรุ่นตัวเองอยู่ (ms_generations.leader_user_id) */
   isGenerationLeader: boolean;
@@ -152,7 +151,7 @@ export class AdminDbService {
       const { rows } = await pool.query(`
         SELECT
           u.id, u.student_id, u.name, u.email, u.phone, u.role, u.status, u.student_status,
-          u.company, u.position, u.avatar_url, u.total_points, u.created_at,
+          u.company, u.position, u.avatar_url, u.created_at,
           gen.label as generation, prov.label as province, ct.label as career_type
         FROM ms_users u
         LEFT JOIN ms_generations gen ON gen.id = u.generation_id
@@ -178,7 +177,6 @@ export class AdminDbService {
         company: r.company,
         position: r.position,
         avatarUrl: r.avatar_url,
-        totalPoints: r.total_points,
         createdAt: r.created_at,
       }));
     } catch (err) {
@@ -279,7 +277,11 @@ export class AdminDbService {
            AND campaign_id IN (SELECT id FROM ms_hof_campaigns WHERE finalized_at IS NULL)`,
         [userId]
       );
-      await client.query(`DELETE FROM tr_hof_candidates WHERE user_id = $1 AND final_rank IS NULL`, [userId]);
+      // คนที่ติดอันดับ 1–3 ของรุ่น (generation_rank — migration 063) ก็เป็นผลที่ประกาศแล้ว ต้องคงไว้เหมือน final_rank
+      await client.query(
+        `DELETE FROM tr_hof_candidates WHERE user_id = $1 AND final_rank IS NULL AND generation_rank IS NULL`,
+        [userId]
+      );
 
       // แท็กรูป NAS: คนในรูปลบตาม (CASCADE) ส่วนแท็กที่คนนี้แท็กให้คนอื่นคงไว้ (tagged_by → NULL)
 

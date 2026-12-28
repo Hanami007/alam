@@ -1,21 +1,30 @@
 'use client';
 
+import { Award, Users } from 'lucide-react';
+import { IconTile, cardClass, cx } from '@/components/ui/primitives';
+
 interface StatsWidgetProps {
   totalAlumni: number;
   outstandingAlumni: number;
 }
 
+/** ตัวเลขสรุปแบบการ์ดสถิติในเว็บอ้างอิง: กล่องไอคอนสี + ตัวเลขใหญ่ไล่สี · จัดกึ่งกลางการ์ด (เจ้าของเว็บขอ 28 ธ.ค. 2569) */
 export function StatsWidget({ totalAlumni, outstandingAlumni }: StatsWidgetProps) {
+  const items = [
+    { label: 'ศิษย์เก่าในระบบ', value: totalAlumni, icon: Users, tone: 'blue' as const },
+    { label: 'ศิษย์เก่าดีเด่น', value: outstandingAlumni, icon: Award, tone: 'amber' as const },
+  ];
   return (
     <div className="grid grid-cols-2 gap-3">
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-card transition-all duration-200 text-center">
-        <p className="text-xs font-medium text-slate-400">ศิษย์เก่าในระบบ</p>
-        <p className="mt-0.5 text-lg font-extrabold text-slate-800">{totalAlumni}</p>
-      </div>
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-card transition-all duration-200 text-center">
-        <p className="text-xs font-medium text-slate-400">ศิษย์เก่าดีเด่น</p>
-        <p className="mt-0.5 text-lg font-extrabold text-pink-500">{outstandingAlumni}</p>
-      </div>
+      {items.map((it) => (
+        <div key={it.label} className={cx(cardClass, 'flex flex-col items-center p-4 text-center')}>
+          <IconTile icon={it.icon} tone={it.tone} size="sm" />
+          <p className="mt-3 text-3xl font-bold leading-none tabular-nums">
+            <span className="text-gradient">{it.value}</span>
+          </p>
+          <p className="mt-1.5 text-sm text-fg-muted">{it.label}</p>
+        </div>
+      ))}
     </div>
   );
 }

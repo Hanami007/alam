@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { ShieldAlert } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
+import { Badge, IconTile, buttonClass } from '@/components/ui/primitives';
 
 export interface ContentWarning {
   message: string;
@@ -26,7 +27,7 @@ export function ContentWarningModal({ warning, onClose }: { warning: ContentWarn
   return (
     <ModalPortal>
       <div
-        className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 animate-fade-in"
+        className="fixed inset-0 z-[100] flex animate-fade-in items-center justify-center bg-overlay p-4"
         onClick={onClose}
         role="presentation"
       >
@@ -36,38 +37,33 @@ export function ContentWarningModal({ warning, onClose }: { warning: ContentWarn
           aria-labelledby="content-warning-title"
           aria-describedby="content-warning-desc"
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl space-y-4"
+          className="max-h-full w-full max-w-sm space-y-4 overflow-y-auto rounded-2xl bg-surface p-6 shadow-pop animate-slide-up"
         >
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-500 border border-rose-100">
-            <ShieldAlert className="h-7 w-7" />
-          </div>
-          <div className="space-y-1.5">
-            <h2 id="content-warning-title" className="text-base font-extrabold text-slate-900">
-              พบคำที่ไม่เหมาะสม
-            </h2>
-            <p id="content-warning-desc" className="text-sm text-slate-600 leading-relaxed">
-              {warning.message}
-            </p>
+          <div className="flex items-start gap-3">
+            <IconTile icon={ShieldAlert} tone="rose" size="md" />
+            <div className="min-w-0 space-y-1">
+              <h2 id="content-warning-title" className="text-lg font-bold text-fg">
+                พบคำที่ไม่เหมาะสม
+              </h2>
+              <p id="content-warning-desc" className="text-sm leading-relaxed text-fg-muted">
+                {warning.message}
+              </p>
+            </div>
           </div>
           {warning.bannedWords && warning.bannedWords.length > 0 && (
-            <div className="flex flex-wrap justify-center gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               {warning.bannedWords.map((w) => (
-                <span
-                  key={w}
-                  className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1 text-xs font-bold text-rose-700"
-                >
+                <Badge key={w} tone="danger">
                   {w}
-                </span>
+                </Badge>
               ))}
             </div>
           )}
-          <button
-            autoFocus
-            onClick={onClose}
-            className="w-full rounded-2xl bg-slate-900 py-3 text-sm font-bold text-white hover:bg-slate-800 cursor-pointer"
-          >
-            กลับไปแก้ไข
-          </button>
+          <div className="flex justify-end pt-2">
+            <button type="button" autoFocus onClick={onClose} className={buttonClass('primary', 'md', 'cursor-pointer')}>
+              กลับไปแก้ไข
+            </button>
+          </div>
         </div>
       </div>
     </ModalPortal>

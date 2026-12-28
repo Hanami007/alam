@@ -5,6 +5,7 @@ import { FeedList } from '@/modules/feed/components/feed-list';
 import { AppShell } from '@/components/layout/app-shell';
 import { api } from '@/lib/api-client';
 import { Sparkles } from 'lucide-react';
+import { cardClass, cx } from '@/components/ui/primitives';
 
 export default function FeedPage() {
   const [loading, setLoading] = useState(true);
@@ -71,20 +72,61 @@ export default function FeedPage() {
   return (
     <AppShell>
       {loading ? (
-        <div className="space-y-6 animate-pulse">
-          {/* Skeleton Banner */}
-          <div className="h-36 rounded-3xl bg-slate-200/70 border border-slate-200" />
-          
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 space-y-4">
-              <div className="h-28 rounded-3xl bg-slate-200/70" />
-              <div className="h-64 rounded-3xl bg-slate-200/70" />
-              <div className="h-48 rounded-3xl bg-slate-200/70" />
+        // โครงเดียวกับ FeedList (คอลัมน์โพสต์ + แถบขวาบนจอกว้าง) กันหน้ากระโดดตอนโหลดเสร็จ
+        // รูปทรงตามการ์ดจริง: ช่องโพสต์ (กล่องไอคอน + ช่องแคปซูล) · หมวดหมู่ (ชิป) · การ์ดโพสต์ · วิดเจ็ตด้านขวา
+        <div className="grid items-start gap-8 px-2 sm:px-4 lg:pl-7 lg:pr-8 xl:grid-cols-[minmax(0,1fr)_minmax(340px,30%)] xl:gap-x-16 animate-pulse" aria-busy="true" aria-label="กำลังโหลดฟีด">
+          <div className="space-y-4">
+            <div className={cx(cardClass, 'p-4')}>
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 shrink-0 rounded-xl bg-line" />
+                <div className="h-11 flex-1 rounded-full bg-line" />
+                <div className="hidden h-10 w-24 shrink-0 rounded-full bg-line sm:block" />
+              </div>
+              <div className="mt-3 h-5 w-3/4 rounded-full bg-line sm:ml-[52px] sm:w-1/2" />
             </div>
-            <div className="space-y-4 hidden lg:block">
-              <div className="h-48 rounded-3xl bg-slate-200/70" />
-              <div className="h-60 rounded-3xl bg-slate-200/70" />
+            <div className={cx(cardClass, 'px-4 py-3')}>
+              <div className="flex items-center gap-2.5">
+                <div className="h-8 w-8 rounded-[10px] bg-line" />
+                <div className="h-4 w-20 rounded-full bg-line" />
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {['w-24', 'w-36', 'w-20', 'w-28', 'w-24'].map((w, i) => (
+                  <div key={i} className={`h-9 rounded-full bg-line ${w}`} />
+                ))}
+              </div>
             </div>
+            {[0, 1].map((i) => (
+              <div key={i} className={cx(cardClass, 'p-4 sm:p-5')}>
+                <div className="flex items-center gap-3">
+                  <div className="h-11 w-11 shrink-0 rounded-full bg-line" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-4 w-36 rounded-full bg-line" />
+                    <div className="h-3 w-52 max-w-full rounded-full bg-line" />
+                  </div>
+                </div>
+                <div className="mt-4 h-5 w-2/3 rounded-full bg-line" />
+                <div className="mt-3 space-y-2">
+                  <div className="h-4 rounded-full bg-line" />
+                  <div className="h-4 w-5/6 rounded-full bg-line" />
+                </div>
+                <div className="mt-5 grid grid-cols-3 gap-1.5 border-t border-line pt-3">
+                  <div className="h-10 rounded-full bg-line" />
+                  <div className="h-10 rounded-full bg-line" />
+                  <div className="h-10 rounded-full bg-line" />
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="hidden space-y-4 xl:block">
+            {['h-20', 'h-40', 'h-24'].map((h, i) => (
+              <div key={i} className={cx(cardClass, 'p-4')}>
+                <div className="flex items-center gap-2.5">
+                  <div className="h-8 w-8 rounded-[10px] bg-line" />
+                  <div className="h-4 w-40 rounded-full bg-line" />
+                </div>
+                <div className={`mt-4 rounded-xl bg-line ${h}`} />
+              </div>
+            ))}
           </div>
         </div>
       ) : (

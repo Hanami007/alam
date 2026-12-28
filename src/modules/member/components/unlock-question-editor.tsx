@@ -1,8 +1,10 @@
 'use client';
 
+import { SelectMenu } from '@/components/ui/select-menu';
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Eraser, KeyRound, Lightbulb, Loader2, Plus, Save, Shuffle, TriangleAlert, X } from 'lucide-react';
 import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/components/ui/content-warning-modal';
+import { IconTile, buttonClass, cardClass, cx, inputClass } from '@/components/ui/primitives';
 
 /**
  * ตั้งคำถามปลดล็อกคลังภาพเก่าของรุ่น (/api/generation/unlock-question) — รุ่นละไม่เกิน 5 ข้อ
@@ -108,55 +110,45 @@ export function UnlockQuestionEditor({
     }
   }
 
-  const inputClass =
-    'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100';
-
   return (
-    <div className={bare ? 'space-y-5' : 'rounded-[32px] border border-slate-200/80 bg-white p-6 sm:p-8 shadow-xs space-y-5'}>
-      <div className="flex items-center gap-2.5 border-b border-slate-100 pb-4">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
-          <KeyRound className="h-5 w-5" />
-        </div>
+    <div className={bare ? 'space-y-5' : cx(cardClass, 'space-y-5 p-4 sm:p-5')}>
+      <div className="flex items-center gap-3 border-b border-line pb-4">
+        <IconTile icon={KeyRound} tone="emerald" />
         <div className="min-w-0">
-          <h2 className="text-base font-bold text-slate-900">คำถามปลดล็อกคลังภาพเก่า{label ? ` · ${label}` : ''}</h2>
-          <p className="text-xs text-slate-500">ตั้งได้ {SLOTS} ข้อ สมาชิกแต่ละคนจะได้สุ่ม 1 ข้อ ต้องตอบถูกก่อนดูภาพของรุ่น</p>
+          <h2 className="text-lg font-bold text-fg">คำถามปลดล็อกคลังภาพเก่า{label ? ` · ${label}` : ''}</h2>
+          <p className="text-sm text-fg-muted">ตั้งได้ {SLOTS} ข้อ สมาชิกแต่ละคนจะได้สุ่ม 1 ข้อ ต้องตอบถูกก่อนดูภาพของรุ่น</p>
         </div>
       </div>
 
       {isAdmin && !fixedGenerationLabel && (
-        <label className="block">
-          <span className="mb-1.5 block text-xs font-semibold text-slate-600">รุ่น</span>
-          <select
-            value={generationId ?? ''}
-            onChange={(e) => setGenerationId(e.target.value ? Number(e.target.value) : null)}
-            className={inputClass}
-          >
-            <option value="">เลือกรุ่น</option>
-            {generations.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div>
+          <span id="unlock-gen-label" className="mb-1.5 block text-sm font-medium text-fg">รุ่น</span>
+          <SelectMenu
+            aria-labelledby="unlock-gen-label"
+            value={generationId != null ? String(generationId) : ''}
+            onChange={(v) => setGenerationId(v ? Number(v) : null)}
+            placeholder="เลือกรุ่น"
+            options={generations.map((g) => ({ value: String(g.id), label: g.label }))}
+          />
+        </div>
       )}
 
       {isAdmin && !fixedGenerationLabel && !generationId ? (
-        <p className="rounded-2xl bg-slate-50 py-6 text-center text-xs text-slate-400">เลือกรุ่นเพื่อดูหรือตั้งคำถาม</p>
+        <p className="rounded-control bg-surface-2 py-6 text-center text-sm text-fg-muted">เลือกรุ่นเพื่อดูหรือตั้งคำถาม</p>
       ) : loading ? (
-        <p className="flex items-center justify-center gap-2 py-6 text-xs text-slate-400">
-          <Loader2 className="h-4 w-4 animate-spin" /> กำลังโหลด...
+        <p className="flex items-center justify-center gap-2 py-6 text-sm text-fg-muted">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> กำลังโหลด...
         </p>
       ) : (
         <div className="space-y-4">
           {savedCount === 0 ? (
-            <p className="flex items-start gap-1.5 rounded-xl border border-amber-100 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
-              <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+            <p className="flex items-start gap-2 rounded-control bg-warning-soft px-3 py-2.5 text-sm text-warning-fg">
+              <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               รุ่นนี้ยังไม่มีคำถาม — สมาชิกยังเปิดดูคลังภาพของรุ่นนี้ไม่ได้ จนกว่าจะตั้งคำถามและคำตอบ
             </p>
           ) : (
-            <div className="flex items-start gap-1.5 rounded-xl border border-indigo-100 bg-indigo-50/60 px-3.5 py-2.5 text-xs text-indigo-800">
-              <Shuffle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+            <div className="flex items-start gap-2 rounded-control bg-primary-soft px-3 py-2.5 text-sm text-primary-soft-fg">
+              <Shuffle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <span>
                 ใช้งานอยู่ {savedCount}/{SLOTS} ข้อ — แต่ละคนได้ข้อเดิมเสมอ ถ้าเปลี่ยนจำนวนข้อ บางคนจะได้ข้อใหม่
                 {savedCount < SLOTS && ' · ตั้งให้ครบ 5 ข้อ คนในรุ่นจะได้คำถามต่างกัน บอกคำตอบกันยากขึ้น'}
@@ -165,23 +157,23 @@ export function UnlockQuestionEditor({
           )}
 
           {slots.map((slot, i) => (
-            <fieldset key={i} className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/50 p-3.5 sm:p-4">
+            <fieldset key={i} className="space-y-2.5 rounded-control bg-surface-2 p-3 sm:p-4">
               <div className="flex items-center justify-between gap-2">
-                <legend className="text-xs font-bold text-slate-700">
+                <legend className="text-sm font-semibold text-fg">
                   ข้อ {i + 1}
-                  {!slot.question.trim() && <span className="ml-1.5 font-normal text-slate-400">ยังว่าง</span>}
+                  {!slot.question.trim() && <span className="ml-1.5 font-normal text-fg-muted">ยังว่าง</span>}
                 </legend>
                 {(slot.question || slot.answers.some(Boolean)) && (
                   <button
                     type="button"
                     onClick={() => update(i, () => ({ question: '', answers: [''] }))}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-rose-500"
+                    className={buttonClass('ghost', 'sm', 'cursor-pointer')}
                   >
-                    <Eraser className="h-3 w-3" /> ล้างข้อนี้
+                    <Eraser className="h-3.5 w-3.5" aria-hidden /> ล้างข้อนี้
                   </button>
                 )}
               </div>
-              <span className="block text-[11px] font-semibold text-slate-500">คำถาม</span>
+              <span className="block text-xs font-medium text-fg-muted">คำถาม</span>
               <input
                 type="text"
                 maxLength={200}
@@ -192,7 +184,7 @@ export function UnlockQuestionEditor({
                 className={inputClass}
               />
               <div className="space-y-2">
-                <span className="block text-[11px] font-semibold text-emerald-700">คำตอบที่ถูกต้อง (ใส่ได้หลายแบบ)</span>
+                <span className="block text-xs font-medium text-fg-muted">คำตอบที่ถูกต้อง (ใส่ได้หลายแบบ)</span>
                 {slot.answers.map((answer, j) => (
                   <div key={j} className="flex gap-2">
                     <input
@@ -208,10 +200,11 @@ export function UnlockQuestionEditor({
                       <button
                         type="button"
                         onClick={() => update(i, (d) => ({ ...d, answers: d.answers.filter((_, k) => k !== j) }))}
-                        className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 text-slate-400 hover:bg-slate-50 hover:text-rose-500"
+                        className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-control bg-surface text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
                         title="ลบคำตอบนี้"
+                        aria-label="ลบคำตอบนี้"
                       >
-                        <X className="h-4 w-4" />
+                        <X className="h-4 w-4" aria-hidden />
                       </button>
                     )}
                   </div>
@@ -220,23 +213,23 @@ export function UnlockQuestionEditor({
                   <button
                     type="button"
                     onClick={() => update(i, (d) => ({ ...d, answers: [...d.answers, ''] }))}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+                    className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 text-sm font-medium text-link hover:underline"
                   >
-                    <Plus className="h-3.5 w-3.5" /> เพิ่มคำตอบแบบอื่น
+                    <Plus className="h-4 w-4" aria-hidden /> เพิ่มคำตอบแบบอื่น
                   </button>
                 )}
               </div>
             </fieldset>
           ))}
 
-          <p className="flex items-start gap-1.5 text-[11px] text-slate-500">
-            <Lightbulb className="mt-px h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden />
+          <p className="flex items-start gap-1.5 text-xs text-fg-muted">
+            <Lightbulb className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
             ระบบตรวจคำตอบแบบไม่สนช่องว่าง ตัวพิมพ์เล็ก-ใหญ่ และจุด — ใส่คำตอบได้หลายแบบ เช่น &quot;อ.สมชาย&quot; กับ &quot;สมชาย&quot;
           </p>
 
           {message && (
-            <p className={`flex items-start gap-1.5 text-xs font-medium ${message.type === 'success' ? 'text-emerald-600' : 'text-rose-600'}`}>
-              {message.type === 'success' && <CheckCircle2 className="h-4 w-4 shrink-0" />}
+            <p className={`flex items-start gap-1.5 text-sm ${message.type === 'success' ? 'text-success-fg' : 'text-danger-fg'}`}>
+              {message.type === 'success' && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />}
               {message.text}
             </p>
           )}
@@ -245,9 +238,9 @@ export function UnlockQuestionEditor({
             type="button"
             onClick={handleSave}
             disabled={saving || filled === 0}
-            className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            className={buttonClass('primary', 'md', 'cursor-pointer')}
           >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Save className="h-4 w-4" aria-hidden />}
             บันทึกคำถาม ({filled}/{SLOTS} ข้อ)
           </button>
         </div>

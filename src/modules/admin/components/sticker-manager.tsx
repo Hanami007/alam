@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, ImagePlus, Loader2, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Eye, EyeOff, ImagePlus, Loader2, Plus, Smile, Trash2 } from 'lucide-react';
+import { Button, IconTile, buttonClass, cardClass, cx, inputClass } from '@/components/ui/primitives';
 import { StickerFace } from '@/modules/shop/components/shop-parts';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { RARITY_STYLE, type StickerRarity } from '@/modules/shop/types';
 import { useAdminFeedback } from './admin-feedback';
 
@@ -18,6 +20,7 @@ interface AdminSticker {
 }
 
 const RARITIES: StickerRarity[] = ['common', 'rare', 'legendary'];
+const RARITY_THAI: Record<StickerRarity, string> = { common: 'ธรรมดา', rare: 'หายาก', legendary: 'ตำนาน' };
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -135,94 +138,115 @@ export function StickerManager() {
   const activeByRarity = RARITIES.map((r) => ({ r, n: (stickers ?? []).filter((s) => s.isActive && s.rarity === r).length }));
 
   return (
-    <section className="space-y-5 rounded-[28px] border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">สติกเกอร์ในตู้สุ่ม</h2>
-          <p className="text-xs text-slate-500">สมาชิกสุ่มได้ที่เมนูละลายแต้ม (5 แต้มต่อครั้ง) · โอกาส R 70% · SR 25% · SSR 5%</p>
-        </div>
-        <div className="flex gap-1.5">
-          {activeByRarity.map(({ r, n }) => (
-            <span key={r} className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${RARITY_STYLE[r].badge}`}>
-              {RARITY_STYLE[r].label} {n}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
-        รูปหน้าอาจารย์ต้องได้รับอนุญาตจากอาจารย์ท่านนั้นก่อนอัปโหลด · แนะนำ PNG พื้นโปร่งใส ระบบย่อเป็น 512×512 ให้อัตโนมัติ
-      </p>
-
-      {/* เพิ่มสติกเกอร์ */}
-      <div className="grid gap-3 rounded-2xl bg-slate-50/80 p-4 sm:grid-cols-[auto_minmax(0,1fr)]">
-        <button
-          type="button"
-          onClick={() => fileRef.current?.click()}
-          className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-slate-300 bg-white text-slate-400 hover:border-indigo-300 hover:text-indigo-500 cursor-pointer"
-          aria-label="เลือกรูปสติกเกอร์"
-        >
-          {form.image ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={form.image} alt="ตัวอย่าง" className="h-full w-full object-contain" />
-          ) : form.emoji ? (
-            <span className="text-5xl">{form.emoji}</span>
-          ) : (
-            <ImagePlus className="h-7 w-7" />
-          )}
-        </button>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          hidden
-          onChange={async (e) => {
-            const dataUrl = await pickFile(e.target.files?.[0]);
-            if (dataUrl) setForm((f) => ({ ...f, image: dataUrl }));
-            e.target.value = '';
-          }}
-        />
-        <div className="space-y-2.5">
-          <div className="flex flex-wrap gap-2">
-            <input
-              value={form.name}
-              maxLength={50}
-              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-              placeholder="ชื่อสติกเกอร์ เช่น อ.สมชาย ยิ้มรับปริญญา"
-              className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-            />
-            <input
-              value={form.emoji}
-              maxLength={4}
-              onChange={(e) => setForm((f) => ({ ...f, emoji: e.target.value }))}
-              placeholder="อีโมจิ (ถ้าไม่มีรูป)"
-              className="w-36 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-indigo-300 focus:outline-none"
-            />
+    // การ์ดบน = หัวข้อ + ฟอร์มเพิ่ม · ด้านล่าง = สติกเกอร์แต่ละตัวเป็นการ์ดของตัวเอง (ไม่ซ้อนกล่องในการ์ด)
+    <div className="space-y-5">
+      <section className={cx(cardClass, 'space-y-5 p-4 sm:p-5')}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-[1_1_16rem] items-start gap-3">
+            <IconTile icon={Smile} tone="pink" size="md" />
+            <div className="min-w-0 space-y-0.5">
+              <h2 className="text-lg font-bold text-fg">สติกเกอร์ในตู้สุ่ม</h2>
+              <p className="text-sm text-fg-muted">สมาชิกสุ่มได้ที่เมนูละลายแต้ม (5 แต้มต่อครั้ง) · โอกาส R 70% · SR 25% · SSR 5%</p>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {RARITIES.map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setForm((f) => ({ ...f, rarity: r }))}
-                className={`rounded-full px-3 py-1.5 text-xs font-bold ring-1 cursor-pointer ${
-                  form.rarity === r ? 'bg-indigo-600 text-white ring-indigo-600' : 'bg-white text-slate-600 ring-slate-200'
-                }`}
-              >
-                {RARITY_STYLE[r].label}
-              </button>
+          <div className="flex gap-1.5">
+            {/* สีตามระดับสติกเกอร์ = ข้อมูล (RARITY_STYLE ใช้ร่วมกับหน้าร้าน) */}
+            {activeByRarity.map(({ r, n }) => (
+              <span key={r} className={`rounded-full px-2.5 py-0.5 text-xs font-medium tabular-nums ${RARITY_STYLE[r].badge}`}>
+                {RARITY_STYLE[r].label} {n}
+              </span>
             ))}
-            <button
-              type="button"
-              onClick={handleCreate}
-              disabled={saving || !form.name.trim() || (!form.image && !form.emoji.trim())}
-              className="ml-auto inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-indigo-700 disabled:opacity-40 cursor-pointer"
-            >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />} เพิ่มเข้าตู้
-            </button>
           </div>
         </div>
-      </div>
+
+        <p className="flex items-start gap-2 rounded-control bg-warning-soft px-3 py-2.5 text-sm text-warning-fg">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span>รูปหน้าอาจารย์ต้องได้รับอนุญาตจากอาจารย์ท่านนั้นก่อนอัปโหลด · แนะนำ PNG พื้นโปร่งใส ระบบย่อเป็น 512×512 ให้อัตโนมัติ</span>
+        </p>
+
+        {/* เพิ่มสติกเกอร์ — แยกด้วยเส้น ไม่ใส่กล่องซ้อน */}
+        <div className="grid gap-4 border-t border-line pt-5 sm:grid-cols-[auto_minmax(0,1fr)]">
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-control bg-surface text-fg-muted transition-colors hover:border-primary hover:text-link"
+            aria-label="เลือกรูปสติกเกอร์"
+          >
+            {form.image ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={form.image} alt="ตัวอย่าง" className="h-full w-full object-contain" />
+            ) : form.emoji ? (
+              <span className="text-5xl">{form.emoji}</span>
+            ) : (
+              <ImagePlus className="h-7 w-7" aria-hidden />
+            )}
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            onChange={async (e) => {
+              const dataUrl = await pickFile(e.target.files?.[0]);
+              if (dataUrl) setForm((f) => ({ ...f, image: dataUrl }));
+              e.target.value = '';
+            }}
+          />
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-3">
+              <label className="block min-w-48 flex-1 space-y-1.5">
+                <span className="block text-sm font-medium text-fg">ชื่อสติกเกอร์</span>
+                <input
+                  value={form.name}
+                  maxLength={50}
+                  onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                  placeholder="เช่น อ.สมชาย ยิ้มรับปริญญา"
+                  className={inputClass}
+                />
+              </label>
+              <label className="block w-40 space-y-1.5">
+                <span className="block text-sm font-medium text-fg">อีโมจิ (ถ้าไม่มีรูป)</span>
+                <input
+                  value={form.emoji}
+                  maxLength={4}
+                  onChange={(e) => setForm((f) => ({ ...f, emoji: e.target.value }))}
+                  className={inputClass}
+                />
+              </label>
+            </div>
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="space-y-1.5">
+                <p className="text-sm font-medium text-fg">ระดับ</p>
+                <div className="flex gap-2">
+                  {RARITIES.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      aria-pressed={form.rarity === r}
+                      onClick={() => setForm((f) => ({ ...f, rarity: r }))}
+                      className={cx(
+                        'min-h-10 min-w-12 cursor-pointer rounded-full border px-4 text-sm font-medium transition-[background-color,color,box-shadow]',
+                        form.rarity === r
+                          ? 'border-transparent bg-brand text-on-primary shadow-glow-sm'
+                          : 'border-control bg-surface text-fg-muted hover:bg-surface-2 hover:text-fg',
+                      )}
+                    >
+                      {RARITY_STYLE[r].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <Button
+                onClick={handleCreate}
+                disabled={saving || !form.name.trim() || (!form.image && !form.emoji.trim())}
+                className="ml-auto"
+              >
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />} เพิ่มเข้าตู้
+              </Button>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* รายการ */}
       <input
@@ -240,18 +264,15 @@ export function StickerManager() {
       {stickers === null ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-40 animate-pulse rounded-2xl bg-slate-100" />
+            <div key={i} className="h-40 animate-pulse rounded-card bg-line" />
           ))}
         </div>
       ) : stickers.length === 0 ? (
-        <p className="rounded-2xl bg-slate-50 py-8 text-center text-xs text-slate-400">ยังไม่มีสติกเกอร์ในตู้</p>
+        <p className={cx(cardClass, 'py-8 text-center text-sm text-fg-muted')}>ยังไม่มีสติกเกอร์ในตู้</p>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {stickers.map((s) => (
-            <div
-              key={s.id}
-              className={`flex flex-col items-center gap-2 rounded-2xl border p-3 text-center ${s.isActive ? RARITY_STYLE[s.rarity].frame : 'border-slate-200 bg-slate-50 opacity-60'}`}
-            >
+            <div key={s.id} className={cx(cardClass, 'flex flex-col items-center gap-2 p-3 text-center')}>
               <button
                 type="button"
                 onClick={() => {
@@ -259,45 +280,52 @@ export function StickerManager() {
                   replaceRef.current?.click();
                 }}
                 title="เปลี่ยนรูป"
-                className="rounded-xl p-1 hover:bg-white/70 cursor-pointer"
+                aria-label={`เปลี่ยนรูป ${s.name}`}
+                className={`rounded-2xl p-1 transition-colors hover:bg-surface-2 ${s.isActive ? '' : 'opacity-50'}`}
               >
                 <StickerFace sticker={s} size={64} />
               </button>
-              <p className="w-full truncate text-xs font-bold text-slate-800">{s.name}</p>
-              <select
+              <p className="line-clamp-2 w-full break-words text-sm font-medium text-fg">{s.name}</p>
+              {/* ปิดการสุ่ม: บอกด้วยคำ ไม่ใช่แค่ทำให้จาง */}
+              {!s.isActive && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-0.5 text-xs font-medium text-fg-muted">
+                  <EyeOff className="h-3 w-3" aria-hidden />
+                  ปิดการสุ่มแล้ว
+                </span>
+              )}
+              <SelectMenu
                 value={s.rarity}
                 disabled={busyId === s.id}
-                onChange={(e) => update(s.id, { rarity: e.target.value }, 'เปลี่ยนระดับแล้ว')}
-                className={`rounded-full border-0 px-2 py-0.5 text-[11px] font-bold ${RARITY_STYLE[s.rarity].badge}`}
-              >
-                {RARITIES.map((r) => (
-                  <option key={r} value={r}>
-                    {RARITY_STYLE[r].label}
-                  </option>
-                ))}
-              </select>
-              <p className="text-[10px] text-slate-400">
+                onChange={(v) => update(s.id, { rarity: v }, 'เปลี่ยนระดับแล้ว')}
+                aria-label={`ระดับของ ${s.name}`}
+                className="shrink-0"
+                menuMinWidth={140}
+                triggerClassName={`w-auto! min-h-8 gap-1.5! rounded-full border-0 px-3 text-sm font-medium disabled:opacity-50 [&>svg]:text-current ${RARITY_STYLE[s.rarity].badge}`}
+                options={RARITIES.map((r) => ({ value: r, label: `${RARITY_STYLE[r].label} · ${RARITY_THAI[r]}` }))}
+              />
+              <p className="text-xs text-fg-muted tabular-nums">
                 สุ่มออก {s.drawCount} ครั้ง · มี {s.ownerCount} คน
               </p>
-              <div className="flex gap-1">
-                <button
-                  type="button"
+              <div className="flex flex-wrap justify-center gap-1.5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-9"
                   disabled={busyId === s.id}
                   onClick={() => update(s.id, { isActive: !s.isActive }, s.isActive ? 'ปิดการสุ่มแล้ว (ของในคลังสมาชิกยังใช้ได้)' : 'เปิดให้สุ่มแล้ว')}
-                  className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 cursor-pointer"
                 >
-                  {s.isActive ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                  {s.isActive ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
                   {s.isActive ? 'ปิดการสุ่ม' : 'เปิดให้สุ่ม'}
-                </button>
+                </Button>
                 {s.drawCount === 0 && (
                   <button
                     type="button"
                     disabled={busyId === s.id}
                     onClick={() => handleDelete(s)}
-                    className="rounded-full bg-white p-1 text-slate-400 ring-1 ring-slate-200 hover:text-rose-500 cursor-pointer"
+                    className={buttonClass('danger', 'sm', 'h-9 w-9 px-0!')}
                     aria-label={`ลบ ${s.name}`}
                   >
-                    <Trash2 className="h-3 w-3" />
+                    <Trash2 className="h-4 w-4" aria-hidden />
                   </button>
                 )}
               </div>
@@ -305,6 +333,6 @@ export function StickerManager() {
           ))}
         </div>
       )}
-    </section>
+    </div>
   );
 }

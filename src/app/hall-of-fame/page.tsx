@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { HallOfFameGrid, type HofPageData } from '@/modules/hall-of-fame/components/hall-of-fame-grid';
 import { toHofCandidate } from '@/modules/hall-of-fame/hof-vote';
 import { AppShell } from '@/components/layout/app-shell';
+import { Card } from '@/components/ui/primitives';
 import { api } from '@/lib/api-client';
 
 export default function HallOfFamePage() {
@@ -30,17 +31,21 @@ export default function HallOfFamePage() {
   return (
     <AppShell>
       {failed ? (
-        <div className="mx-auto max-w-md rounded-3xl border border-rose-100 bg-white p-10 text-center shadow-xs">
-          <p className="text-base font-bold text-slate-800">โหลดข้อมูลศิษย์เก่าดีเด่นไม่สำเร็จ</p>
-          <p className="mt-1 text-sm text-slate-500">ลองรีเฟรชหน้านี้อีกครั้ง</p>
-        </div>
+        <Card className="mx-auto max-w-md p-8 text-center">
+          <p className="text-base font-semibold text-fg">โหลดข้อมูลศิษย์เก่าดีเด่นไม่สำเร็จ</p>
+          <p className="mt-1 text-sm text-fg-muted">ลองรีเฟรชหน้านี้อีกครั้ง</p>
+        </Card>
       ) : !data ? (
-        <div className="mx-auto max-w-6xl animate-pulse space-y-6">
-          <div className="h-36 rounded-3xl bg-slate-200/70" />
-          <div className="h-16 rounded-2xl bg-slate-200/70" />
-          <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.3fr_1fr]">
-            <div className="h-96 rounded-3xl bg-slate-200/70" />
-            <div className="h-96 rounded-3xl bg-slate-200/70" />
+        // โครงรอโหลด: แถบตั๋ว → หัวส่วนผู้นำ → โพเดียม + อันดับ (ตรงกับหน้าตาจริง · ไม่มีแถวหัวหน้าที่มองเห็นแล้ว)
+        <div className="mx-auto max-w-6xl animate-pulse space-y-6 px-2 py-2 sm:px-4" aria-hidden>
+          <div className="h-16 rounded-card bg-line" />
+          <div className="flex items-center gap-2.5">
+            <div className="h-8 w-8 shrink-0 rounded-[10px] bg-line" />
+            <div className="h-5 w-44 max-w-full rounded-control bg-line" />
+          </div>
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.3fr_1fr]">
+            <div className="h-96 rounded-card bg-line" />
+            <div className="h-96 rounded-card bg-line" />
           </div>
         </div>
       ) : (

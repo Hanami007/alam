@@ -1,10 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Hand, Loader2, Search, Tag, X } from 'lucide-react';
+import { CheckCircle2, CircleAlert, Hand, Loader2, Search, Tag, X } from 'lucide-react';
+import { Badge, IconTile, buttonClass, cx, inputClass } from '@/components/ui/primitives';
 
 /**
- * แท็กคนในรูป — อยู่ใต้รูปในหน้าต่างดูรูปใหญ่ของคลังภาพเก่า (พื้นเข้ม)
+ * แท็กคนในรูป — อยู่ใต้รูปในหน้าต่างดูรูปใหญ่ของคลังภาพเก่า (พื้นเข้มทั้งสองโหมด = ข้อยกเว้นสื่อ)
+ * ข้อความที่วางบนแถบเข้มโดยตรงเป็นขาว ≥70% (คอนทราสต์ ≥4.5:1) · ชิป/ปุ่ม/ช่องค้นหาใช้ชิ้นส่วนระบบดีไซน์
+ * ซึ่งมีพื้นของตัวเอง (Badge / buttonClass / inputClass) จึงอ่านได้ทั้งสองโหมด
  * แท็กตัวเองขึ้นทันที แท็กเพื่อนต้องรอเจ้าตัวยอมรับ (ดู nas-tag.service)
  */
 
@@ -100,30 +103,37 @@ export function PhotoTagPanel({ path, currentUserId }: { path: string; currentUs
   const iAmTagged = tags.some((t) => t.userId === currentUserId);
 
   return (
-    <div className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-3.5 text-white">
+    <div className="mt-4 rounded-card bg-white/10 p-3 text-white sm:p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <Tag className="h-4 w-4 text-indigo-300" />
-        <span className="text-xs font-semibold text-slate-300">คนในรูป:</span>
+        <IconTile icon={Tag} tone="pink" size="sm" className="h-7! w-7! rounded-lg!" />
+        <span className="text-sm font-semibold text-white/90">คนในรูป:</span>
         {loading ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />
+          <Loader2 className="h-4 w-4 animate-spin text-white/70" aria-hidden />
         ) : tags.length === 0 ? (
-          <span className="text-xs text-slate-400">ยังไม่มีใครถูกแท็ก</span>
+          <span className="text-sm text-white/70">ยังไม่มีใครถูกแท็ก</span>
         ) : (
           tags.map((t) => (
-            <span
+            // ยืนยันแล้ว = ชิปปกติ · รอยืนยัน = ชิปเหลือง + คำว่า "(รอยืนยัน)" (ไม่ใช้สีอย่างเดียว)
+            <Badge
               key={t.id}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                t.status === 'accepted' ? 'bg-indigo-500/30 text-indigo-100' : 'border border-dashed border-amber-300/60 text-amber-200'
-              }`}
+              tone={t.status === 'accepted' ? 'neutral' : 'warning'}
+              className="min-h-7 font-semibold"
             >
               {t.name}
-              {t.status === 'pending' && <span className="font-normal opacity-80">(รอยืนยัน)</span>}
+              {t.status === 'pending' && <span className="font-normal">(รอยืนยัน)</span>}
               {t.canRemove && (
-                <button type="button" onClick={() => removeTag(t)} disabled={busy} title="ลบแท็ก" className="opacity-70 hover:opacity-100">
-                  <X className="h-3 w-3" />
+                <button
+                  type="button"
+                  onClick={() => removeTag(t)}
+                  disabled={busy}
+                  title="ลบแท็ก"
+                  aria-label="ลบแท็ก"
+                  className="-mr-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full opacity-80 transition-[background-color,opacity] hover:bg-fg/10 hover:opacity-100 disabled:opacity-50"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden />
                 </button>
               )}
-            </span>
+            </Badge>
           ))
         )}
       </div>
@@ -135,38 +145,43 @@ export function PhotoTagPanel({ path, currentUserId }: { path: string; currentUs
               type="button"
               disabled={busy}
               onClick={() => addTag()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-400 disabled:opacity-50"
+              className={buttonClass('primary', 'sm')}
             >
-              <Hand className="h-3.5 w-3.5" /> นี่คือฉัน
+              <Hand className="h-4 w-4" aria-hidden /> นี่คือฉัน
             </button>
           )}
           <button
             type="button"
             disabled={busy}
             onClick={() => setSearching((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/10 disabled:opacity-50"
+            aria-expanded={searching}
+            className={buttonClass('secondary', 'sm')}
           >
-            <Tag className="h-3.5 w-3.5" /> แท็กเพื่อน
+            <Tag className="h-4 w-4" aria-hidden /> แท็กเพื่อน
           </button>
+          <span className="text-xs text-white/80">เพื่อนกดยอมรับ รับ +5 แต้ม</span>
         </div>
       )}
 
       {searching && (
         <div className="mt-3">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" aria-hidden />
             <input
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="พิมพ์ชื่อ ชื่อเล่น หรือรหัสนักศึกษาของเพื่อน"
-              className="w-full rounded-xl border border-white/15 bg-slate-950/60 py-2 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+              aria-label="ค้นหาเพื่อนที่จะแท็ก"
+              className={cx(inputClass, 'pl-9')}
             />
           </div>
           {query.trim() && (
-            <ul className="mt-2 max-h-48 overflow-y-auto rounded-xl border border-white/10 bg-slate-950/80">
+            <ul className="mt-2 max-h-48 overflow-y-auto rounded-control border border-line bg-surface p-1 text-fg shadow-pop">
               {results.filter((r) => r.id !== currentUserId).length === 0 ? (
-                <li className="px-3 py-2.5 text-xs text-slate-400">ไม่พบสมาชิก</li>
+                <li className="flex items-center gap-2 px-3 py-2.5 text-sm text-fg-muted">
+                  <Search className="h-4 w-4 shrink-0" aria-hidden /> ไม่พบสมาชิก
+                </li>
               ) : (
                 results
                   .filter((r) => r.id !== currentUserId)
@@ -178,13 +193,13 @@ export function PhotoTagPanel({ path, currentUserId }: { path: string; currentUs
                           type="button"
                           disabled={busy || already}
                           onClick={() => addTag(r.id)}
-                          className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-white/10 disabled:opacity-50"
+                          className="flex min-h-10 w-full items-center justify-between gap-2 rounded-control px-3 py-2 text-left text-sm transition-colors enabled:hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                          <span className="truncate">
+                          <span className="min-w-0 font-medium">
                             {r.name}
                             {r.nickname ? ` (${r.nickname})` : ''}
                           </span>
-                          <span className="shrink-0 text-[11px] text-slate-400">{already ? 'แท็กแล้ว' : r.generation ?? ''}</span>
+                          <span className="shrink-0 text-xs text-fg-muted">{already ? 'แท็กแล้ว' : r.generation ?? ''}</span>
                         </button>
                       </li>
                     );
@@ -195,8 +210,16 @@ export function PhotoTagPanel({ path, currentUserId }: { path: string; currentUs
         </div>
       )}
 
+      {/* ผลลัพธ์: ขาวบนพื้นเข้ม + ไอคอนบอกสำเร็จ/ผิดพลาด (ไม่ใช้สีอย่างเดียว) */}
       {message && (
-        <p className={`mt-2 text-[11px] ${message.type === 'success' ? 'text-emerald-300' : 'text-rose-300'}`}>{message.text}</p>
+        <p className="mt-2 flex items-start gap-1.5 text-sm text-white">
+          {message.type === 'success' ? (
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          ) : (
+            <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          )}
+          <span>{message.text}</span>
+        </p>
       )}
     </div>
   );

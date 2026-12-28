@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, CheckCircle2, FileText, FileUp, Info, Loader2, Trash2, Upload } from 'lucide-react';
+import { Badge, IconTile, SectionHeader, buttonClass, cardClass, cx } from '@/components/ui/primitives';
 import { useAdminFeedback } from './admin-feedback';
 
 /**
@@ -142,15 +143,15 @@ export function RosterImport() {
   return (
     <div className="space-y-5">
       {/* วิธีใช้ */}
-      <section className="rounded-3xl border border-indigo-100 bg-indigo-50/60 p-5">
-        <div className="flex items-start gap-3">
-          <Info className="mt-0.5 h-5 w-5 shrink-0 text-indigo-500" />
-          <div className="space-y-2 text-sm text-slate-700">
-            <p className="font-bold text-slate-900">ไฟล์มาจากไหน</p>
-            <ol className="list-decimal space-y-1 pl-5 text-xs leading-relaxed">
+      <section className={cx(cardClass, 'p-4 sm:p-5')}>
+        <div className="flex items-start gap-2.5">
+          <IconTile icon={Info} tone="cyan" size="sm" />
+          <div className="min-w-0 space-y-2 pt-1 text-sm text-fg">
+            <h3 className="text-base font-semibold text-fg">ไฟล์มาจากไหน</h3>
+            <ol className="list-decimal space-y-1 pl-5 text-sm leading-relaxed">
               <li>
                 เปิด{' '}
-                <a href="https://edu.mju.ac.th/www/StudentList.aspx" target="_blank" rel="noopener noreferrer" className="font-bold text-indigo-600 underline">
+                <a href="https://edu.mju.ac.th/www/StudentList.aspx" target="_blank" rel="noopener noreferrer" className="font-medium text-link underline">
                   edu.mju.ac.th → รายชื่อนักศึกษา
                 </a>{' '}
                 เลือกคณะวิทยาศาสตร์ · สาขาวิทยาการคอมพิวเตอร์ 4 ปี · ปีที่เข้า แล้วกดแสดงรายชื่อ
@@ -158,9 +159,9 @@ export function RosterImport() {
               <li>เปิดไฟล์รายชื่อที่ได้ → กดพิมพ์ → เลือก &quot;บันทึกเป็น PDF&quot; (ปีละไฟล์)</li>
               <li>ลากไฟล์มาวางด้านล่าง (หลายไฟล์พร้อมกันได้) ตรวจตัวอย่าง แล้วกดบันทึก</li>
             </ol>
-            <p className="text-xs text-slate-500">
-              ไม่มีสถานะ หรือ &quot;11 : รักษาสภาพ&quot; = <b>ศิษย์ปัจจุบัน</b> · สถานะอื่นทั้งหมด (สำเร็จการศึกษา ลาออก พ้นสภาพ หมดสภาพ ฯลฯ) ={' '}
-              <b>ศิษย์เก่า</b> · ระบบเก็บรหัส ชื่อ และสถานะ — ชื่อใช้เทียบกับผู้สมัครในหน้าอนุมัติเท่านั้น (รายชื่อที่นำเข้าก่อนหน้านี้ยังไม่มีชื่อ นำเข้าใหม่ได้)
+            <p className="text-sm text-fg-muted">
+              ไม่มีสถานะ หรือ &quot;11 : รักษาสภาพ&quot; = <b className="font-semibold text-fg">ศิษย์ปัจจุบัน</b> · สถานะอื่นทั้งหมด (สำเร็จการศึกษา ลาออก พ้นสภาพ หมดสภาพ ฯลฯ) ={' '}
+              <b className="font-semibold text-fg">ศิษย์เก่า</b> · ระบบเก็บรหัส ชื่อ และสถานะ — ชื่อใช้เทียบกับผู้สมัครในหน้าอนุมัติเท่านั้น (รายชื่อที่นำเข้าก่อนหน้านี้ยังไม่มีชื่อ นำเข้าใหม่ได้)
             </p>
           </div>
         </div>
@@ -178,8 +179,8 @@ export function RosterImport() {
           setDragOver(false);
           if (!reading && e.dataTransfer.files.length) void readFiles(e.dataTransfer.files);
         }}
-        className={`rounded-3xl border-2 border-dashed p-8 text-center transition-colors ${
-          dragOver ? 'border-indigo-400 bg-indigo-50' : 'border-slate-200 bg-white'
+        className={`rounded-card border-2 border-dashed p-8 text-center transition-colors ${
+          dragOver ? 'border-primary bg-primary-soft' : 'border-control bg-surface'
         }`}
       >
         <input
@@ -194,20 +195,20 @@ export function RosterImport() {
           }}
         />
         {reading ? (
-          <p className="inline-flex items-center gap-2 text-sm font-bold text-indigo-600">
-            <Loader2 className="h-4 w-4 animate-spin" /> กำลังอ่าน {reading}…
+          <p className="inline-flex items-center gap-2 text-sm font-medium text-fg">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> กำลังอ่าน {reading}…
           </p>
         ) : (
           <>
-            <FileUp className="mx-auto h-9 w-9 text-indigo-400" />
-            <p className="mt-2 text-sm font-bold text-slate-800">ลากไฟล์ PDF รายชื่อมาวางที่นี่</p>
-            <p className="text-xs text-slate-500">หรือ</p>
+            <IconTile icon={FileUp} tone="cyan" size="lg" />
+            <p className="mt-3 text-sm font-medium text-fg">ลากไฟล์ PDF รายชื่อมาวางที่นี่</p>
+            <p className="text-sm text-fg-muted">หรือ</p>
             <button
               type="button"
               onClick={() => inputRef.current?.click()}
-              className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 cursor-pointer"
+              className={buttonClass('primary', 'md', 'mt-2 cursor-pointer')}
             >
-              <Upload className="h-3.5 w-3.5" /> เลือกไฟล์
+              <Upload className="h-4 w-4" aria-hidden /> เลือกไฟล์
             </button>
           </>
         )}
@@ -215,17 +216,17 @@ export function RosterImport() {
 
       {/* ตัวอย่างก่อนบันทึก */}
       {previews.length > 0 && (
-        <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5">
-          <h3 className="text-base font-bold text-slate-900">ตรวจก่อนบันทึก</h3>
-          <div className="grid gap-3 sm:grid-cols-2">
+        <section className={cx(cardClass, 'space-y-4 p-4 sm:p-5')}>
+          <SectionHeader title="ตรวจก่อนบันทึก" icon={FileText} tone="blue" />
+          <div className="divide-y divide-line">
             {previews.map((p) => (
-              <div key={p.key} className="rounded-2xl border border-slate-200 p-4">
+              <div key={p.key} className="py-3 first:pt-0 last:pb-0">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="flex items-center gap-1.5 truncate text-sm font-bold text-slate-900">
-                      <FileText className="h-4 w-4 shrink-0 text-slate-400" /> {p.fileName}
+                    <p className="flex min-w-0 items-start gap-1.5 text-sm font-medium text-fg">
+                      <FileText className="mt-0.5 h-4 w-4 shrink-0 text-fg-muted" aria-hidden /> <span className="min-w-0 break-words">{p.fileName}</span>
                     </p>
-                    <p className="mt-0.5 text-xs text-slate-500">
+                    <p className="mt-0.5 text-xs text-fg-muted">
                       ปีที่เข้า {p.entryYearBE ?? '—'} · {p.program ?? 'ไม่พบชื่อสาขา'}
                     </p>
                   </div>
@@ -233,24 +234,24 @@ export function RosterImport() {
                     type="button"
                     onClick={() => setPreviews((prev) => prev.filter((x) => x.key !== p.key))}
                     aria-label={`เอาไฟล์ ${p.fileName} ออก`}
-                    className="rounded-full p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-danger-soft hover:text-danger-fg cursor-pointer"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="h-4 w-4" aria-hidden />
                   </button>
                 </div>
-                <div className="mt-3 flex flex-wrap gap-2 text-xs font-bold">
-                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-700">ทั้งหมด {p.total}</span>
-                  <span className="rounded-full bg-teal-50 px-2.5 py-1 text-teal-700">ศิษย์ปัจจุบัน {p.studying}</span>
-                  <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-700">ศิษย์เก่า {p.alumni}</span>
-                  <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-indigo-700">เป็นสมาชิกแล้ว {p.matched}</span>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <Badge className="tabular-nums">ทั้งหมด {p.total}</Badge>
+                  <Badge className="tabular-nums">ศิษย์ปัจจุบัน {p.studying}</Badge>
+                  <Badge className="tabular-nums">ศิษย์เก่า {p.alumni}</Badge>
+                  <Badge tone="primary" className="tabular-nums">เป็นสมาชิกแล้ว {p.matched}</Badge>
                 </div>
                 {p.warnings.map((w) => (
-                  <p key={w} className="mt-2 flex items-start gap-1.5 text-xs font-bold text-amber-700">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {w}
+                  <p key={w} className="mt-2 flex items-start gap-1.5 text-sm text-warning-fg">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {w}
                   </p>
                 ))}
                 {p.notes.length > 0 && (
-                  <p className="mt-2 text-xs text-slate-500">
+                  <p className="mt-2 text-sm text-fg-muted">
                     หมายเหตุ: {p.notes.length} คน {p.notes[0].note} — นับเป็นศิษย์เก่าตามกติกา ({p.notes.map((n) => n.studentId).join(', ')})
                   </p>
                 )}
@@ -258,34 +259,34 @@ export function RosterImport() {
             ))}
           </div>
 
-          <div>
-            <p className="mb-2 text-sm font-bold text-slate-900">สมาชิกที่สถานะจะเปลี่ยน ({changes.length} คน)</p>
+          <div className="border-t border-line pt-4">
+            <p className="mb-2 text-sm font-semibold text-fg">สมาชิกที่สถานะจะเปลี่ยน ({changes.length} คน)</p>
             {changes.length === 0 ? (
-              <p className="rounded-2xl bg-slate-50 p-3 text-xs text-slate-500">สถานะสมาชิกทุกคนตรงกับรายชื่ออยู่แล้ว</p>
+              <p className="text-sm text-fg-muted">สถานะสมาชิกทุกคนตรงกับรายชื่ออยู่แล้ว</p>
             ) : (
-              <div className="max-h-72 overflow-y-auto rounded-2xl border border-slate-100">
-                <table className="w-full text-left text-xs">
-                  <thead className="sticky top-0 bg-slate-50 text-slate-500">
+              <div className="max-h-72 overflow-y-auto border-y border-line">
+                <table className="w-full text-left text-sm">
+                  <thead className="sticky top-0 bg-surface-2 text-xs text-fg-muted">
                     <tr>
-                      <th className="px-3 py-2 font-bold">สมาชิก</th>
-                      <th className="px-3 py-2 font-bold">รหัส</th>
-                      <th className="px-3 py-2 font-bold">เปลี่ยนเป็น</th>
-                      <th className="hidden px-3 py-2 font-bold sm:table-cell">สถานะในเอกสาร</th>
+                      <th className="px-3 py-2 font-medium">สมาชิก</th>
+                      <th className="px-3 py-2 font-medium">รหัส</th>
+                      <th className="px-3 py-2 font-medium">เปลี่ยนเป็น</th>
+                      <th className="hidden px-3 py-2 font-medium sm:table-cell">สถานะในเอกสาร</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-line">
                     {changes.map((c) => (
-                      <tr key={c.userId}>
-                        <td className="px-3 py-2 font-bold text-slate-800">{c.name}</td>
-                        <td className="px-3 py-2 text-slate-600">{c.studentId}</td>
+                      <tr key={c.userId} className="transition-colors hover:bg-surface-2">
+                        <td className="px-3 py-2 font-medium text-fg">{c.name}</td>
+                        <td className="px-3 py-2 tabular-nums text-fg-muted">{c.studentId}</td>
                         <td className="px-3 py-2">
-                          <span className="inline-flex items-center gap-1 text-slate-500">
+                          <span className="inline-flex items-center gap-1 text-fg-muted">
                             {c.from ? STATUS_LABEL[c.from] : '—'}
-                            <ArrowRight className="h-3 w-3" />
-                            <b className={c.to === 'alumni' ? 'text-amber-700' : 'text-teal-700'}>{STATUS_LABEL[c.to]}</b>
+                            <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                            <b className="font-semibold text-fg">{STATUS_LABEL[c.to]}</b>
                           </span>
                         </td>
-                        <td className="hidden px-3 py-2 text-slate-500 sm:table-cell">{c.statusText ?? 'ไม่มีสถานะ (กำลังเรียน)'}</td>
+                        <td className="hidden px-3 py-2 text-fg-muted sm:table-cell">{c.statusText ?? 'ไม่มีสถานะ (กำลังเรียน)'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -299,7 +300,7 @@ export function RosterImport() {
               type="button"
               onClick={() => setPreviews([])}
               disabled={saving}
-              className="rounded-full border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+              className={buttonClass('secondary', 'md', 'cursor-pointer')}
             >
               ล้างทั้งหมด
             </button>
@@ -307,9 +308,9 @@ export function RosterImport() {
               type="button"
               onClick={save}
               disabled={saving || merged.size === 0}
-              className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-5 py-2 text-xs font-bold text-white hover:bg-indigo-700 cursor-pointer disabled:opacity-50"
+              className={buttonClass('primary', 'md', 'cursor-pointer')}
             >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <CheckCircle2 className="h-4 w-4" aria-hidden />}
               บันทึกรายชื่อ {merged.size.toLocaleString()} คน
               {changes.length > 0 ? ` · เปลี่ยนสถานะ ${changes.length} คน` : ''}
             </button>
@@ -318,35 +319,35 @@ export function RosterImport() {
       )}
 
       {/* รายชื่อที่นำเข้าแล้ว */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-5">
-        <h3 className="text-base font-bold text-slate-900">รายชื่อที่นำเข้าแล้ว</h3>
-        <p className="mb-3 text-xs text-slate-500">
+      <section className={cx(cardClass, 'p-4 sm:p-5')}>
+        <SectionHeader title="รายชื่อที่นำเข้าแล้ว" icon={CheckCircle2} tone="emerald" />
+        <p className="mb-3 mt-2 text-sm text-fg-muted">
           ผู้สมัครที่รหัสอยู่ในรายชื่อจะได้สถานะตามรายชื่ออัตโนมัติ · ปีที่นำเข้าแล้วแต่ไม่พบรหัส จะขึ้นป้าย &quot;ไม่พบในรายชื่อทางการ&quot; ในหน้าอนุมัติสมาชิก
         </p>
         {years === null ? (
-          <p className="text-xs text-slate-400">กำลังโหลด…</p>
+          <p className="text-sm text-fg-muted">กำลังโหลด…</p>
         ) : years.length === 0 ? (
-          <p className="rounded-2xl bg-slate-50 p-3 text-xs text-slate-500">ยังไม่ได้นำเข้ารายชื่อ</p>
+          <p className="text-sm text-fg-muted">ยังไม่ได้นำเข้ารายชื่อ</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[420px] text-left text-xs">
-              <thead className="text-slate-500">
+            <table className="w-full min-w-[420px] text-left text-sm">
+              <thead className="bg-surface-2 text-xs text-fg-muted">
                 <tr>
-                  <th className="py-2 pr-3 font-bold">ปีที่เข้า</th>
-                  <th className="py-2 pr-3 font-bold">ทั้งหมด</th>
-                  <th className="py-2 pr-3 font-bold">ศิษย์ปัจจุบัน</th>
-                  <th className="py-2 pr-3 font-bold">ศิษย์เก่า</th>
-                  <th className="py-2 font-bold">นำเข้าล่าสุด</th>
+                  <th className="px-3 py-2 font-medium">ปีที่เข้า</th>
+                  <th className="px-3 py-2 font-medium">ทั้งหมด</th>
+                  <th className="px-3 py-2 font-medium">ศิษย์ปัจจุบัน</th>
+                  <th className="px-3 py-2 font-medium">ศิษย์เก่า</th>
+                  <th className="px-3 py-2 font-medium">นำเข้าล่าสุด</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-line">
                 {years.map((y) => (
-                  <tr key={String(y.entryYearBE)}>
-                    <td className="py-2 pr-3 font-bold text-slate-800">{y.entryYearBE ?? 'ไม่ระบุ'}</td>
-                    <td className="py-2 pr-3">{y.total}</td>
-                    <td className="py-2 pr-3 text-teal-700">{y.studying}</td>
-                    <td className="py-2 pr-3 text-amber-700">{y.alumni}</td>
-                    <td className="py-2 text-slate-500">
+                  <tr key={String(y.entryYearBE)} className="transition-colors hover:bg-surface-2">
+                    <td className="px-3 py-2 font-medium tabular-nums text-fg">{y.entryYearBE ?? 'ไม่ระบุ'}</td>
+                    <td className="px-3 py-2 tabular-nums text-fg">{y.total}</td>
+                    <td className="px-3 py-2 tabular-nums text-fg">{y.studying}</td>
+                    <td className="px-3 py-2 tabular-nums text-fg">{y.alumni}</td>
+                    <td className="px-3 py-2 text-fg-muted">
                       {new Date(y.importedAt).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}
                     </td>
                   </tr>

@@ -141,9 +141,23 @@ export default function ProfilePage() {
   return (
     <AppShell>
       {loading ? (
-        <div className="space-y-6 animate-pulse">
-          <div className="h-64 rounded-3xl bg-slate-200/70" />
-          <div className="h-48 rounded-3xl bg-slate-200/70" />
+        // โครงรอโหลด: การ์ดปก (แถบไล่สี + รูปซ้อนขอบ) → แถบแท็บ → การ์ดข้อมูล 2 ใบ (ตรงกับหน้าตาจริง · ไม่มีแถวหัวหน้าที่มองเห็นแล้ว)
+        <div className="mx-auto max-w-5xl space-y-6 animate-pulse" aria-hidden>
+          <div className="overflow-hidden rounded-card border border-line bg-surface">
+            <div className="h-24 bg-line sm:h-32" />
+            <div className="flex flex-col items-center gap-3 px-4 pb-5 sm:flex-row sm:items-end sm:gap-5 sm:px-6">
+              <div className="-mt-12 h-24 w-24 shrink-0 rounded-full bg-line ring-4 ring-surface sm:-mt-14 sm:h-28 sm:w-28" />
+              <div className="flex w-full flex-col items-center gap-2 sm:items-start sm:pb-1">
+                <div className="h-6 w-48 max-w-full rounded-control bg-line" />
+                <div className="h-5 w-36 max-w-full rounded-full bg-line" />
+              </div>
+            </div>
+          </div>
+          <div className="h-24 rounded-[22px] bg-line sm:h-[54px] sm:rounded-full" />
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="h-72 rounded-card bg-line" />
+            <div className="h-72 rounded-card bg-line" />
+          </div>
         </div>
       ) : (
         <ProfileCard

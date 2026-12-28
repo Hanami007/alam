@@ -6,6 +6,8 @@ import { ticketsFor, TICKET_LABEL, type HofCandidate, type HofMe, type VoteCateg
 /**
  * แถบ "สิทธิ์โหวตของคุณ" — ตั๋ว 2 ใบ (ในรุ่น/นอกรุ่น) ติดด้านบนจอตอนเลื่อน
  * ใช้ตั๋วแล้วพลิกเป็น "ใช้แล้ว" พร้อมชื่อคนที่โหวตให้ — ผู้ใช้ไม่ต้องอ่านกติกาก็รู้ว่าเหลือสิทธิ์อะไร
+ * ตั๋วที่ยังไม่ใช้ = พื้นไล่สีแบรนด์ (ตัวหนังสือขาวผ่านทุกจุด) · ใช้แล้ว = surface-2 + ตราปั๊ม "ใช้แล้ว" เอียงๆ
+ * รอยปรุ (.hof-ticket ใน globals.css) ระบายด้วย --notch = สีพื้นของแถบ (surface) จึงกลืนกับพื้นทั้งโหมดสว่างและมืด
  */
 export function HofTicketBar({
   me,
@@ -21,13 +23,21 @@ export function HofTicketBar({
   const left = cats.filter((c) => !me.votes[c]).length;
 
   return (
-    // top-[64px]: ใต้แถบหัวบนมือถือ (app-shell) · lg:pr-20: เว้นที่ให้ปุ่มแจ้งเตือนที่ลอยมุมขวาบน
-    <div className="sticky top-[64px] lg:top-3 z-20 flex items-center gap-3 rounded-[20px] border border-violet-100 bg-white/90 p-2.5 shadow-[0_6px_20px_-12px_rgba(76,29,149,.35)] backdrop-blur-xl sm:p-3 lg:pr-20">
-      <div className="hidden shrink-0 sm:block">
-        <p className="text-sm font-bold text-slate-800">สิทธิ์โหวตของคุณ</p>
-        <p className="text-xs text-slate-500">{left ? `เหลือ ${left} จาก ${cats.length} ใบ` : 'ใช้ครบแล้ว ขอบคุณ'}</p>
+    // top-[64px]: ใต้แถบหัวบนมือถือ (app-shell)
+    <div className="sticky top-[64px] z-20 flex items-center gap-3 rounded-card border border-line bg-surface p-2.5 shadow-card sm:p-3 lg:top-3">
+      <div className="hidden shrink-0 pl-1 sm:block">
+        <p className="text-sm font-semibold text-fg">สิทธิ์โหวตของคุณ</p>
+        <p className="text-xs text-fg-muted">
+          {left ? (
+            <>
+              เหลือ <b className="font-semibold text-fg">{left}</b> จาก {cats.length} ใบ
+            </>
+          ) : (
+            'ใช้ครบแล้ว ขอบคุณ'
+          )}
+        </p>
       </div>
-      <div className="flex min-w-0 flex-1 gap-2 sm:gap-2.5">
+      <div className="flex min-w-0 flex-1 gap-2 sm:gap-3">
         {cats.map((cat) => {
           const usedId = me.votes[cat];
           const usedName = usedId ? candidates.find((c) => c.id === usedId)?.name ?? 'ผู้ได้รับการเสนอชื่อ' : null;
@@ -47,28 +57,27 @@ export function HofTicketBar({
           return (
             <div
               key={cat}
-              className={`hof-ticket relative flex min-h-[52px] min-w-0 max-w-[320px] flex-1 items-stretch rounded-[14px] [--stub:38px] sm:min-h-[58px] sm:[--stub:52px] ${
-                usedName
-                  ? 'bg-slate-50 text-slate-700 ring-1 ring-inset ring-slate-200'
-                  : cat === 'same_generation'
-                    ? 'bg-gradient-to-r from-violet-600 to-indigo-500 text-white'
-                    : 'bg-gradient-to-r from-pink-500 to-amber-500 text-white'
+              className={`hof-ticket relative flex min-h-13 min-w-0 max-w-[340px] flex-1 items-stretch rounded-control [--notch:var(--surface)] [--stub:38px] sm:min-h-14 sm:[--stub:52px] ${
+                usedName ? 'bg-surface-2 text-fg' : 'bg-brand text-on-primary'
               } ${flipCategory === cat ? 'animate-hof-flip' : ''}`}
             >
               <div
                 className={`flex w-[38px] shrink-0 items-center justify-center border-r-2 border-dashed sm:w-[52px] ${
-                  usedName ? 'border-slate-300 opacity-60 grayscale' : 'border-white/55'
+                  usedName ? 'border-control/60 text-fg-muted' : 'border-white/50'
                 }`}
                 aria-hidden="true"
               >
                 <Ticket className="h-4 w-4 sm:h-5 sm:w-5" aria-hidden />
               </div>
-              <div className={`min-w-0 flex-1 px-2 py-1.5 sm:px-3 sm:py-2 ${usedName ? 'sm:pr-[72px]' : ''}`}>
-                <p className="truncate text-[12.5px] font-bold sm:text-[13.5px]">{title}</p>
-                <p className="truncate text-[11px] opacity-90 sm:text-xs">{sub}</p>
+              <div className={`flex min-w-0 flex-1 items-center px-2.5 py-2 sm:px-3 ${usedName ? 'sm:pr-[76px]' : ''}`}>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold">{title}</p>
+                  <p className={`text-xs ${usedName ? 'text-fg-muted' : ''}`}>{sub}</p>
+                </div>
               </div>
+              {/* ตราปั๊ม "ใช้แล้ว" เอียงๆ แบบตั๋วจริง (มือถือแคบ: ข้อความ "โหวตให้ …" บอกอยู่แล้ว) */}
               {usedName && (
-                <span className="absolute right-2.5 top-1/2 hidden -translate-y-1/2 -rotate-[10deg] rounded-md border-2 border-emerald-500 bg-white px-1.5 text-[11px] font-extrabold text-emerald-600 sm:block">
+                <span className="absolute right-2.5 top-1/2 hidden -translate-y-1/2 -rotate-[10deg] rounded-[6px] border-2 border-success bg-surface px-1.5 py-0.5 text-xs font-bold text-success-fg sm:block">
                   ใช้แล้ว
                 </span>
               )}

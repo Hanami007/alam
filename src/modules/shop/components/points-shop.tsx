@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Mali } from 'next/font/google';
 import {
   Album,
   ArrowUp,
@@ -25,7 +24,6 @@ import {
   Mailbox,
   Medal,
   PenLine,
-  Play,
   RefreshCw,
   Sparkles,
   Stamp,
@@ -41,14 +39,38 @@ import {
   X,
 } from 'lucide-react';
 import { notifyPointsUpdated } from '@/lib/events';
-import { GachaIcon, MyCardIcon, TitleTagIcon } from './mode-icons';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/components/ui/content-warning-modal';
+import {
+  Badge,
+  IconTile,
+  PageHeader,
+  RANK_MEDAL_TEXT,
+  SectionHeader,
+  buttonClass,
+  cardClass,
+  cardInteractiveClass,
+  cx,
+  inputClass,
+  type TileTone,
+} from '@/components/ui/primitives';
+import { GachaIcon, MyCardIcon, TitleTagIcon } from './mode-icons';
 import { RARITY_STYLE, type ShopOverview, type ShopQuote, type ShopSticker, type ShopTitle } from '../types';
-import { GACHA_TIMING, GachaMachine, GachaRevealDialog, GachaSoundToggle, type GachaPhase } from './gacha-machine';
+import {
+  GACHA_TIMING,
+  GachaMachine,
+  GachaMultiRevealDialog,
+  GachaRevealDialog,
+  GachaSoundToggle,
+  bestRarity,
+  type GachaDrawResult,
+  type GachaPhase,
+} from './gacha-machine';
 import {
   Avatar,
   Confetti,
+  RARITY_UI,
+  SHOP_BADGE,
   RarityFilter,
   ScrollTray,
   StickerAlbumDialog,
@@ -77,61 +99,36 @@ type SuccessResult = string | { message: string; link: ToastLink };
 /** เลเวลคิดจากแต้มสะสม (ตรงกับแถบเมนูและโปรไฟล์: 20 แต้มต่อเลเวล) */
 const POINTS_PER_LEVEL = 20;
 
-/** ฟอนต์ลายมือน่ารัก ใช้กับหัวข้อ/ตัวเลขแต้มในหน้านี้ */
-const cuteFont = Mali({ subsets: ['thai', 'latin'], weight: ['600', '700'], display: 'swap' });
+/** การ์ดชั้นเดียวของหน้านี้ (ตาม design system v2: พื้น surface ขอบ line มุม 16px เงานุ่ม) */
+const CARD = cardClass;
 
-/** ปุ่มสไตล์เกม: ขอบล่างหนาเป็นเงา 3D กดแล้วยุบลง */
-const GAME_BTN =
-  'inline-flex items-center justify-center gap-1.5 rounded-2xl font-extrabold transition-all cursor-pointer active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 ';
+/** ปุ่มรอง (secondary) แบบช่องในแคบลง px-3 — ปุ่มเปิดอัลบั้ม 2 ปุ่มวางคู่กันบนจอ 360px ได้ไม่ล้น */
+const ALBUM_BTN = buttonClass('secondary', 'sm', 'h-10 px-3! cursor-pointer');
 
-const BTN = {
-  amber: 'bg-amber-400 text-amber-950  hover:bg-amber-300 ',
-  violet: 'bg-violet-500 text-white  hover:bg-violet-400 ',
-  pink: 'bg-pink-500 text-white  hover:bg-pink-400 ',
-  mint: 'bg-emerald-400 text-emerald-950  hover:bg-emerald-300 ',
-  white: 'border-2 border-slate-200 bg-white text-slate-700  hover:bg-slate-50 ',
-};
+/** ป้ายราคาเหรียญทอง (พื้นทอง ตัวเข้ม on-warning 8.3:1 ทั้งสองโหมด) */
+const COIN_CHIP = 'inline-flex items-center gap-1 rounded-full bg-warning px-2 py-0.5 text-xs font-semibold tabular-nums text-on-warning';
 
-/** สีประจำโหมด: การ์ดของฉัน = เหลืองซันนี่, ฉายา = ม่วงองุ่น, ตู้กาชา = ชมพูบับเบิลกัม */
-const MODE: Record<Tab, { tileOn: string; tileOff: string; iconBg: string; chip: string; card: string }> = {
-  mycard: {
-    tileOn: 'border-amber-500 bg-amber-400 text-amber-950 ',
-    tileOff: 'border-amber-200 bg-white text-slate-700 ',
-    iconBg: 'bg-amber-100',
-    chip: 'bg-amber-100 text-amber-700',
-    card: 'rounded-[28px] border-2 border-amber-200 bg-white ',
-  },
-  titles: {
-    tileOn: 'border-violet-600 bg-violet-500 text-white ',
-    tileOff: 'border-violet-200 bg-white text-slate-700 ',
-    iconBg: 'bg-violet-100',
-    chip: 'bg-violet-100 text-violet-700',
-    card: 'rounded-[28px] border-2 border-violet-200 bg-white ',
-  },
-  stickers: {
-    tileOn: 'border-pink-600 bg-pink-500 text-white ',
-    tileOff: 'border-pink-200 bg-white text-slate-700 ',
-    iconBg: 'bg-pink-100',
-    chip: 'bg-pink-100 text-pink-700',
-    card: 'rounded-[28px] border-2 border-pink-200 bg-white ',
-  },
-};
+/**
+ * ปุ่มบนการ์ดกระเป๋าแต้ม (พื้นไล่สีแบรนด์): ปุ่มรอง = พื้นขาวโปร่ง ไม่มีขอบ · ปุ่มหลัก = พื้นขาว ตัวม่วง (#7C3AED บนขาว 5.7:1 ทั้งสองโหมด)
+ * มุมมน 12px เท่ากล่องไอคอนแต้มข้างๆ — เจ้าของเว็บไม่ชอบแคปซูลขอบขาวซ้อนวงกลมตกแต่ง ("กลมๆ มันดูออก" 28 ธ.ค. 2569)
+ */
+// จอ 320px: ไอคอนซ่อน + px-2 ให้ 3 ปุ่มอยู่บรรทัดเดียวโดยไม่ตัดคำ "วิธี/เล่น" (WALLET_ICON)
+const WALLET_BTN =
+  'inline-flex min-h-10 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 text-sm font-semibold transition-colors duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/40 min-[360px]:px-3.5 sm:flex-none';
+const WALLET_ICON = 'hidden h-4 w-4 shrink-0 min-[360px]:block';
+const WALLET_GHOST = cx(WALLET_BTN, 'bg-white/15 text-on-primary hover:bg-white/25');
+const WALLET_SOLID = cx(WALLET_BTN, 'bg-white text-primary shadow-sm hover:bg-white/90');
 
-/** เหรียญดาวเด่น 3 อันดับแรก (แปะมุมรูปบนการ์ดของฉัน) */
-const MEDALS = [
-  { tint: 'text-amber-500', ring: 'bg-yellow-300', chip: 'border-yellow-300 bg-yellow-100 text-yellow-800' },
-  { tint: 'text-slate-400', ring: 'bg-slate-200', chip: 'border-slate-300 bg-slate-100 text-slate-700' },
-  { tint: 'text-orange-700', ring: 'bg-orange-200', chip: 'border-orange-300 bg-orange-100 text-orange-800' },
-];
+/** ไอเดียฉายาให้กดใช้ (ไม่มีอีโมจินำหน้า — เจ้าของเว็บขอเอาอีโมจิตกแต่งออกทั้งหมด) */
 const TITLE_IDEAS = [
-  '😂 สายฮาประจำรุ่น',
-  '🌙 นกฮูกคืนส่งงาน',
-  '💻 สายโค้ดเทพ',
-  '📊 เจ้าแม่สไลด์',
-  '🍜 นักชิมประจำคณะ',
-  '🧭 สายเที่ยวไม่หยุด',
-  '☕ มนุษย์กาแฟ',
-  '🎤 นักร้องประจำคณะ',
+  'สายฮาประจำรุ่น',
+  'นกฮูกคืนส่งงาน',
+  'สายโค้ดเทพ',
+  'เจ้าแม่สไลด์',
+  'นักชิมประจำคณะ',
+  'สายเที่ยวไม่หยุด',
+  'มนุษย์กาแฟ',
+  'นักร้องประจำคณะ',
 ];
 
 async function postJson(url: string, body: unknown) {
@@ -221,27 +218,27 @@ export function PointsShop() {
 
   if (loadError && !data) {
     return (
-      <div className="mx-auto max-w-lg rounded-[28px] border border-rose-200 bg-rose-50 p-6 text-center">
-        <p className="text-sm font-bold text-rose-700">{loadError}</p>
-        <button onClick={load} className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-bold text-rose-600 cursor-pointer">
-          <RefreshCw className="h-3.5 w-3.5" /> ลองใหม่
+      <div className={`${CARD} mx-auto max-w-lg p-6 text-center`}>
+        <p className="text-sm font-medium text-danger-fg">{loadError}</p>
+        <button onClick={load} className={buttonClass('secondary', 'md', 'mt-4 cursor-pointer')}>
+          <RefreshCw className="h-4 w-4" aria-hidden /> ลองใหม่
         </button>
       </div>
     );
   }
   if (!data) {
     return (
-      <div className="space-y-4 animate-pulse">
-        <div className="h-12 w-64 rounded-2xl bg-amber-100/70" />
-        <div className="h-20 rounded-[26px] bg-amber-50" />
-        <div className="grid grid-cols-3 gap-3">
+      // โครงรอโหลด: การ์ดกระเป๋าแต้ม → การ์ดเลือกโหมด 3 ใบ → การ์ดเนื้อหา (ตรงกับหน้าตาจริง · ไม่มีแถวหัวหน้าที่มองเห็นแล้ว)
+      <div className="space-y-6 animate-pulse" aria-hidden>
+        <div className="h-[184px] rounded-card bg-line sm:h-[124px]" />
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="h-24 rounded-[24px] bg-slate-100" />
+            <div key={i} className="h-[112px] rounded-card bg-line sm:h-[92px]" />
           ))}
         </div>
         <div className="grid gap-4 md:grid-cols-2">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-44 rounded-[28px] bg-slate-100" />
+            <div key={i} className="h-44 rounded-card bg-line" />
           ))}
         </div>
       </div>
@@ -255,7 +252,7 @@ export function PointsShop() {
   const lastTx = data.history?.[0];
   const lastMeta = lastTx ? pointReasonMeta(lastTx.reason) : null;
 
-  // Art = ไอคอนวาดเองสไตล์น่ารัก (mode-icons.tsx)
+  // ไอคอนโหมด = ภาพวาดน่ารักชุดเดิม (mode-icons.tsx) — เจ้าของเว็บขอใช้ไอคอนเก่าแทนไอคอนสำเร็จรูป (28 ธ.ค. 2569)
   const tabs: { id: Tab; Art: (p: { className?: string }) => React.ReactElement; label: string; desc: string; price: number }[] = [
     {
       id: 'mycard',
@@ -295,7 +292,7 @@ export function PointsShop() {
       'เจ้าของลบได้ จ่ายเท่ามูลค่าฉายา · ลบแล้วตั้งซ้ำไม่ได้',
     ],
     stickers: [
-      `สุ่ม 1 ครั้ง = ${prices.stickerDraw} แต้ม`,
+      `สุ่ม 1 ครั้ง = ${prices.stickerDraw} แต้ม · สุ่ม 10 ครั้งรวด = ${prices.stickerDraw * 10} แต้ม (โอกาสเท่ากันทุกครั้ง)`,
       `R ${data.odds.common}% · SR ${data.odds.rare}% · SSR ${data.odds.legendary}%`,
       // ไม่เขียนว่า "ไม่เสียแต้ม" — ตอนแปะ/คอมเมนต์ไม่หักแต้มก็จริง แต่ต้องจ่ายแต้มสุ่มมาก่อน ผู้ใช้จะเข้าใจผิดว่าฟรี
       // ใช้แล้วหมดไป + ได้ซ้ำเก็บซ้อน (migration 053)
@@ -308,127 +305,104 @@ export function PointsShop() {
   };
 
   return (
-    <div
-      className="animate-slide-up space-y-5 rounded-[36px] p-3 sm:p-5"
-      style={{
-        // โทนเดียวกับหน้าหนังสือรุ่น: ม่วง → ชมพู → ฟ้า อ่อนๆ
-        background: 'linear-gradient(160deg, #F5F3FF 0%, #FDF2F8 50%, #F0F9FF 100%)',
-      }}
-    >
-      <header className="flex items-end justify-between gap-3 px-1">
-        <div>
-          <h1 className={`${cuteFont.className} flex items-center gap-2 text-2xl font-bold text-slate-900 sm:text-3xl`}>
-            <span className="inline-flex animate-shop-bob" aria-hidden>
-              <Coins className="h-6 w-6 text-amber-500 sm:h-7 sm:w-7" />
-            </span>
-            ละลายแต้ม
-          </h1>
-          <p className="mt-0.5 text-sm text-slate-500">เลือกโหมดแล้วเล่นได้เลย ใช้แต้มเติมความทรงจำในหนังสือรุ่น</p>
-        </div>
-      </header>
+    // fade-in (opacity อย่างเดียว) — ไม่ใช้ transform ที่ราก ไม่งั้น toast/dialog แบบ fixed จะยึดกล่องนี้แทนจอ
+    <div className="animate-fade-in space-y-6">
+      {/* h1 สำหรับโปรแกรมอ่านหน้าจอ (ไม่มีแถวหัวหน้าที่มองเห็น) */}
+      <PageHeader title="ละลายแต้ม" />
 
-      {/* ───── การ์ดผู้เล่น (ติดด้านบนตอนเลื่อน: มือถือ/แท็บเล็ตใต้แถบเมนู · จอใหญ่ชิดบน กว้างเต็มแถว) ───── */}
+      {/* ───── กระเป๋าแต้ม: การ์ดฮีโร่พื้นไล่สีแบรนด์ ตัวหนังสือขาว (ติดด้านบนตอนเลื่อน: แท็บเล็ตใต้แถบเมนู · จอใหญ่ชิดบน) ───── */}
       <section className="relative z-20 sm:sticky sm:top-[60px] lg:top-3" aria-label="กระเป๋าแต้ม">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-[26px] border-2 border-amber-200 bg-white px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <span
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 border-amber-300 bg-gradient-to-b from-yellow-200 to-amber-400 animate-shop-bob"
-              aria-hidden
-            >
-              {/* วงเหรียญเป็นสีทองอยู่แล้ว ใช้ทองเข้มให้ไอคอนยังมองเห็น */}
-              <Coins className="h-6 w-6 text-amber-800" />
-            </span>
-            <div className="relative">
-              <p className="text-xs font-bold text-amber-600">แต้มของฉัน</p>
-              <p key={wallet.balance} className={`${cuteFont.className} text-3xl font-bold leading-none tabular-nums text-slate-900 animate-shop-pop`}>
-                {wallet.balance}
-              </p>
-              {delta && (
-                <span
-                  key={delta.key}
-                  className={`absolute left-full top-3 ml-2 rounded-full px-2 py-0.5 text-sm font-extrabold animate-shop-float ${
-                    delta.value < 0 ? 'bg-rose-500 text-white' : 'bg-emerald-400 text-emerald-950'
-                  }`}
-                >
-                  {delta.value > 0 ? `+${delta.value}` : delta.value}
+        <div className="relative overflow-hidden rounded-card bg-brand px-4 py-4 text-on-primary shadow-glow-sm sm:px-6 sm:py-5">
+          <div className="relative flex flex-wrap items-center gap-x-8 gap-y-4">
+            <div className="flex items-center gap-3">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20" aria-hidden>
+                <Coins className="h-6 w-6" />
+              </span>
+              <div className="relative">
+                <p className="text-sm font-medium">แต้มของฉัน</p>
+                <p key={wallet.balance} className="mt-1 text-4xl font-bold leading-none tabular-nums animate-shop-pop">
+                  {wallet.balance}
+                </p>
+                {delta && (
+                  <span
+                    key={delta.key}
+                    className="absolute left-full top-6 ml-2 whitespace-nowrap rounded-full bg-white/20 px-2 py-0.5 text-xs font-semibold tabular-nums animate-shop-float"
+                  >
+                    {delta.value > 0 ? `+${delta.value}` : delta.value}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="min-w-[190px] flex-1 sm:max-w-sm">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 font-semibold">
+                  <Star className="h-3.5 w-3.5 fill-current" aria-hidden /> LV {level}
                 </span>
+                <span>อีก {POINTS_PER_LEVEL - (wallet.lifetime % POINTS_PER_LEVEL)} แต้ม เลเวลอัป</span>
+              </div>
+              {/* แถบเลเวล: เนื้อขาวบนรางขาวโปร่ง */}
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/25">
+                <div className="h-full rounded-full bg-white transition-all" style={{ width: `${Math.max(levelPct, 4)}%` }} />
+              </div>
+              {lastTx && lastMeta && (
+                <p className="mt-1.5 truncate text-xs">
+                  ล่าสุด: {lastMeta.icon} {lastMeta.label}{' '}
+                  <span className="font-semibold tabular-nums">{lastTx.points > 0 ? `+${lastTx.points}` : lastTx.points}</span>
+                </p>
               )}
             </div>
-          </div>
 
-          <div className="min-w-[170px] flex-1 sm:max-w-sm">
-            <div className="flex items-center justify-between gap-2 text-xs font-bold">
-              <span className="inline-flex items-center gap-1 rounded-full bg-violet-500 px-2 py-0.5 text-white">
-                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden /> LV {level}
-              </span>
-              <span className="text-slate-500">อีก {POINTS_PER_LEVEL - (wallet.lifetime % POINTS_PER_LEVEL)} แต้ม เลเวลอัป!</span>
+            {/* จอ 360px: gap-1.5 ให้ 3 ปุ่มอยู่บรรทัดเดียว ไม่ตัดคำ */}
+            <div className="flex w-full gap-1.5 sm:ml-auto sm:w-auto sm:gap-2">
+              <button onClick={() => setShowHistory(true)} className={WALLET_GHOST}>
+                <History className={WALLET_ICON} aria-hidden /> ประวัติ
+              </button>
+              <button onClick={() => setShowRules(true)} className={WALLET_GHOST}>
+                <CircleHelp className={WALLET_ICON} aria-hidden /> วิธีเล่น
+              </button>
+              {/* ปุ่มหลักของแถบนี้ = ไปเก็บแต้ม (ประวัติ/วิธีเล่น เป็นปุ่มรอง) */}
+              <Link href="/feed" className={WALLET_SOLID}>
+                <Target className={WALLET_ICON} aria-hidden /> เก็บแต้ม
+              </Link>
             </div>
-            <div className="mt-1.5 h-3 overflow-hidden rounded-full border-2 border-violet-100 bg-violet-50">
-              <div
-                className="h-full rounded-full transition-all"
-                style={{
-                  width: `${Math.max(levelPct, 4)}%`,
-                  background: 'repeating-linear-gradient(135deg, #A78BFA 0 8px, #F472B6 8px 16px)',
-                }}
-              />
-            </div>
-            {lastTx && lastMeta && (
-              <p className="mt-1 truncate text-xs text-slate-400">
-                ล่าสุด: {lastMeta.icon} {lastMeta.label}{' '}
-                <span className={lastTx.points >= 0 ? 'font-bold text-emerald-600' : 'font-bold text-rose-500'}>
-                  {lastTx.points > 0 ? `+${lastTx.points}` : lastTx.points}
-                </span>
-              </p>
-            )}
-          </div>
-
-          <div className="flex w-full gap-2 sm:ml-auto sm:w-auto">
-            <button onClick={() => setShowHistory(true)} className={`${GAME_BTN} ${BTN.white} flex-1 px-3.5 py-2 text-xs sm:flex-none`}>
-              <History className="h-3.5 w-3.5" aria-hidden /> ประวัติ
-            </button>
-            <button onClick={() => setShowRules(true)} className={`${GAME_BTN} ${BTN.white} flex-1 px-3.5 py-2 text-xs sm:flex-none`}>
-              <CircleHelp className="h-3.5 w-3.5" aria-hidden /> วิธีเล่น
-            </button>
-            <Link href="/feed" className={`${GAME_BTN} ${BTN.mint} flex-1 px-3.5 py-2 text-xs sm:flex-none`}>
-              <Target className="h-3.5 w-3.5" aria-hidden /> เก็บแต้ม
-            </Link>
           </div>
         </div>
       </section>
 
-      {/* ───── เลือกโหมด ───── */}
-      <nav className="grid grid-cols-3 gap-2.5 sm:gap-4" aria-label="เลือกโหมด">
+      {/* ───── เลือกโหมด: การ์ดกดได้ 3 ใบ — โหมดที่เล่นอยู่ = วงขอบสีแบรนด์ ───── */}
+      <nav className="grid grid-cols-3 gap-2 sm:gap-3" aria-label="เลือกโหมด">
         {tabs.map((t) => {
           const on = tab === t.id;
-          const theme = MODE[t.id];
           return (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
               aria-current={on ? 'page' : undefined}
-              className={`group relative flex flex-col items-center gap-1.5 rounded-[24px] border-2 p-3 text-center transition-all cursor-pointer sm:flex-row sm:gap-3 sm:p-4 sm:text-left ${
-                on ? `${theme.tileOn} -translate-y-1` : `${theme.tileOff} hover:-translate-y-0.5`
-              }`}
-            >
-              {on && (
-                <span aria-hidden className="absolute -top-2.5 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-slate-900 px-2 py-0.5 text-xs font-bold text-white sm:left-auto sm:right-3 sm:translate-x-0">
-                  <Play className="h-3.5 w-3.5 fill-current" /> กำลังเล่น
-                </span>
+              className={cx(
+                cardClass,
+                cardInteractiveClass,
+                'flex min-w-0 cursor-pointer flex-col items-center gap-2 p-3 text-center sm:flex-row sm:gap-3 sm:p-4 sm:text-left',
+                on && 'border-transparent ring-2 ring-primary'
               )}
+            >
               <span
-                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl transition-transform group-hover:scale-110 group-hover:-rotate-6 sm:h-14 sm:w-14 ${
-                  on ? 'bg-white/45' : theme.iconBg
-                }`}
                 aria-hidden
+                className={cx(
+                  'flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl transition-transform duration-200 sm:h-14 sm:w-14',
+                  on ? 'bg-primary-soft' : 'bg-surface-2',
+                )}
               >
                 <t.Art className="h-10 w-10 sm:h-12 sm:w-12" />
               </span>
-              <span className="min-w-0">
-                <span className={`${cuteFont.className} block text-base font-bold leading-tight sm:text-lg`}>{t.label}</span>
-                <span className={`hidden text-xs sm:block ${on ? 'opacity-90' : 'text-slate-400'}`}>{t.desc}</span>
+              <span className="min-w-0 flex-1">
+                <span className={cx('block text-sm font-semibold leading-tight sm:text-base', on ? 'text-primary-soft-fg' : 'text-fg')}>
+                  {t.label}
+                </span>
+                <span className="mt-0.5 hidden text-xs text-fg-muted sm:line-clamp-1">{t.desc}</span>
                 {t.price > 0 && (
-                  <span className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${on ? 'bg-white/30' : theme.chip}`}>
-                    <Coins className="h-3.5 w-3.5 text-amber-500" aria-hidden /> {t.price}
+                  <span className={cx(COIN_CHIP, 'mt-1.5')}>
+                    <Coins className="h-3.5 w-3.5" aria-hidden /> {t.price}
                   </span>
                 )}
               </span>
@@ -446,19 +420,17 @@ export function PointsShop() {
       {toast && (
         <div
           role="status"
-          className={`fixed inset-x-3 bottom-24 z-[70] mx-auto flex max-w-sm items-center gap-2.5 rounded-2xl border-2 bg-white px-4 py-3 text-sm font-bold animate-shop-pop lg:bottom-6 ${
-            toast.tone === 'success' ? 'border-emerald-300 text-emerald-800 ' : 'border-rose-300 text-rose-700 '
-          }`}
+          className="fixed inset-x-3 bottom-24 z-[70] mx-auto flex max-w-sm items-center gap-2.5 rounded-card border border-line bg-surface px-4 py-3 text-sm font-medium text-fg shadow-pop animate-shop-pop lg:bottom-6"
         >
           {toast.tone === 'success' ? (
-            <CircleCheck className="h-6 w-6 shrink-0" aria-hidden />
+            <CircleCheck className="h-5 w-5 shrink-0 text-success-fg" aria-hidden />
           ) : (
-            <CircleAlert className="h-6 w-6 shrink-0" aria-hidden />
+            <CircleAlert className="h-5 w-5 shrink-0 text-danger-fg" aria-hidden />
           )}
-          <span className="min-w-0 flex-1">
+          <span className="min-w-0 flex-1 break-words">
             {toast.message}
             {toast.link && (
-              <Link href={toast.link.href} className="mt-1 block text-xs font-extrabold text-pink-600 underline underline-offset-2">
+              <Link href={toast.link.href} className="mt-1 block text-sm font-medium text-link underline underline-offset-2">
                 {toast.link.label} →
               </Link>
             )}
@@ -504,9 +476,9 @@ interface SectionProps {
 /** แจ้งแต้มไม่พอ พร้อมทางไปเก็บแต้ม */
 function NotEnough({ need, have }: { need: number; have: number }) {
   return (
-    <p className="text-xs text-rose-500">
+    <p className="text-xs text-danger-fg">
       แต้มไม่พอ ขาดอีก {need - have} แต้ม ·{' '}
-      <Link href="/feed" className="font-bold underline underline-offset-2">
+      <Link href="/feed" className="font-medium underline underline-offset-2">
         ไปเก็บแต้ม
       </Link>
     </p>
@@ -527,11 +499,11 @@ function MyCardSection({ data, busy, run }: SectionProps) {
 
   if (!me) {
     return (
-      <div className="rounded-[28px] border-2 border-dashed border-amber-300 bg-white/80 p-10 text-center">
-        <IdCard className="mx-auto h-10 w-10 text-slate-300" strokeWidth={1.5} aria-hidden />
-        <p className={`${cuteFont.className} mt-2 text-xl font-bold text-slate-800`}>ยังไม่มีการ์ดในหนังสือรุ่น</p>
-        <p className="mt-1 text-sm text-slate-500">เขียนคำคมและเผยแพร่หนังสือรุ่นก่อน เพื่อนถึงจะส่งดาว ตั้งฉายา และแปะสติกเกอร์ให้คุณได้</p>
-        <Link href="/search" className={`${GAME_BTN} ${BTN.amber} mt-5 px-5 py-2.5 text-sm`}>
+      <div className={cx(CARD, 'p-8 text-center sm:p-10')}>
+        <IconTile icon={IdCard} tone="brand" size="lg" />
+        <p className="mt-3 text-lg font-bold text-fg">ยังไม่มีการ์ดในหนังสือรุ่น</p>
+        <p className="mt-1 text-sm text-fg-muted">เขียนคำคมและเผยแพร่หนังสือรุ่นก่อน เพื่อนถึงจะส่งดาว ตั้งฉายา และแปะสติกเกอร์ให้คุณได้</p>
+        <Link href="/search" className={buttonClass('primary', 'md', 'mt-5')}>
           <PenLine className="h-4 w-4" aria-hidden /> ไปเขียนคำคมในหนังสือรุ่น
         </Link>
       </div>
@@ -556,31 +528,35 @@ function MyCardSection({ data, busy, run }: SectionProps) {
       {/* การ์ดของฉัน (เว้นขอบให้สติกเกอร์ยื่นออกนอกกรอบได้) */}
       <div className="px-3 py-5 sm:px-8 xl:sticky xl:top-32">
         <div className="relative mx-auto w-full max-w-md">
-          <div className="relative space-y-4 rounded-[36px] border-2 border-amber-200 bg-white p-6 text-center sm:p-7">
+          {/* การ์ดเด่นของหน้า (มีได้ 1 ใบ): ขอบไล่สี */}
+          <div className="relative space-y-4 rounded-card border-brand p-6 text-center shadow-card sm:p-7">
             <QuoteCardBody quote={me} rank={rank} />
-            <p className="flex items-center justify-center gap-1 text-sm font-extrabold text-amber-600">
-              <Star className={`h-5 w-5 ${me.totalStars > 0 ? 'fill-amber-400 text-amber-400' : 'text-amber-300'}`} />
-              {me.totalStars} <span className="font-semibold text-slate-400">ดาว</span>
+            <p className="flex items-center justify-center gap-1 text-sm font-semibold text-fg">
+              <Star className={`h-5 w-5 ${me.totalStars > 0 ? 'fill-warning text-warning' : 'text-fg-muted'}`} aria-hidden />
+              {me.totalStars} <span className="font-normal text-fg-muted">ดาว</span>
             </p>
           </div>
-          <StickerScatter key={me.userId} pieces={me.placements} removal={removal} />
+          <StickerScatter key={me.userId} pieces={me.placements} removal={removal} closeCorner={false} />
         </div>
-        <p className="mt-6 text-center text-xs text-slate-400">ชี้ที่สติกเกอร์รอบการ์ดเพื่อดูว่าใครแปะ · ลบได้ {prices.stickerRemove} แต้ม</p>
+        <p className="mt-6 text-center text-xs text-fg-muted">แตะที่สติกเกอร์รอบการ์ดเพื่อดูว่าใครแปะ · ลบได้ {prices.stickerRemove} แต้ม</p>
       </div>
 
       <div className="space-y-5">
         {/* สรุปของที่ได้รับ */}
-        <section className={`${MODE.mycard.card} grid grid-cols-3 divide-x-2 divide-amber-100 p-4 text-center`}>
-          {[
-            { Icon: Star, tint: 'fill-amber-400 text-amber-400', n: me.totalStars, label: 'ดาวที่ได้รับ' },
-            { Icon: Tag, tint: 'text-violet-500', n: activeTitles, label: 'ฉายาติดตัว' },
-            { Icon: Sparkles, tint: 'text-pink-500', n: me.placements.length, label: 'สติกเกอร์' },
-          ].map((s) => (
-            <div key={s.label} className="px-2">
-              <p className={`${cuteFont.className} flex items-center justify-center gap-1.5 text-3xl font-bold tabular-nums text-slate-900`}>
-                <s.Icon className={`h-6 w-6 ${s.tint}`} aria-hidden /> {s.n}
+        <section className={cx(CARD, 'grid grid-cols-3 divide-x divide-line py-4 text-center')}>
+          {(
+            [
+              { Icon: Star, tone: 'amber', n: me.totalStars, label: 'ดาวที่ได้รับ' },
+              { Icon: Tag, tone: 'brand', n: activeTitles, label: 'ฉายาติดตัว' },
+              { Icon: Sparkles, tone: 'pink', n: me.placements.length, label: 'สติกเกอร์' },
+            ] satisfies { Icon: typeof Star; tone: TileTone; n: number; label: string }[]
+          ).map((s) => (
+            <div key={s.label} className="flex flex-col items-center gap-1.5 px-2">
+              <IconTile icon={s.Icon} tone={s.tone} size="sm" />
+              <p className="text-2xl font-bold leading-none tabular-nums">
+                <span className="text-gradient">{s.n}</span>
               </p>
-              <p className="text-xs font-bold text-slate-500">{s.label}</p>
+              <p className="text-xs font-medium text-fg-muted">{s.label}</p>
             </div>
           ))}
         </section>
@@ -597,37 +573,34 @@ function MyCardSection({ data, busy, run }: SectionProps) {
 /** ส่วนบนของการ์ดคำคม: รูป · เหรียญ · ป้ายรุ่น/อันดับ · ชื่อ · ฉายา · คำคม (ไม่มีข้อมูลที่ทำงาน) */
 function QuoteCardBody({ quote, rank }: { quote: ShopQuote; rank?: number }) {
   const titles = quote.titles.filter((t) => t.status === 'active').sort((a, b) => Number(b.isFeatured) - Number(a.isFeatured));
-  const medal = rank !== undefined && rank <= 3 ? MEDALS[rank - 1] : null;
+  // เหรียญอันดับ 1–3 = ไอคอนเหรียญสีทอง/เงิน/ทองแดง (แบบเดิม)
+  const medal = rank !== undefined && rank >= 1 && rank <= 3 ? { color: RANK_MEDAL_TEXT[rank - 1] } : null;
   return (
     <>
       <div className="relative mx-auto w-fit">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={quote.avatarUrl || DEFAULT_AVATAR} alt={quote.name} className="mx-auto h-32 w-32 rounded-3xl object-cover ring-4 ring-amber-100" />
+        <img src={quote.avatarUrl || DEFAULT_AVATAR} alt={quote.name} className="mx-auto h-32 w-32 rounded-card bg-surface-2 object-cover" />
         {medal && (
           <span
-            className={`absolute -right-3 -top-3 flex h-11 w-11 rotate-6 items-center justify-center rounded-full border-2 border-white ${medal.ring}`}
+            className={`absolute -right-3 -top-3 flex h-11 w-11 items-center justify-center rounded-full bg-surface shadow-card ${medal.color}`}
             title={`ดาวเด่นอันดับ ${rank}`}
             aria-hidden
           >
-            <Medal className={`h-6 w-6 ${medal.tint}`} />
+            <Medal className="h-6 w-6" aria-hidden />
           </span>
         )}
       </div>
 
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center justify-center gap-1.5">
-          {quote.generation && (
-            <span className="rounded-full border border-violet-200 bg-violet-100 px-2.5 py-0.5 text-xs font-extrabold text-violet-700">
-              {quote.generation}
-            </span>
-          )}
+          {quote.generation && <Badge tone="primary">{quote.generation}</Badge>}
           {medal && (
-            <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-extrabold ${medal.chip}`}>
-              <Trophy className="h-3.5 w-3.5" aria-hidden /> อันดับ {rank}
+            <span className={`${SHOP_BADGE} bg-surface-2 text-fg`}>
+              <Medal className={`h-3.5 w-3.5 ${medal.color}`} aria-hidden /> อันดับ {rank}
             </span>
           )}
         </div>
-        <h2 className={`${cuteFont.className} text-2xl font-bold text-slate-900`}>{quote.name}</h2>
+        <h2 className="break-words text-xl font-bold text-fg">{quote.name}</h2>
         {titles.length > 0 && (
           <div className="flex flex-wrap justify-center gap-1.5">
             {titles.map((t) => (
@@ -637,11 +610,11 @@ function QuoteCardBody({ quote, rank }: { quote: ShopQuote; rank?: number }) {
         )}
       </div>
 
-      <div className="rounded-2xl border border-amber-200/60 bg-amber-50/80 p-5">
-        <p className="text-3xl leading-none text-amber-400" aria-hidden>
-          “
+      <div className="rounded-control bg-surface-2 p-4">
+        <p className="text-4xl font-bold leading-none" aria-hidden>
+          <span className="text-gradient">“</span>
         </p>
-        <p className="text-base font-bold italic leading-relaxed text-amber-950">{quote.quote}</p>
+        <p className="break-words text-base font-medium italic leading-relaxed text-fg">{quote.quote}</p>
       </div>
     </>
   );
@@ -654,20 +627,18 @@ function MyTitles({ me, data, busy, run }: SectionProps & { me: ShopQuote }) {
   const [confirmRemoveId, setConfirmRemoveId] = useState<number | null>(null);
 
   return (
-    <section className={`${MODE.mycard.card} p-5`}>
-      <h3 className={`${cuteFont.className} flex items-center gap-1.5 text-lg font-bold text-slate-900`}>
-        <Sparkles className="h-4 w-4 text-violet-500" /> ฉายาของฉัน
-      </h3>
+    <section className={`${CARD} p-4 sm:p-5`}>
+      <SectionHeader title="ฉายาของฉัน" icon={Tag} tone="brand" />
       {me.titles.length === 0 ? (
-        <p className="mt-3 rounded-2xl bg-slate-50 py-5 text-center text-xs text-slate-500">ยังไม่มีใครตั้งฉายาให้คุณ</p>
+        <p className="mt-3 rounded-control bg-surface-2 py-5 text-center text-sm text-fg-muted">ยังไม่มีใครตั้งฉายาให้คุณ</p>
       ) : (
-        <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+        <ul className="mt-2 divide-y divide-line">
           {me.titles.map((t) => (
-            <li key={t.id} className={`rounded-2xl bg-white p-3 ring-2 ${t.isFeatured ? 'ring-violet-400' : 'ring-violet-100'}`}>
+            <li key={t.id} className="py-3 last:pb-0">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <TitleTag label={t.label} featured={t.isFeatured} />
-                  <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-400">
+                  <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
                     <VoterSlots voters={t.voters} needed={needed} size={20} />
                     {t.status === 'active' ? 'ติดตัวแล้ว' : 'รอเสียง'} · ตั้งโดย {t.createdByName ?? 'ผู้ใช้ที่ลบบัญชีแล้ว'}
                   </p>
@@ -680,9 +651,11 @@ function MyTitles({ me, data, busy, run }: SectionProps & { me: ShopQuote }) {
                         t.isFeatured ? 'เลิกโชว์ฉายาแล้ว' : `โชว์ "${t.label}" เป็นฉายาหลักแล้ว`
                       )
                     }
-                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold cursor-pointer ${
-                      t.isFeatured ? 'bg-violet-500 text-white' : 'bg-violet-50 text-violet-700 hover:bg-violet-100'
-                    }`}
+                    className={
+                      t.isFeatured
+                        ? 'inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full bg-primary-soft px-3.5 text-sm font-semibold text-primary-soft-fg transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50'
+                        : buttonClass('secondary', 'sm', 'shrink-0 cursor-pointer')
+                    }
                   >
                     {t.isFeatured ? (
                       <>
@@ -695,29 +668,29 @@ function MyTitles({ me, data, busy, run }: SectionProps & { me: ShopQuote }) {
                 )}
               </div>
               {confirmRemoveId === t.id ? (
-                <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl bg-rose-50 px-2.5 py-1.5 text-xs">
-                  <span className="font-semibold text-rose-700">ลบออกใช้ {t.value} แต้ม?</span>
+                <div className="mt-2 flex flex-wrap items-center gap-2 rounded-control bg-danger-soft px-3 py-2 text-sm">
+                  <span className="font-medium text-danger-fg">ลบออกใช้ {t.value} แต้ม?</span>
+                  <button onClick={() => setConfirmRemoveId(null)} className={buttonClass('secondary', 'sm', 'cursor-pointer')}>
+                    ยกเลิก
+                  </button>
                   <button
                     disabled={busy !== null || wallet.balance < t.value}
                     onClick={async () => {
                       await run(`remove-${t.id}`, '/api/shop/title', { action: 'remove', titleId: t.id }, (r) => `ลบฉายา "${t.label}" แล้ว (ใช้ ${r.cost} แต้ม)`);
                       setConfirmRemoveId(null);
                     }}
-                    className="rounded-full bg-rose-600 px-2.5 py-0.5 font-bold text-white disabled:opacity-40 cursor-pointer"
+                    className={buttonClass('danger', 'sm', 'cursor-pointer')}
                   >
                     ลบ
                   </button>
-                  <button onClick={() => setConfirmRemoveId(null)} className="font-semibold text-slate-500 cursor-pointer">
-                    ยกเลิก
-                  </button>
-                  {wallet.balance < t.value && <span className="w-full text-rose-500">แต้มไม่พอ (มี {wallet.balance})</span>}
+                  {wallet.balance < t.value && <span className="w-full text-xs text-danger-fg">แต้มไม่พอ (มี {wallet.balance})</span>}
                 </div>
               ) : (
                 <button
                   onClick={() => setConfirmRemoveId(t.id)}
-                  className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-rose-500 cursor-pointer"
+                  className="mt-1 inline-flex min-h-8 items-center gap-1 text-xs font-medium text-fg-muted transition-colors hover:text-danger-fg cursor-pointer"
                 >
-                  <Trash2 className="h-3 w-3" /> ไม่ชอบ? ลบออก ({t.value} แต้ม)
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden /> ไม่ชอบ? ลบออก ({t.value} แต้ม)
                 </button>
               )}
             </li>
@@ -743,49 +716,48 @@ function MyStickers({ me, removal }: { me: ShopQuote; removal: StickerRemoval })
   }
 
   return (
-    <section className={`${MODE.mycard.card} p-5`}>
-      <h3 className={`${cuteFont.className} flex items-center gap-1.5 text-lg font-bold text-slate-900`}>
-        <Sparkles className="h-5 w-5 text-pink-500" aria-hidden /> สติกเกอร์จากเพื่อน
-      </h3>
-      <p className="text-xs text-slate-500">
+    <section className={`${CARD} p-4 sm:p-5`}>
+      <SectionHeader title="สติกเกอร์จากเพื่อน" icon={Sparkles} tone="pink" />
+      <p className="mt-1.5 text-xs text-fg-muted">
         ลบได้ชิ้นละ {removal.cost} แต้ม (คืนให้คนแปะ {removal.refund} แต้ม)
       </p>
       {me.placements.length === 0 ? (
-        <p className="mt-3 rounded-2xl bg-slate-50 py-5 text-center text-xs text-slate-500">ยังไม่มีใครแปะสติกเกอร์ให้คุณ</p>
+        <p className="mt-3 rounded-control bg-surface-2 py-5 text-center text-sm text-fg-muted">ยังไม่มีใครแปะสติกเกอร์ให้คุณ</p>
       ) : (
-        // โชว์ 3 แถว (การ์ดสูง 81px × 3 + ช่องว่าง 8px × 2 + ขอบ) ที่เหลือเลื่อนดูในกล่อง
-        <ul className="mt-3 grid max-h-[268px] gap-2 overflow-y-auto overscroll-contain p-0.5 pr-1.5 sm:grid-cols-2">
+        // โชว์ราว 3 แถว ที่เหลือเลื่อนดูในกล่อง
+        <ul className="mt-3 grid max-h-[268px] gap-2 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-2">
           {me.placements.map((p) => (
-            <li key={p.placementId} className="flex items-center gap-3 rounded-2xl bg-white p-2.5 ring-2 ring-amber-100">
-              <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 ${RARITY_STYLE[p.rarity].frame}`}>
+            <li key={p.placementId} className="flex items-center gap-3 rounded-control bg-surface-2 p-2.5">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-control bg-surface">
                 <StickerFace sticker={p} size={36} />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold text-slate-800">
-                  {p.name} <span className={`ml-1 rounded-full px-1.5 text-xs font-bold ${RARITY_STYLE[p.rarity].badge}`}>{RARITY_STYLE[p.rarity].label}</span>
+                <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                  <span className="break-words text-sm font-medium text-fg">{p.name}</span>
+                  <span className={RARITY_UI[p.rarity].badge}>{RARITY_STYLE[p.rarity].label}</span>
                 </p>
-                <p className="truncate text-xs text-slate-400">แปะโดย {p.fromName ?? 'ผู้ใช้ที่ลบบัญชีแล้ว'}</p>
+                <p className="break-words text-xs text-fg-muted">แปะโดย {p.fromName ?? 'ผู้ใช้ที่ลบบัญชีแล้ว'}</p>
                 {confirmId === p.placementId ? (
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="font-semibold text-rose-700">ลบใช้ {removal.cost} แต้ม?</span>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className="font-medium text-danger-fg">ลบใช้ {removal.cost} แต้ม?</span>
+                    <button onClick={() => setConfirmId(null)} className={buttonClass('secondary', 'sm', 'cursor-pointer')}>
+                      ยกเลิก
+                    </button>
                     <button
                       disabled={!removal.canAfford || removingId !== null}
                       onClick={() => remove(p.placementId)}
-                      className="rounded-full bg-rose-600 px-2.5 py-0.5 font-bold text-white disabled:opacity-40 cursor-pointer"
+                      className={buttonClass('danger', 'sm', 'cursor-pointer')}
                     >
                       {removingId === p.placementId ? 'กำลังลบ…' : 'ลบ'}
                     </button>
-                    <button onClick={() => setConfirmId(null)} className="font-semibold text-slate-500 cursor-pointer">
-                      ยกเลิก
-                    </button>
-                    {!removal.canAfford && <span className="w-full text-rose-500">แต้มไม่พอ</span>}
+                    {!removal.canAfford && <span className="w-full text-danger-fg">แต้มไม่พอ</span>}
                   </div>
                 ) : (
                   <button
                     onClick={() => setConfirmId(p.placementId)}
-                    className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-rose-500 cursor-pointer"
+                    className="mt-0.5 inline-flex min-h-8 items-center gap-1 text-xs font-medium text-fg-muted transition-colors hover:text-danger-fg cursor-pointer"
                   >
-                    <Trash2 className="h-3 w-3" /> ลบออก · <Coins className="h-3.5 w-3.5 text-amber-500" aria-hidden />
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden /> ลบออก · <Coins className="h-3.5 w-3.5" aria-hidden />
                     {removal.cost}
                   </button>
                 )}
@@ -812,58 +784,45 @@ function VoterSlots({ voters, needed, size = 26 }: { voters: ShopTitle['voters']
             src={v.avatarUrl || DEFAULT_AVATAR}
             alt=""
             title={v.name}
-            className={`rounded-full border-2 border-white object-cover ring-1 ring-violet-200 ${i > 0 ? '-ml-1.5' : ''}`}
+            className={`shrink-0 rounded-full border-2 border-surface bg-surface-2 object-cover ${i > 0 ? '-ml-1.5' : ''}`}
             style={{ width: size, height: size }}
           />
         ) : (
           <span
             key={`empty-${i}`}
-            className={`flex items-center justify-center rounded-full border-2 border-dashed border-violet-200 bg-violet-50 text-xs font-bold text-violet-300 ${i > 0 ? '-ml-1.5' : ''}`}
+            className={`flex shrink-0 items-center justify-center rounded-full border-2 border-dashed border-control bg-surface-2 text-xs font-medium text-fg-muted ${i > 0 ? '-ml-1.5' : ''}`}
             style={{ width: size, height: size }}
           >
             ?
           </span>
         );
       })}
-      {extra > 0 && <span className="ml-1 text-xs font-bold text-violet-600">+{extra}</span>}
+      {extra > 0 && <span className="ml-1 text-xs font-semibold text-fg-muted">+{extra}</span>}
     </span>
   );
 }
 
 function StepBadge({ n, label, done }: { n: number; label: string; done: boolean }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 text-xs font-bold ${done ? 'text-emerald-600' : 'text-slate-400'}`}>
+    <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${done ? 'text-success-fg' : 'text-fg-muted'}`}>
       <span
-        className={`flex h-5 w-5 items-center justify-center rounded-full text-xs ${
-          done ? 'bg-emerald-500 text-white' : 'bg-slate-100 text-slate-400'
+        className={`flex h-5 w-5 items-center justify-center rounded-full text-xs font-semibold ${
+          done ? 'bg-success text-white' : 'bg-primary-soft text-primary-soft-fg'
         }`}
       >
-        {done ? <Check className="h-3 w-3" /> : n}
+        {done ? <Check className="h-3 w-3" aria-hidden /> : n}
       </span>
       {label}
     </span>
   );
 }
 
-/** คำสำหรับปุ่ม 🎲 สุ่มไอเดียฉายา (หน้า + หลัง) */
+/** คำสำหรับปุ่มสุ่มไอเดียฉายา (หน้า + หลัง) — ไม่มีอีโมจินำหน้า */
 const IDEA_FRONT = ['สาย', 'เทพ', 'เจ้าแม่', 'ราชา', 'มนุษย์', 'เซียน', 'นักล่า', 'ตัวตึง', 'ขุนพล', 'จอมยุทธ์'];
-const IDEA_BACK = [
-  { w: 'โค้ด', e: '💻' },
-  { w: 'สไลด์', e: '📊' },
-  { w: 'กาแฟ', e: '☕' },
-  { w: 'ส่งงานตีสาม', e: '🌙' },
-  { w: 'ชาบู', e: '🍲' },
-  { w: 'แคปชั่น', e: '✍️' },
-  { w: 'เกมมือถือ', e: '🎮' },
-  { w: 'ประชุม', e: '🗣️' },
-  { w: 'แก้บั๊ก', e: '🐞' },
-  { w: 'ถ่ายรูป', e: '📸' },
-  { w: 'ขนมหวาน', e: '🍰' },
-  { w: 'นอนดึก', e: '🦉' },
-];
+const IDEA_BACK = ['โค้ด', 'สไลด์', 'กาแฟ', 'ส่งงานตีสาม', 'ชาบู', 'แคปชั่น', 'เกมมือถือ', 'ประชุม', 'แก้บั๊ก', 'ถ่ายรูป', 'ขนมหวาน', 'นอนดึก'];
 function randomIdea() {
   const back = IDEA_BACK[Math.floor(Math.random() * IDEA_BACK.length)];
-  return `${back.e} ${IDEA_FRONT[Math.floor(Math.random() * IDEA_FRONT.length)]}${back.w}`;
+  return `${IDEA_FRONT[Math.floor(Math.random() * IDEA_FRONT.length)]}${back}`;
 }
 
 /* ───────────────────────── ส่วนที่ 2 · ตั้งฉายา (เครื่องปั๊ม + ปัดการ์ดโหวต) ───────────────────────── */
@@ -927,7 +886,7 @@ function TitlesSection({ data, busy, run }: SectionProps) {
     }
   }
 
-  /** 🎲 หมุนคำแบบสล็อตสั้นๆ แล้วหยุดที่ไอเดียสุดท้าย */
+  /** หมุนคำแบบสล็อตสั้นๆ แล้วหยุดที่ไอเดียสุดท้าย */
   function rollIdea() {
     if (rolling) return;
     setRolling(true);
@@ -945,9 +904,9 @@ function TitlesSection({ data, busy, run }: SectionProps) {
     <button
       disabled={busy !== null || wallet.balance < prices.titleAgree}
       onClick={() => agree(t)}
-      className={`${GAME_BTN} ${BTN.violet} px-3 py-1 text-xs`}
+      className={buttonClass('primary', 'sm', 'shrink-0 cursor-pointer')}
     >
-      {busy === `agree-${t.id}` ? <Loader2 className="h-3 w-3 animate-spin" /> : <ThumbsUp className="h-3.5 w-3.5" aria-hidden />} เห็นด้วย · {prices.titleAgree}
+      {busy === `agree-${t.id}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <ThumbsUp className="h-3.5 w-3.5" aria-hidden />} เห็นด้วย · {prices.titleAgree}
     </button>
   );
 
@@ -960,17 +919,15 @@ function TitlesSection({ data, busy, run }: SectionProps) {
           friendName={celebrate.q.name}
           avatarUrl={celebrate.q.avatarUrl}
           voters={celebrate.voters}
-          titleClassName={cuteFont.className}
+          titleClassName=""
           onClose={closeCelebrate}
         />
       )}
 
       {/* ───── เครื่องปั๊มฉายา ───── */}
-      <section id="title-stamp-machine" className={`${MODE.titles.card} min-w-0 scroll-mt-32 space-y-4 p-5`}>
+      <section id="title-stamp-machine" className={`${CARD} min-w-0 scroll-mt-32 space-y-4 p-4 sm:p-5`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className={`${cuteFont.className} flex items-center gap-1.5 text-lg font-bold text-slate-900`}>
-            <Tag className="h-5 w-5 text-violet-500" aria-hidden /> เครื่องปั๊มฉายา
-          </h2>
+          <SectionHeader as="h2" title="เครื่องปั๊มฉายา" icon={Stamp} tone="brand" />
           <div className="flex flex-wrap items-center gap-3">
             <StepBadge n={1} label="เลือกเพื่อน" done={Boolean(friend)} />
             <StepBadge n={2} label="ตั้งฉายา" done={Boolean(friend && label.trim())} />
@@ -992,10 +949,10 @@ function TitlesSection({ data, busy, run }: SectionProps) {
                   needed={needed}
                   action={(t) =>
                     t.createdByMe ? (
-                      <span className="text-xs font-semibold text-slate-400">คุณตั้ง</span>
+                      <span className="text-xs font-medium text-fg-muted">คุณตั้ง</span>
                     ) : t.votedByMe ? (
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-violet-500">
-                        <Check className="h-3 w-3" /> เห็นด้วยแล้ว
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-success-fg">
+                        <Check className="h-3.5 w-3.5" aria-hidden /> เห็นด้วยแล้ว
                       </span>
                     ) : (
                       agreeButton(t)
@@ -1005,16 +962,18 @@ function TitlesSection({ data, busy, run }: SectionProps) {
               )}
 
               <div>
-                <p className="mb-1.5 flex items-center gap-1 text-xs font-bold text-slate-500">
-                  <Wand2 className="h-3.5 w-3.5 text-violet-500" /> ไอเดียฉายา กดเพื่อใช้ได้เลย
+                <p className="mb-1.5 flex items-center gap-1 text-xs font-medium text-fg-muted">
+                  <Wand2 className="h-3.5 w-3.5" aria-hidden /> ไอเดียฉายา กดเพื่อใช้ได้เลย
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {TITLE_IDEAS.map((idea) => (
                     <button
                       key={idea}
                       onClick={() => setLabel(idea)}
-                      className={`rounded-full border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                        label === idea ? 'border-violet-400 bg-violet-50 text-violet-700' : 'border-slate-200 bg-white text-slate-600 hover:border-violet-200'
+                      className={`inline-flex min-h-8 items-center rounded-full border px-3 text-sm font-medium transition-[background-color,box-shadow,color] cursor-pointer ${
+                        label === idea
+                          ? 'border-transparent bg-brand text-on-primary shadow-glow-sm'
+                          : 'border-line bg-surface text-fg-muted hover:bg-surface-2 hover:text-fg'
                       }`}
                     >
                       {idea}
@@ -1030,14 +989,14 @@ function TitlesSection({ data, busy, run }: SectionProps) {
                   onChange={(e) => setLabel(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && create()}
                   placeholder="พิมพ์ฉายาเอง (ไม่เกิน 30 ตัว)"
-                  className="min-w-0 flex-1 rounded-2xl border border-slate-200 bg-white px-3.5 py-2 text-sm focus:border-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-100"
+                  className={`${inputClass} min-w-0 flex-1`}
                 />
                 <button
                   onClick={rollIdea}
                   disabled={rolling}
                   title="สุ่มไอเดียฉายา"
                   aria-label="สุ่มไอเดียฉายา"
-                  className={`${GAME_BTN} ${BTN.white} shrink-0 px-3 py-2 text-base`}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-control bg-surface text-fg transition-colors hover:bg-surface-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Dices className={`h-4 w-4 ${rolling ? 'animate-spin' : ''}`} aria-hidden />
                 </button>
@@ -1045,13 +1004,13 @@ function TitlesSection({ data, busy, run }: SectionProps) {
               <button
                 onClick={create}
                 disabled={!label.trim() || busy !== null || wallet.balance < prices.titleCreate}
-                className={`${GAME_BTN} ${BTN.violet} w-full py-2.5 text-sm`}
+                className={buttonClass('primary', 'md', 'w-full cursor-pointer')}
               >
                 {busy === 'create-title' ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                 ) : (
                   <>
-                    <Stamp className="h-4 w-4" aria-hidden /> ปั๊ม! · <Coins className="h-4 w-4 text-amber-500" aria-hidden />
+                    <Stamp className="h-4 w-4" aria-hidden /> ปั๊ม! · <Coins className="h-4 w-4" aria-hidden />
                     {prices.titleCreate}
                   </>
                 )}
@@ -1060,21 +1019,19 @@ function TitlesSection({ data, busy, run }: SectionProps) {
             </div>
           </div>
         ) : (
-          <p className="flex items-center justify-center gap-1 rounded-2xl border border-dashed border-violet-200 bg-white/70 py-4 text-center text-xs text-slate-500">
-            <ArrowUp className="h-3.5 w-3.5" aria-hidden /> เลือกเพื่อนด้านบนก่อน แล้วค่อยปั๊มฉายา
+          <p className="flex items-center justify-center gap-1 rounded-control bg-surface-2 px-3 py-4 text-center text-sm text-fg-muted">
+            <ArrowUp className="h-4 w-4 shrink-0" aria-hidden /> เลือกเพื่อนด้านบนก่อน แล้วค่อยปั๊มฉายา
           </p>
         )}
       </section>
 
       {/* ───── ปัดการ์ดโหวตฉายา ───── */}
-      <section className={`${MODE.titles.card} min-w-0 p-5`}>
+      <section className={`${CARD} min-w-0 p-4 sm:p-5`}>
         <TitleSwipeDeck
           heading={
             <>
-              <h2 className={`${cuteFont.className} flex items-center gap-1.5 text-lg font-bold text-slate-900`}>
-                <Layers className="h-5 w-5 text-violet-500" aria-hidden /> ปัดการ์ดโหวตฉายา
-              </h2>
-              <p className="text-xs text-slate-500">
+              <SectionHeader as="h2" title="ปัดการ์ดโหวตฉายา" icon={Layers} tone="blue" />
+              <p className="mt-1.5 text-xs text-fg-muted">
                 ปัดขวา = เห็นด้วย ({prices.titleAgree} แต้ม) · ปัดซ้าย = ข้าม · เสียงที่ {needed} ทำให้ฉายาติดตัว
               </p>
             </>
@@ -1099,13 +1056,13 @@ function TitlesSection({ data, busy, run }: SectionProps) {
 function StampPreview({ friend, label, stamp }: { friend: ShopQuote; label: string; stamp: { key: number; label: string } | null }) {
   const active = friend.titles.filter((t) => t.status === 'active').sort((a, b) => Number(b.isFeatured) - Number(a.isFeatured));
   return (
-    <div className="relative overflow-hidden rounded-[24px] border-2 border-violet-100 bg-gradient-to-b from-violet-50 via-white to-pink-50/60 p-4 text-center">
-      <p className="text-xs font-bold text-violet-400">ตัวอย่างบนการ์ด</p>
+    <div className="relative overflow-hidden rounded-control bg-surface-2 p-4 text-center">
+      <p className="text-xs font-medium text-fg-muted">ตัวอย่างบนการ์ด</p>
       <div className="mt-2 flex justify-center">
         <Avatar src={friend.avatarUrl} name={friend.name} size={72} />
       </div>
-      <p className={`${cuteFont.className} mt-2 text-lg font-bold text-slate-900`}>{friend.name}</p>
-      {friend.generation && <p className="text-xs text-slate-400">{friend.generation}</p>}
+      <p className="mt-2 break-words text-lg font-semibold text-fg">{friend.name}</p>
+      {friend.generation && <p className="text-xs text-fg-muted">{friend.generation}</p>}
 
       <div className="mt-2 flex min-h-[28px] flex-wrap justify-center gap-1.5">
         {active.slice(0, 2).map((t) => (
@@ -1117,18 +1074,18 @@ function StampPreview({ friend, label, stamp }: { friend: ShopQuote; label: stri
           <TitleTag label="ฉายาใหม่…" size="md" placeholder />
         )}
       </div>
-      <p className="mt-2 line-clamp-2 text-xs italic text-slate-400">&ldquo;{friend.quote}&rdquo;</p>
+      <p className="mt-2 line-clamp-2 text-xs italic text-fg-muted">&ldquo;{friend.quote}&rdquo;</p>
 
-      {/* ตราปั๊ม: เล่นครั้งเดียวหลังปั๊มสำเร็จ */}
+      {/* ตราปั๊ม: เล่นครั้งเดียวหลังปั๊มสำเร็จ (แอนิเมชันปั๊มคงไว้) */}
       {stamp && (
         <span
           key={stamp.key}
           className="pointer-events-none absolute inset-0 flex items-center justify-center animate-title-stamp"
           aria-hidden
         >
-          <span className="-rotate-12 rounded-2xl border-4 border-rose-500/80 bg-white/70 px-4 py-2 text-center text-rose-600">
-            <span className={`${cuteFont.className} block text-2xl font-bold`}>ปั๊มแล้ว!</span>
-            <span className="block max-w-[200px] truncate text-xs font-bold">{stamp.label}</span>
+          <span className="-rotate-12 rounded-control border-4 border-primary bg-surface/90 px-4 py-2 text-center text-link">
+            <span className="block text-2xl font-bold">ปั๊มแล้ว!</span>
+            <span className="block max-w-[200px] truncate text-xs font-semibold">{stamp.label}</span>
           </span>
         </span>
       )}
@@ -1262,24 +1219,25 @@ function TitleSwipeDeck({
 
   return (
     <>
-    <div className="flex flex-wrap items-start justify-between gap-3">
+    {/* มือถือ: หัวข้อกับตัวกรองเรียงลงมา (ตัวกรองกว้างเต็ม เมนูไม่หลุดขอบจอ) · จอใหญ่: วางข้างกัน */}
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">{heading}</div>
       {items.length > 0 && (
-        <div className="relative shrink-0">
+        <div className="relative sm:shrink-0">
           <button
             type="button"
             onClick={() => setGenOpen((o) => !o)}
             aria-haspopup="listbox"
             aria-expanded={genOpen}
-            className={`flex min-w-[150px] items-center justify-between gap-2 rounded-2xl border-2 px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
-              gen ? 'border-violet-300 bg-violet-50 text-violet-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+            className={`flex min-h-10 min-w-[150px] items-center justify-between gap-2 rounded-full border px-3.5 text-sm font-semibold transition-[background-color,box-shadow,color] cursor-pointer ${
+              gen ? 'border-transparent bg-brand text-on-primary shadow-glow-sm' : 'border-control bg-surface text-fg hover:bg-surface-2'
             }`}
           >
-            <span className="flex items-center gap-1.5">
-              <GraduationCap className="h-3.5 w-3.5" />
+            <span className="flex min-w-0 items-center gap-1.5">
+              <GraduationCap className="h-4 w-4 shrink-0" aria-hidden />
               {gen || 'ทุกรุ่น'}
             </span>
-            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${genOpen ? 'rotate-180' : ''}`} />
+            <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${genOpen ? 'rotate-180' : ''}`} aria-hidden />
           </button>
           {genOpen && (
             <>
@@ -1287,7 +1245,7 @@ function TitleSwipeDeck({
               <button type="button" aria-label="ปิดตัวเลือกรุ่น" className="fixed inset-0 z-20 cursor-default" onClick={() => setGenOpen(false)} />
               <ul
                 role="listbox"
-                className="absolute right-0 top-full z-30 mt-1.5 max-h-64 w-56 overflow-y-auto rounded-2xl border-2 border-slate-100 bg-white p-1.5 animate-fade-in"
+                className="absolute right-0 top-full z-30 mt-1.5 max-h-64 w-56 overflow-y-auto rounded-2xl border border-line bg-surface p-1.5 shadow-pop animate-fade-in"
               >
                 {genOptions.map((o) => (
                   <li key={o.id || 'all'} role="option" aria-selected={gen === o.id}>
@@ -1298,15 +1256,15 @@ function TitleSwipeDeck({
                         setPriorityId(null);
                         setGenOpen(false);
                       }}
-                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold transition-colors cursor-pointer ${
-                        gen === o.id ? 'bg-violet-500 text-white' : 'text-slate-600 hover:bg-violet-50'
+                      className={`flex min-h-9 w-full items-center justify-between gap-2 rounded-control px-3 py-1.5 text-left text-sm transition-colors cursor-pointer ${
+                        gen === o.id ? 'bg-primary-soft font-medium text-primary-soft-fg' : 'text-fg hover:bg-surface-2'
                       }`}
                     >
                       <span className="flex min-w-0 items-center gap-1">
-                        {o.mine && <Star className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden />}
-                        <span className="truncate">{o.label}</span>
+                        {o.mine && <Star className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+                        <span className="min-w-0 break-words">{o.label}</span>
                       </span>
-                      <span className={gen === o.id ? 'text-violet-100' : 'text-slate-400'}>{o.n} ใบ</span>
+                      <span className={`shrink-0 tabular-nums ${gen === o.id ? '' : 'text-fg-muted'}`}>{o.n} ใบ</span>
                     </button>
                   </li>
                 ))}
@@ -1317,26 +1275,20 @@ function TitleSwipeDeck({
       )}
     </div>
     <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-      {/* ───── กองการ์ด (พื้นลายจุด ให้พื้นที่ไม่โล่ง) ───── */}
-      <div
-        className="relative flex min-h-[400px] flex-col items-center justify-center gap-4 overflow-hidden rounded-[24px] border-2 border-violet-100 px-4 py-5"
-        style={{
-          background:
-            'radial-gradient(circle, rgba(167,139,250,0.22) 1.5px, transparent 1.6px) 0 0 / 20px 20px, linear-gradient(160deg, #F5F3FF, #FDF2F8)',
-        }}
-      >
+      {/* ───── กองการ์ด ───── */}
+      <div className="relative flex min-h-[400px] flex-col items-center justify-center gap-4 overflow-hidden rounded-control bg-surface-2 px-4 py-5">
         {top ? (
           <>
             {/* จำนวนที่เหลือ: ป้ายเล็กมุมขวาบน */}
-            <span className="absolute right-3 top-3 rounded-full bg-white/80 px-2.5 py-0.5 text-xs font-bold text-violet-600 ring-1 ring-violet-100">
+            <Badge tone="primary" className="absolute right-3 top-3 tabular-nums">
               เหลือ {queue.length} ใบ
-            </span>
+            </Badge>
             <div className="relative h-[292px] w-full max-w-[260px]">
               {/* ใบที่ซ้อนอยู่ด้านหลัง เอียงคนละทางให้เห็นเป็นกอง */}
               {queue.slice(1, 3).map(({ t }, i) => (
                 <div
                   key={t.id}
-                  className="absolute inset-0 rounded-[24px] border-2 border-violet-100 bg-white"
+                  className="absolute inset-0 rounded-card border border-line bg-surface"
                   style={{ transform: i === 0 ? 'rotate(-5deg) translateY(6px)' : 'rotate(6deg) translateY(10px)', zIndex: 2 - i }}
                   aria-hidden
                 />
@@ -1351,27 +1303,27 @@ function TitleSwipeDeck({
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
                 onPointerCancel={onPointerUp}
-                className={`absolute inset-0 z-10 flex cursor-grab touch-pan-y select-none flex-col items-center rounded-[24px] border-2 border-violet-200 bg-gradient-to-b from-white via-white to-violet-50 p-4 text-center active:cursor-grabbing ${
+                className={`absolute inset-0 z-10 flex cursor-grab touch-pan-y select-none flex-col items-center rounded-card border border-line bg-surface p-4 text-center shadow-card active:cursor-grabbing ${
                   dragging ? '' : 'transition-transform duration-200'
                 } ${leaving ? 'opacity-0 transition-[transform,opacity] duration-200' : ''}`}
                 style={{ transform: `translateX(${offset}px) rotate(${offset / 18}deg)` }}
               >
                 <span
-                  className="absolute left-4 top-4 flex -rotate-12 items-center gap-1.5 rounded-xl border-4 border-emerald-500 bg-white/80 px-2 py-0.5 text-sm font-extrabold text-emerald-600"
+                  className="absolute left-4 top-4 flex -rotate-12 items-center gap-1.5 rounded-control border-4 border-success bg-surface/90 px-2 py-0.5 text-sm font-semibold text-success-fg"
                   style={{ opacity: likeOpacity }}
                   aria-hidden
                 >
                   <ThumbsUp className="h-4 w-4" /> เห็นด้วย
                 </span>
                 <span
-                  className="absolute right-4 top-4 flex rotate-12 items-center gap-1.5 rounded-xl border-4 border-slate-400 bg-white/80 px-2 py-0.5 text-sm font-extrabold text-slate-500"
+                  className="absolute right-4 top-4 flex rotate-12 items-center gap-1.5 rounded-control border-4 border-control bg-surface/90 px-2 py-0.5 text-sm font-semibold text-fg-muted"
                   style={{ opacity: skipOpacity }}
                   aria-hidden
                 >
                   ข้าม <X className="h-4 w-4" strokeWidth={3} />
                 </span>
                 {needed - top.t.voteCount === 1 && (
-                  <span className="absolute -top-3 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-orange-500 px-3 py-0.5 text-xs font-extrabold text-white animate-shop-bob">
+                  <span className={`${SHOP_BADGE} absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap bg-warning text-on-warning`}>
                     <Flame className="h-3.5 w-3.5" aria-hidden /> อีกเสียงเดียวติดตัว!
                   </span>
                 )}
@@ -1379,15 +1331,15 @@ function TitleSwipeDeck({
                 <div className="mt-3">
                   <Avatar src={top.q.avatarUrl} name={top.q.name} size={60} />
                 </div>
-                <p className={`${cuteFont.className} mt-1.5 text-base font-bold text-slate-900`}>{top.q.name}</p>
-                {top.q.generation && <p className="text-xs text-slate-400">{top.q.generation}</p>}
+                <p className="mt-1.5 line-clamp-2 max-w-full break-words text-base font-semibold text-fg">{top.q.name}</p>
+                {top.q.generation && <p className="text-xs text-fg-muted">{top.q.generation}</p>}
                 <TitleTag label={top.t.label} size="md" className="mt-2.5" />
-                <div className="mt-2.5 flex items-center gap-2 text-xs font-semibold text-slate-500">
+                <div className="mt-2.5 flex items-center gap-2 text-xs font-medium text-fg-muted">
                   <VoterSlots voters={top.t.voters} needed={needed} />
                   ขาดอีก {Math.max(0, needed - top.t.voteCount)}
                 </div>
-                <p className="mt-2 line-clamp-1 max-w-full px-1 text-xs leading-5 italic text-slate-400">&ldquo;{top.q.quote}&rdquo;</p>
-                <p className="mt-auto pt-2 text-xs text-slate-400">ตั้งโดย {top.t.createdByName ?? 'ผู้ใช้ที่ลบบัญชีแล้ว'}</p>
+                <p className="mt-2 line-clamp-1 max-w-full px-1 text-xs leading-5 italic text-fg-muted">&ldquo;{top.q.quote}&rdquo;</p>
+                <p className="mt-auto pt-2 text-xs text-fg-muted">ตั้งโดย {top.t.createdByName ?? 'ผู้ใช้ที่ลบบัญชีแล้ว'}</p>
               </div>
             </div>
 
@@ -1396,55 +1348,59 @@ function TitleSwipeDeck({
                 onClick={skipTop}
                 disabled={leaving !== null}
                 aria-label="ข้ามใบนี้"
-                className="group/skip inline-flex h-12 flex-col items-center justify-center rounded-2xl border-2 border-slate-200 bg-white text-sm font-bold leading-tight text-slate-600 transition-all hover:-translate-y-0.5 hover:border-rose-300 hover:text-rose-500 active:translate-y-0 active:scale-95 disabled:opacity-45 cursor-pointer"
+                className={buttonClass('secondary', 'md', 'h-12 leading-tight cursor-pointer')}
               >
-                <span className="inline-flex items-center gap-1.5">
-                  <X className="h-4 w-4" strokeWidth={3} /> ข้าม
+                <span className="flex flex-col items-center">
+                  <span className="inline-flex items-center gap-1.5">
+                    <X className="h-4 w-4" strokeWidth={3} aria-hidden /> ข้าม
+                  </span>
+                  <span className="text-xs font-normal text-fg-muted">ไม่เสียแต้ม</span>
                 </span>
-                <span className="text-[11px] font-semibold text-slate-400 group-hover/skip:text-rose-400">ไม่เสียแต้ม</span>
               </button>
               <button
                 onClick={agreeTop}
                 disabled={!canAfford || busy || leaving !== null}
                 aria-label={`เห็นด้วย ใช้ ${price} แต้ม`}
-                className="inline-flex h-12 flex-col items-center justify-center rounded-2xl border-2 border-violet-500 bg-violet-500 text-sm font-bold leading-tight text-white transition-all hover:-translate-y-0.5 hover:border-violet-400 hover:bg-violet-400 active:translate-y-0 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+                className={buttonClass('primary', 'md', 'h-12 leading-tight cursor-pointer')}
               >
-                <span className="inline-flex items-center gap-1.5">
-                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ThumbsUp className="h-4 w-4" strokeWidth={2.5} />}
-                  เห็นด้วย
+                <span className="flex flex-col items-center">
+                  <span className="inline-flex items-center gap-1.5">
+                    {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <ThumbsUp className="h-4 w-4" strokeWidth={2.5} aria-hidden />}
+                    เห็นด้วย
+                  </span>
+                  <span className="text-xs font-normal">ใช้ {price} แต้ม</span>
                 </span>
-                <span className="text-[11px] font-semibold text-violet-100">ใช้ {price} แต้ม</span>
               </button>
             </div>
-            {!canAfford && <p className="text-xs font-semibold text-rose-500">แต้มไม่พอ ต้องใช้ {price} แต้มต่อเสียง</p>}
+            {!canAfford && <p className="text-xs font-medium text-danger-fg">แต้มไม่พอ ต้องใช้ {price} แต้มต่อเสียง</p>}
           </>
         ) : (
           /* ───── โหวตครบแล้ว: ชวนทำอย่างอื่นต่อ ───── */
           <div className="flex max-w-sm flex-col items-center text-center">
             <div className="relative h-24 w-32" aria-hidden>
-              <span className="absolute left-2 top-3 h-20 w-14 -rotate-12 rounded-2xl border-2 border-violet-200 bg-white" />
-              <span className="absolute right-2 top-3 h-20 w-14 rotate-12 rounded-2xl border-2 border-pink-200 bg-white" />
-              <span className="absolute left-1/2 top-0 flex h-20 w-14 -translate-x-1/2 items-center justify-center rounded-2xl border-2 border-violet-300 bg-white animate-shop-bob">
-                <CircleCheck className="h-6 w-6 text-violet-500" />
+              <span className="absolute left-2 top-3 h-20 w-14 -rotate-12 rounded-control border border-line bg-surface" />
+              <span className="absolute right-2 top-3 h-20 w-14 rotate-12 rounded-control border border-line bg-surface" />
+              <span className="absolute left-1/2 top-0 flex h-20 w-14 -translate-x-1/2 items-center justify-center rounded-control border border-line bg-surface shadow-card">
+                <CircleCheck className="h-6 w-6 text-success-fg" />
               </span>
             </div>
-            <p className={`${cuteFont.className} mt-3 text-xl font-bold text-slate-800`}>
+            <p className="mt-3 text-lg font-bold text-fg">
               {gen && filtered.length === 0 ? `${gen} ไม่มีฉายารอเสียงจากคุณ` : gen ? `${gen} ปัดครบแล้ว!` : 'โหวตครบทุกใบแล้ว!'}
             </p>
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 text-sm text-fg-muted">
               {session.agreed > 0 ? `รอบนี้คุณเห็นด้วย ${session.agreed} ฉายา` : 'ตอนนี้ไม่มีฉายาที่รอเสียงจากคุณ'} · มีฉายาใหม่เมื่อไหร่จะขึ้นมาให้ปัดอีก
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <button onClick={onGoStamp} className={`${GAME_BTN} ${BTN.violet} px-4 py-2 text-sm`}>
+              <button onClick={onGoStamp} className={buttonClass('primary', 'md', 'cursor-pointer')}>
                 <Stamp className="h-4 w-4" aria-hidden /> ไปปั๊มฉายาให้เพื่อน
               </button>
               {gen && (
-                <button onClick={() => setGen('')} className={`${GAME_BTN} ${BTN.white} px-4 py-2 text-sm`}>
+                <button onClick={() => setGen('')} className={buttonClass('secondary', 'md', 'cursor-pointer')}>
                   <GraduationCap className="h-4 w-4" aria-hidden /> ดูทุกรุ่น
                 </button>
               )}
               {skipped.size > 0 && (
-                <button onClick={() => setSkipped(new Set())} className={`${GAME_BTN} ${BTN.white} px-4 py-2 text-sm`}>
+                <button onClick={() => setSkipped(new Set())} className={buttonClass('secondary', 'md', 'cursor-pointer')}>
                   <Undo2 className="h-4 w-4" aria-hidden /> ดูใบที่ข้าม ({skipped.size})
                 </button>
               )}
@@ -1453,29 +1409,29 @@ function TitleSwipeDeck({
         )}
       </div>
 
-      {/* ───── แผงข้าง ───── */}
-      <aside className="space-y-3">
-        <div className="rounded-2xl border-2 border-orange-100 bg-orange-50/60 p-3">
-          <p className="flex items-center gap-1.5 text-sm font-extrabold text-orange-700">
-            <Flame className="h-4 w-4 shrink-0" aria-hidden /> อีกเสียงเดียวติดตัว
+      {/* ───── แผงข้าง (กลุ่มคั่นด้วยเส้น ไม่ซ้อนกล่อง) ───── */}
+      <aside className="divide-y divide-line">
+        <div className="pb-4">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-fg">
+            <Flame className="h-4 w-4 shrink-0 text-danger-fg" aria-hidden /> อีกเสียงเดียวติดตัว
           </p>
           {almost.length === 0 ? (
-            <p className="mt-1 text-xs text-slate-500">ยังไม่มีฉายาที่ขาดอีกเสียงเดียว</p>
+            <p className="mt-1 text-xs text-fg-muted">ยังไม่มีฉายาที่ขาดอีกเสียงเดียว</p>
           ) : (
-            <ul className="mt-2 max-h-[150px] space-y-1.5 overflow-y-auto overscroll-contain pr-1">
+            <ul className="mt-2 max-h-[150px] space-y-0.5 overflow-y-auto overscroll-contain pr-1">
               {almost.map(({ q, t }) => (
                 <li key={t.id}>
                   <button
                     onClick={() => setPriorityId(t.id)}
-                    className="flex w-full items-center gap-2 rounded-xl bg-white px-2 py-1.5 text-left hover:ring-2 hover:ring-orange-200 cursor-pointer"
+                    className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left transition-colors hover:bg-surface-2 cursor-pointer"
                     title="ดึงการ์ดใบนี้ขึ้นมาโหวตก่อน"
                   >
                     <Avatar src={q.avatarUrl} name={q.name} size={26} />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-bold text-slate-700">{t.label}</span>
-                      <span className="block truncate text-xs text-slate-400">{q.name}</span>
+                      <span className="line-clamp-2 break-words text-sm font-medium text-fg">{t.label}</span>
+                      <span className="block truncate text-xs text-fg-muted">{q.name}</span>
                     </span>
-                    <span className="shrink-0 text-xs font-bold text-orange-600">โหวต →</span>
+                    <span className="shrink-0 text-xs font-medium text-link">โหวต →</span>
                   </button>
                 </li>
               ))}
@@ -1483,21 +1439,21 @@ function TitleSwipeDeck({
           )}
         </div>
 
-        <div className="rounded-2xl border-2 border-violet-100 bg-white p-3">
-          <p className="flex items-center gap-1.5 text-sm font-extrabold text-violet-700">
-            <Mailbox className="h-4 w-4 shrink-0" aria-hidden /> ฉายาที่คุณปั๊ม · รอเพื่อนเห็นด้วย ({mine.length})
+        <div className="py-4">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-fg">
+            <Mailbox className="h-4 w-4 shrink-0 text-accent" aria-hidden /> ฉายาที่คุณปั๊ม · รอเพื่อนเห็นด้วย ({mine.length})
           </p>
-          <p className="text-xs text-slate-400">คนตั้งกดเห็นด้วยเองไม่ได้ จึงไม่อยู่ในกองการ์ด</p>
+          <p className="mt-0.5 text-xs text-fg-muted">คนตั้งกดเห็นด้วยเองไม่ได้ จึงไม่อยู่ในกองการ์ด</p>
           {mine.length === 0 ? (
-            <p className="mt-1.5 text-xs text-slate-500">ยังไม่มี · ลองปั๊มฉายาให้เพื่อนดูสิ</p>
+            <p className="mt-1.5 text-xs text-fg-muted">ยังไม่มี · ลองปั๊มฉายาให้เพื่อนดูสิ</p>
           ) : (
-            <ul className="mt-2 max-h-[150px] space-y-1.5 overflow-y-auto overscroll-contain pr-1">
+            <ul className="mt-2 max-h-[150px] space-y-0.5 overflow-y-auto overscroll-contain pr-1">
               {mine.map(({ q, t }) => (
-                <li key={t.id} className="flex items-center gap-2 rounded-xl bg-violet-50/60 px-2 py-1.5">
+                <li key={t.id} className="flex items-center gap-2 rounded-control px-2 py-1.5">
                   <Avatar src={q.avatarUrl} name={q.name} size={26} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-bold text-slate-700">{t.label}</span>
-                    <span className="block truncate text-xs text-slate-400">{q.name}</span>
+                    <span className="line-clamp-2 break-words text-sm font-medium text-fg">{t.label}</span>
+                    <span className="block truncate text-xs text-fg-muted">{q.name}</span>
                   </span>
                   <VoterSlots voters={t.voters} needed={needed} size={16} />
                 </li>
@@ -1506,12 +1462,12 @@ function TitleSwipeDeck({
           )}
         </div>
 
-        <div className="rounded-2xl border-2 border-emerald-100 bg-emerald-50/50 p-3">
-          <p className="flex items-center gap-1.5 text-sm font-extrabold text-emerald-700">
-            <Medal className="h-4 w-4 shrink-0" aria-hidden /> ฉายาที่คุณช่วยให้ติดตัว ({helped.length})
+        <div className="pt-4">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-fg">
+            <Medal className="h-4 w-4 shrink-0 text-warning-fg" aria-hidden /> ฉายาที่คุณช่วยให้ติดตัว ({helped.length})
           </p>
           {helped.length === 0 ? (
-            <p className="mt-1 text-xs text-slate-500">ยังไม่มี · เห็นด้วยกับฉายาเพื่อนให้ครบ {needed} เสียงดูสิ</p>
+            <p className="mt-1 text-xs text-fg-muted">ยังไม่มี · เห็นด้วยกับฉายาเพื่อนให้ครบ {needed} เสียงดูสิ</p>
           ) : (
             <div className="mt-2 flex max-h-[92px] flex-wrap gap-1.5 overflow-y-auto overscroll-contain pr-1">
               {helped.map(({ q, t }) => (
@@ -1554,7 +1510,7 @@ function FriendTitleCloud({
 
   return (
     <div>
-      <p className="mb-1.5 text-xs font-bold text-slate-500">
+      <p className="mb-1.5 text-xs font-medium text-fg-muted">
         ฉายาที่มีอยู่ของ {friendName} ({titles.length}) · กดที่ป้ายเพื่อดู/เห็นด้วย
       </p>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -1566,7 +1522,7 @@ function FriendTitleCloud({
               type="button"
               aria-expanded={selected}
               onClick={() => setOpenId(selected ? null : t.id)}
-              className={`max-w-full rounded-lg transition-transform cursor-pointer hover:-translate-y-0.5 focus:outline-none ${selected ? '-translate-y-0.5' : ''}`}
+              className="max-w-full rounded-control cursor-pointer"
             >
               <TitleTag
                 label={t.label}
@@ -1581,7 +1537,7 @@ function FriendTitleCloud({
           <button
             type="button"
             onClick={() => setShowAll(true)}
-            className="rounded-full bg-violet-50 px-2.5 py-1 text-xs font-bold text-violet-600 hover:bg-violet-100 cursor-pointer"
+            className="inline-flex min-h-8 items-center rounded-full px-2.5 text-xs font-semibold text-link transition-colors hover:bg-surface-2 cursor-pointer"
           >
             +{hidden} ดูทั้งหมด
           </button>
@@ -1590,7 +1546,7 @@ function FriendTitleCloud({
           <button
             type="button"
             onClick={() => setShowAll(false)}
-            className="rounded-full px-2 py-1 text-xs font-semibold text-slate-400 hover:text-slate-600 cursor-pointer"
+            className="inline-flex min-h-8 items-center rounded-full px-2.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg cursor-pointer"
           >
             ย่อ
           </button>
@@ -1598,13 +1554,13 @@ function FriendTitleCloud({
       </div>
 
       {open && (
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-violet-50/70 px-3 py-2.5 ring-2 ring-violet-100 animate-fade-in">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-control bg-surface-2 px-3 py-2.5 animate-fade-in">
           <div className="min-w-0">
             <TitleTag label={open.label} featured={open.isFeatured} size="md" wrap />
-            <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-500">
+            <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs font-medium text-fg-muted">
               <VoterSlots voters={open.voters} needed={needed} size={22} />
               {open.status === 'active' ? `ติดตัวแล้ว · ${open.voteCount} เสียง` : `ขาดอีก ${Math.max(0, needed - open.voteCount)} เสียง`}
-              <span className="text-slate-400">· ตั้งโดย {open.createdByName ?? 'ผู้ใช้ที่ลบบัญชีแล้ว'}</span>
+              <span className="font-normal">· ตั้งโดย {open.createdByName ?? 'ผู้ใช้ที่ลบบัญชีแล้ว'}</span>
             </p>
           </div>
           <div className="shrink-0">{action(open)}</div>
@@ -1623,6 +1579,8 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 function StickersSection({ data, busy, run }: SectionProps) {
   const { prices, wallet, odds } = data;
   const [result, setResult] = useState<{ sticker: ShopSticker; isDuplicate: boolean; quantity: number } | null>(null);
+  // ผลสุ่ม 10 ครั้งรวด (null = ครั้งล่าสุดเป็นสุ่มเดี่ยว)
+  const [multi, setMulti] = useState<GachaDrawResult[] | null>(null);
   const [phase, setPhase] = useState<GachaPhase>('idle');
   const [dropRarity, setDropRarity] = useState<ShopSticker['rarity'] | null>(null);
   // เปลี่ยนทุกครั้งที่เผยผล → การ์ดผลเล่นแอนิเมชันใหม่แม้ได้สติกเกอร์เดิม
@@ -1657,6 +1615,9 @@ function StickersSection({ data, busy, run }: SectionProps) {
   const chosen = stickable.find((s) => s.id === stickerId) ?? null;
   const animating = phase === 'spinning' || phase === 'dropping' || phase === 'shaking' || phase === 'opening';
   const canDraw = busy === null && !animating && wallet.balance >= prices.stickerDraw && activeCount > 0;
+  // สุ่ม 10 ครั้งรวด = ราคาเต็ม 10 เท่า (ไม่มีส่วนลด) ต้องมีแต้มพอทั้งก้อน
+  const multiPrice = prices.stickerDraw * 10;
+  const canDraw10 = canDraw && wallet.balance >= multiPrice;
 
   // ข้ามแอนิเมชัน: ทุกช่วงที่รออยู่จบทันที แล้วไปเผยผลเลย (ยังต้องรอ API ตอบก่อนเสมอ)
   const skipper = useRef<{ on: boolean; wake: (() => void)[]; startedAt: number }>({ on: false, wake: [], startedAt: 0 });
@@ -1685,23 +1646,28 @@ function StickersSection({ data, busy, run }: SectionProps) {
    * หมุนตู้: คันโยกเร่ง+แคปซูลวน (อย่างน้อย 1.5 วิ ระหว่างรอ API) → แคปซูลหล่น (โดมเรืองใบ้ระดับ)
    * → สั่นลุ้น (ของหายากนานกว่า) → แตก → เผยผล · ไม่บอกผลในข้อความแจ้งก่อน ให้ลุ้นที่ตู้
    */
-  async function draw() {
-    if (!canDraw) return;
+  async function draw(count: 1 | 10 = 1) {
+    if (count === 10 ? !canDraw10 : !canDraw) return;
     skipper.current = { on: false, wake: [], startedAt: Date.now() };
     setShowReveal(false);
     setResult(null);
+    setMulti(null);
     setDropRarity(null);
     setPhase('spinning');
     const started = Date.now();
     // โหลดข้อมูลใหม่ (อัลบั้ม/แต้ม) หลังเผยผลแล้วเท่านั้น — ไม่ให้อัลบั้มเฉลยก่อนแคปซูลเปิด
     let revealed: () => void = () => {};
     const afterReveal = new Promise<void>((resolve) => (revealed = resolve));
-    const res = await run('draw', '/api/shop/sticker', { action: 'draw' }, () => '', { refreshAfter: afterReveal });
+    const res = await run('draw', '/api/shop/sticker', count === 10 ? { action: 'draw', count: 10 } : { action: 'draw' }, () => '', {
+      refreshAfter: afterReveal,
+    });
     if (!res) {
       setPhase('idle');
       return;
     }
-    const rarity: ShopSticker['rarity'] = res.sticker.rarity;
+    const results: GachaDrawResult[] = count === 10 ? res.results : [res];
+    // สุ่ม 10 ครั้ง: แคปซูลเดียวแทนทั้งชุด ใบ้สีตามใบที่ดีที่สุด
+    const rarity: ShopSticker['rarity'] = bestRarity(results);
     await pause(Math.max(0, GACHA_TIMING.minSpinMs - (Date.now() - started)));
     setDropRarity(rarity);
     setPhase('dropping');
@@ -1711,16 +1677,21 @@ function StickersSection({ data, busy, run }: SectionProps) {
     setPhase('opening');
     await pause(GACHA_TIMING.openMs[rarity]);
     revealed();
-    setResult({ sticker: res.sticker, isDuplicate: res.isDuplicate, quantity: res.quantity });
+    if (count === 10) setMulti(results);
+    else setResult({ sticker: res.sticker, isDuplicate: res.isDuplicate, quantity: res.quantity });
     setRevealKey((k) => k + 1);
     setPhase('reveal');
     setShowReveal(true);
-    if (!res.isDuplicate) setFreshIds((prev) => new Set(prev).add(res.sticker.id));
-    if (res.sticker.rarity === 'legendary') {
-      setConfettiKey(Date.now());
-      // มือถือที่รองรับ: สั่นตามจังหวะกระแทก (iPhone ไม่รองรับ — ข้ามไปเฉยๆ)
-      navigator.vibrate?.([80, 50, 160]);
-    }
+    const fresh = results.filter((r) => !r.isDuplicate).map((r) => r.sticker.id);
+    if (fresh.length > 0) setFreshIds((prev) => new Set([...prev, ...fresh]));
+    // สุ่ม 10 ครั้ง: ยิงพลุตอน SSR ขึ้นจอใหญ่แทน (ใบใหม่หรือได้ซ้ำก็ตาม) (onBigReveal) ไม่ยิงก่อนเห็นของ
+    if (count === 1 && rarity === 'legendary') celebrateSsr();
+  }
+
+  function celebrateSsr() {
+    setConfettiKey(Date.now());
+    // มือถือที่รองรับ: สั่นตามจังหวะกระแทก (iPhone ไม่รองรับ — ข้ามไปเฉยๆ)
+    navigator.vibrate?.([80, 50, 160]);
   }
 
   async function stick() {
@@ -1742,17 +1713,21 @@ function StickersSection({ data, busy, run }: SectionProps) {
       {/* ยิงเฉพาะตอนได้ SSR — แบบระเบิดออกรอบทิศ */}
       {confettiKey !== null && <Confetti key={confettiKey} burst onDone={endConfetti} />}
       {/* ตู้กาชา */}
-      <section className="space-y-4 rounded-[28px] border-2 border-pink-200 bg-gradient-to-b from-pink-50 via-white to-sky-50/60 p-5 text-center xl:row-span-2 xl:flex xl:flex-col xl:justify-center">
-        <div className="relative">
-          <h2 className={`${cuteFont.className} flex items-center justify-center gap-1.5 text-xl font-bold text-pink-600`}>
-            <Dices className="h-5 w-5" aria-hidden /> ตู้กาชาสติกเกอร์
+      {/* max-sm:overflow-x-clip: แสงเอฟเฟกต์ SR/SSR รอบโดม (กว้าง ~470px) เกินจอมือถือ — ตัดที่ขอบการ์ด ไม่ให้หน้าเลื่อนแนวนอนได้
+          (ป๊อปอัปเผยผลเป็น fixed ไม่โดนตัด) */}
+      <section className={`${CARD} space-y-4 p-4 text-center max-sm:overflow-x-clip sm:p-5 xl:row-span-2 xl:flex xl:flex-col xl:justify-center`}>
+        {/* px-10: เว้นที่ให้ปุ่มเสียงมุมขวาบน ไม่ทับหัวข้อบนจอแคบ */}
+        <div className="relative px-10">
+          {/* หัวการ์ดแบบกึ่งกลาง (หน้าตาเดียวกับ SectionHeader) */}
+          <h2 className="flex items-center justify-center gap-2.5 text-base font-semibold text-fg">
+            <IconTile icon={Dices} tone="brand" size="sm" /> ตู้กาชาสติกเกอร์
           </h2>
-          <p className="text-xs text-slate-500" aria-live="polite">
+          <p className="mt-1.5 text-sm text-fg-muted" aria-live="polite">
             {phase === 'spinning'
               ? 'กำลังหมุน… ลุ้นๆ!'
               : phase === 'dropping' || phase === 'shaking'
                 ? dropRarity === 'legendary'
-                  ? 'แคปซูลสีทอง!? ✦ ✦ ✦'
+                  ? 'แคปซูลสีทอง!?'
                   : dropRarity === 'rare'
                     ? 'แคปซูลสีม่วง! ลุ้นๆ…'
                     : 'แคปซูลหล่นออกมาแล้ว!'
@@ -1763,7 +1738,7 @@ function StickersSection({ data, busy, run }: SectionProps) {
           <GachaSoundToggle className="absolute -right-1 -top-1" />
         </div>
 
-        <GachaMachine phase={phase} dropRarity={dropRarity} canDraw={canDraw} price={prices.stickerDraw} onDraw={draw} onSkip={skip} />
+        <GachaMachine phase={phase} dropRarity={dropRarity} canDraw={canDraw} price={prices.stickerDraw} onDraw={() => draw(1)} onSkip={skip} />
 
         {/* ผลสุ่ม: ป๊อปอัปกลางจอ (พลุตำนานอยู่ชั้นบนกว่า) */}
         {showReveal && result && (
@@ -1775,78 +1750,108 @@ function StickersSection({ data, busy, run }: SectionProps) {
             refund={prices.stickerDuplicateRefund}
             price={prices.stickerDraw}
             canDrawAgain={canDraw}
-            titleClassName={cuteFont.className}
+            titleClassName=""
             onClose={closeReveal}
             onDrawAgain={() => {
               closeReveal();
-              draw();
+              draw(1);
+            }}
+          />
+        )}
+        {showReveal && multi && (
+          <GachaMultiRevealDialog
+            key={revealKey}
+            results={multi}
+            refundPerDuplicate={prices.stickerDuplicateRefund}
+            price={multiPrice}
+            canDrawAgain={canDraw10}
+            onBigReveal={(r) => r.sticker.rarity === 'legendary' && celebrateSsr()}
+            onClose={closeReveal}
+            onDrawAgain={() => {
+              closeReveal();
+              draw(10);
             }}
           />
         )}
 
-        <div className="flex justify-center gap-1.5 text-xs font-bold">
+        <div className="flex flex-wrap justify-center gap-1.5">
           {(Object.keys(odds) as (keyof typeof odds)[]).map((r) => (
-            <span key={r} className={`rounded-full px-2.5 py-1 ${RARITY_STYLE[r].badge}`}>
+            <span key={r} className={`${RARITY_UI[r].badge} tabular-nums`}>
               {RARITY_STYLE[r].label} {odds[r]}%
             </span>
           ))}
         </div>
-        {/* ระหว่างแอนิเมชัน ปุ่มนี้กลายเป็นปุ่มข้าม (สำหรับคนหมุนรัวๆ) */}
-        <button
-          onClick={animating ? skip : draw}
-          disabled={animating ? false : !canDraw}
-          className={`${GAME_BTN} ${BTN.pink} w-full py-3 text-base`}
-        >
-          {animating ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> กำลังลุ้น… แตะเพื่อข้าม
-              <FastForward className="h-4 w-4" aria-hidden />
-            </>
-          ) : (
-            <>
-              <Dices className="h-4 w-4" aria-hidden /> {result ? 'หมุนอีกรอบ!' : 'หมุนตู้เลย!'} ·{' '}
-              <Coins className="h-4 w-4 text-amber-500" aria-hidden />
-              {prices.stickerDraw}
-            </>
-          )}
-        </button>
+        {/* ระหว่างแอนิเมชัน ปุ่มหมุนกลายเป็นปุ่มข้ามปุ่มเดียว (สำหรับคนหมุนรัวๆ) · ปกติ: หมุน 1 ครั้ง | หมุน 10 ครั้ง */}
+        {animating ? (
+          <button onClick={skip} className={buttonClass('primary', 'lg', 'w-full cursor-pointer')}>
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> กำลังลุ้น… แตะเพื่อข้าม
+            <FastForward className="h-4 w-4" aria-hidden />
+          </button>
+        ) : (
+          // 2 ปุ่มคู่กัน (จอแคบมากเรียงบน-ล่าง) · ตัวหนังสือ 14px บรรทัดเดียว — การ์ดตู้บนจอใหญ่กว้างแค่ 380px
+          <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2">
+            <button
+              onClick={() => draw(1)}
+              disabled={!canDraw}
+              className={buttonClass('primary', 'lg', 'cursor-pointer gap-1.5! whitespace-nowrap px-3! text-sm!')}
+            >
+              <Dices className="h-4 w-4 shrink-0" aria-hidden /> หมุน 1 ครั้ง
+              <span className="inline-flex items-center gap-0.5 tabular-nums opacity-90">
+                · <Coins className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                {prices.stickerDraw}
+              </span>
+            </button>
+            <button
+              onClick={() => draw(10)}
+              disabled={!canDraw10}
+              className={buttonClass('secondary', 'lg', 'cursor-pointer gap-1.5! whitespace-nowrap border-primary! px-3! text-sm! text-link!')}
+            >
+              <Layers className="h-4 w-4 shrink-0" aria-hidden /> หมุน 10 ครั้ง
+              <span className="inline-flex items-center gap-0.5 tabular-nums opacity-90">
+                · <Coins className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                {multiPrice}
+              </span>
+            </button>
+          </div>
+        )}
         {activeCount === 0 ? (
-          <p className="text-xs text-slate-400">ตู้ยังไม่มีสติกเกอร์ รอแอดมินเติม</p>
+          <p className="text-xs text-fg-muted">ตู้ยังไม่มีสติกเกอร์ รอแอดมินเติม</p>
         ) : wallet.balance < prices.stickerDraw ? (
           <NotEnough need={prices.stickerDraw} have={wallet.balance} />
         ) : (
-          <p className="text-xs text-slate-400">ได้ซ้ำคืน {prices.stickerDuplicateRefund} แต้ม ไม่เสียเปล่า</p>
+          <p className="text-xs text-fg-muted">
+            ได้ซ้ำคืน {prices.stickerDuplicateRefund} แต้ม ไม่เสียเปล่า
+            {wallet.balance < multiPrice && ` · หมุน 10 ครั้งต้องมี ${multiPrice} แต้ม`}
+          </p>
         )}
       </section>
 
       {/* อัลบั้ม: ตัวเต็มอยู่ในป๊อปอัป เปิดได้ 2 ทาง (ของที่มี / ทุกแบบในตู้) — การ์ดนี้บอกแค่ความคืบหน้า */}
-      <section className={`${MODE.stickers.card} flex min-w-0 flex-col justify-center p-5 xl:col-start-2 xl:row-start-2`}>
+      <section className={`${CARD} flex min-w-0 flex-col justify-center p-4 sm:p-5 xl:col-start-2 xl:row-start-2`}>
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <div className="min-w-[200px] flex-1">
-            <h2 className={`${cuteFont.className} flex items-center gap-1.5 text-lg font-bold text-slate-900`}>
-              <Album className="h-5 w-5 text-pink-500" aria-hidden /> อัลบั้มสติกเกอร์
-            </h2>
-            <div className="mt-1.5 flex items-center gap-2.5">
-              <div className="h-3 w-full max-w-[240px] overflow-hidden rounded-full border-2 border-pink-100 bg-pink-50">
+            <SectionHeader as="h2" title="อัลบั้มสติกเกอร์" icon={Album} tone="cyan" />
+            <div className="mt-2.5 flex items-center gap-2.5">
+              <div className="h-2 w-full max-w-[240px] overflow-hidden rounded-full bg-surface-2">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-pink-400 to-amber-300 transition-all"
+                  className="h-full rounded-full bg-vivid transition-all"
                   style={{ width: `${progress.total ? (progress.owned / progress.total) * 100 : 0}%` }}
                 />
               </div>
-              <span className="shrink-0 text-xs font-bold text-slate-500">
+              <span className="shrink-0 text-xs font-medium tabular-nums text-fg-muted">
                 สะสมแล้ว {progress.owned}/{progress.total} แบบ
               </span>
             </div>
           </div>
           <div className="grid w-full grid-cols-2 gap-2 sm:w-auto">
-            <button type="button" onClick={() => setAlbumTab('mine')} className={`${GAME_BTN} ${BTN.white} relative px-3.5 py-2.5 text-xs`}>
-              <Album className="h-4 w-4 shrink-0 text-pink-500" aria-hidden /> อัลบั้มของฉัน
+            <button type="button" onClick={() => setAlbumTab('mine')} className={`${ALBUM_BTN} relative`}>
+              <Album className="h-4 w-4 shrink-0" aria-hidden /> อัลบั้มของฉัน
               {freshIds.size > 0 && (
-                <span className="absolute -right-1.5 -top-2 rounded-full bg-rose-500 px-1.5 text-xs font-extrabold text-white">ใหม่ {freshIds.size}</span>
+                <span className={`${SHOP_BADGE} absolute -right-1.5 -top-2 whitespace-nowrap bg-brand text-on-primary`}>ใหม่ {freshIds.size}</span>
               )}
             </button>
-            <button type="button" onClick={() => setAlbumTab('machine')} className={`${GAME_BTN} ${BTN.white} px-3.5 py-2.5 text-xs`}>
-              <LayoutGrid className="h-4 w-4 shrink-0 text-pink-500" aria-hidden /> ดูสติกเกอร์ในตู้
+            <button type="button" onClick={() => setAlbumTab('machine')} className={ALBUM_BTN}>
+              <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden /> ดูสติกเกอร์ในตู้
             </button>
           </div>
         </div>
@@ -1856,17 +1861,15 @@ function StickersSection({ data, busy, run }: SectionProps) {
 
       <div className="min-w-0 xl:col-start-2 xl:row-start-1">
         {/* แปะบนคำคม: ซ้าย = 2 ขั้นตอน · ขวา = ตัวอย่างบนการ์ดเพื่อน (ถ่วงน้ำหนักกับตู้กาชาฝั่งซ้ายของหน้า) */}
-        <section className={`${MODE.stickers.card} min-w-0 space-y-5 p-5 sm:p-6`}>
+        <section className={`${CARD} min-w-0 space-y-5 p-4 sm:p-5`}>
           <div>
-            <h2 className={`${cuteFont.className} flex items-center gap-1.5 text-lg font-bold text-slate-900`}>
-              <Sparkles className="h-5 w-5 text-pink-500" aria-hidden /> แปะสติกเกอร์ในหนังสือรุ่นเพื่อน
-            </h2>
-            <p className="text-xs text-slate-500">แปะ 1 ครั้งใช้ 1 ชิ้น · มีกี่ชิ้นแปะได้เท่านั้น แปะให้เพื่อนคนเดิมซ้ำได้</p>
+            <SectionHeader as="h2" title="แปะสติกเกอร์ในหนังสือรุ่นเพื่อน" icon={Sparkles} tone="rose" />
+            <p className="mt-1.5 text-xs text-fg-muted">แปะ 1 ครั้งใช้ 1 ชิ้น · มีกี่ชิ้นแปะได้เท่านั้น แปะให้เพื่อนคนเดิมซ้ำได้</p>
           </div>
           {owned.length === 0 ? (
-            <div className="rounded-2xl bg-slate-50 py-6 text-center">
-              <Gift className="mx-auto mb-1 h-6 w-6 text-slate-300" strokeWidth={1.5} aria-hidden />
-              <p className="text-xs text-slate-400">ยังไม่มีสติกเกอร์ ลองหมุนตู้ก่อน</p>
+            <div className="rounded-control bg-surface-2 py-6 text-center">
+              <Gift className="mx-auto mb-1 h-6 w-6 text-fg-muted" strokeWidth={1.5} aria-hidden />
+              <p className="text-sm text-fg-muted">ยังไม่มีสติกเกอร์ ลองหมุนตู้ก่อน</p>
             </div>
           ) : (
             <>
@@ -1878,7 +1881,7 @@ function StickersSection({ data, busy, run }: SectionProps) {
                       <RarityFilter items={owned} value={rarity} onChange={setRarity} />
                     </div>
                     {pickable.length === 0 ? (
-                      <p className="mt-2.5 rounded-2xl bg-slate-50 py-6 text-center text-xs text-slate-400">
+                      <p className="mt-2.5 rounded-control bg-surface-2 py-6 text-center text-sm text-fg-muted">
                         ไม่มีสติกเกอร์ระดับ {rarity === 'all' ? '' : RARITY_STYLE[rarity].label}
                       </p>
                     ) : (
@@ -1896,31 +1899,30 @@ function StickersSection({ data, busy, run }: SectionProps) {
                               aria-pressed={selected}
                               aria-label={`${s.name} เหลือ ${s.quantity} ชิ้น`}
                               title={usedUp ? `${s.name} ใช้หมดแล้ว สุ่มเพิ่มได้ที่ตู้` : `เลือก ${s.name} (เหลือ ${s.quantity} ชิ้น)`}
-                              className={`relative flex w-[84px] shrink-0 flex-col items-center gap-1 rounded-2xl border-2 px-2 py-2.5 text-center transition-all cursor-pointer disabled:cursor-not-allowed ${
+                              className={`relative flex w-[84px] shrink-0 flex-col items-center gap-1 rounded-control px-2 py-2.5 text-center transition-colors cursor-pointer disabled:cursor-not-allowed ${
                                 usedUp
-                                  ? 'border-slate-100 bg-slate-50'
+                                  ? 'bg-surface-2'
                                   : selected
-                                    ? 'border-pink-400 bg-pink-50 ring-4 ring-pink-100'
-                                    : 'border-slate-200 bg-white hover:-translate-y-0.5 hover:border-pink-200'
+                                    ? 'bg-primary-soft ring-2 ring-primary'
+                                    : 'bg-surface-2 hover:bg-primary-soft'
                               }`}
                             >
                               <span className={usedUp ? 'opacity-40 grayscale' : ''}>
                                 <StickerFace sticker={s} size={40} />
                               </span>
-                              <span className={`w-full truncate text-xs font-bold ${usedUp ? 'text-slate-400' : 'text-slate-700'}`}>{s.name}</span>
+                              <span className={`line-clamp-2 w-full break-words text-xs font-medium ${usedUp ? 'text-fg-muted' : 'text-fg'}`}>{s.name}</span>
+                              {/* mt-auto: ป้ายระดับชิดล่างการ์ดเท่ากันทุกใบ แม้ชื่อยาว 1 หรือ 2 บรรทัด */}
                               {usedUp ? (
-                                <span className="text-xs font-semibold text-slate-400">หมดแล้ว</span>
+                                <span className="mt-auto text-xs font-medium text-fg-muted">หมดแล้ว</span>
                               ) : (
-                                <span className={`rounded-full px-1.5 text-xs font-bold ${RARITY_STYLE[s.rarity].badge}`}>{RARITY_STYLE[s.rarity].label}</span>
+                                <span className={`${RARITY_UI[s.rarity].badge} mt-auto`}>{RARITY_STYLE[s.rarity].label}</span>
                               )}
                               {/* จำนวนชิ้นที่เหลือ */}
                               {!usedUp && (
-                                <span className="absolute -left-1.5 -top-1.5 min-w-6 rounded-full bg-slate-800 px-1.5 text-center text-xs font-extrabold leading-5 text-white">
-                                  ×{s.quantity}
-                                </span>
+                                <span className={`${SHOP_BADGE} absolute -left-1.5 -top-1.5 bg-fg text-surface tabular-nums`}>×{s.quantity}</span>
                               )}
                               {selected && (
-                                <span className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-pink-500 text-white">
+                                <span className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-brand text-on-primary">
                                   <Check className="h-3 w-3" aria-hidden />
                                 </span>
                               )}
@@ -1941,7 +1943,7 @@ function StickersSection({ data, busy, run }: SectionProps) {
                 onClick={stick}
                 disabled={!chosen || !friend || busy !== null}
                 title={stickable.length === 0 ? 'สติกเกอร์ใช้หมดทุกแบบแล้ว สุ่มเพิ่มที่ตู้เพื่อแปะต่อ' : undefined}
-                className={`${GAME_BTN} ${BTN.pink} w-full py-3 text-sm`}
+                className={buttonClass('primary', 'md', 'w-full py-2 text-center cursor-pointer')}
               >
                 {chosen && <StickerFace sticker={chosen} size={22} />}
                 {chosen && friend
@@ -1961,10 +1963,10 @@ function StickersSection({ data, busy, run }: SectionProps) {
 /** หัวข้อขั้นตอนในกล่องแปะสติกเกอร์ — ทำขั้นนั้นแล้วเลขกลายเป็นเครื่องหมายถูก */
 function StepHeading({ n, label, done }: { n: number; label: string; done: boolean }) {
   return (
-    <p className="flex items-center gap-2 text-sm font-extrabold text-slate-800">
+    <p className="flex items-center gap-2 text-sm font-semibold text-fg">
       <span
-        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
-          done ? 'bg-emerald-500 text-white' : 'bg-pink-100 text-pink-600'
+        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+          done ? 'bg-success text-white' : 'bg-primary-soft text-primary-soft-fg'
         }`}
       >
         {done ? <Check className="h-3.5 w-3.5" aria-hidden /> : n}
@@ -1977,28 +1979,28 @@ function StepHeading({ n, label, done }: { n: number; label: string; done: boole
 /** ตัวอย่างบนการ์ดเพื่อน: เห็นสติกเกอร์ที่เลือกแปะมุมคำคมของเพื่อนที่เลือก (ยังไม่เลือกเป็นกรอบว่าง) */
 function StickerPreview({ friend, sticker }: { friend: ShopQuote | null; sticker: ShopSticker | null }) {
   return (
-    <div className="flex flex-col rounded-[24px] border-2 border-pink-100 bg-gradient-to-b from-pink-50 via-white to-sky-50/60 p-4 text-center">
-      <p className="text-xs font-bold text-pink-400">ตัวอย่างในหนังสือรุ่นเพื่อน</p>
+    <div className="flex flex-col rounded-control bg-surface-2 p-4 text-center">
+      <p className="text-xs font-medium text-fg-muted">ตัวอย่างในหนังสือรุ่นเพื่อน</p>
       <div className="flex flex-1 flex-col items-center justify-center">
         {friend ? (
           <>
             <div className="mt-2">
               <Avatar src={friend.avatarUrl} name={friend.name} size={64} />
             </div>
-            <p className={`${cuteFont.className} mt-1.5 max-w-full truncate text-base font-bold text-slate-900`}>{friend.name}</p>
-            {friend.generation && <p className="text-xs text-slate-400">{friend.generation}</p>}
+            <p className="mt-1.5 line-clamp-2 max-w-full break-words text-base font-semibold text-fg">{friend.name}</p>
+            {friend.generation && <p className="text-xs text-fg-muted">{friend.generation}</p>}
           </>
         ) : (
           <>
-            <div className="mt-2 flex h-16 w-16 items-center justify-center rounded-full border-2 border-dashed border-pink-200 bg-white text-pink-300">
+            <div className="mt-2 flex h-16 w-16 items-center justify-center rounded-full border-2 border-dashed border-control bg-surface text-fg-muted">
               <UserRound className="h-7 w-7" aria-hidden />
             </div>
-            <p className="mt-1.5 text-sm font-bold text-slate-400">ยังไม่ได้เลือกเพื่อน</p>
+            <p className="mt-1.5 text-sm font-medium text-fg-muted">ยังไม่ได้เลือกเพื่อน</p>
           </>
         )}
         {/* pr-10: เว้นที่มุมขวาให้สติกเกอร์ ไม่ทับท้ายคำคม */}
-        <div className="relative mt-4 w-full rounded-2xl border border-amber-200/60 bg-amber-50/80 py-3 pl-3.5 pr-10">
-          <p className={`line-clamp-3 text-xs italic ${friend ? 'text-amber-950' : 'text-amber-900/40'}`}>
+        <div className="relative mt-4 w-full rounded-control bg-surface py-3 pl-3.5 pr-10">
+          <p className={`line-clamp-3 text-xs italic ${friend ? 'text-fg' : 'text-fg-subtle'}`}>
             &ldquo;{friend ? friend.quote : 'ข้อความของเพื่อนจะขึ้นตรงนี้'}&rdquo;
           </p>
           {sticker ? (
@@ -2007,7 +2009,7 @@ function StickerPreview({ friend, sticker }: { friend: ShopQuote | null; sticker
             </span>
           ) : (
             <span
-              className="absolute -right-2 -top-4 flex h-10 w-10 rotate-12 items-center justify-center rounded-full border-2 border-dashed border-pink-300 bg-white text-sm font-extrabold text-pink-300"
+              className="absolute -right-2 -top-4 flex h-10 w-10 rotate-12 items-center justify-center rounded-full border-2 border-dashed border-control bg-surface text-sm font-semibold text-fg-muted"
               aria-hidden
             >
               ?

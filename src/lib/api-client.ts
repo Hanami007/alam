@@ -140,6 +140,22 @@ export const api = {
     getOverview: () => fetchJson<any>('/api/admin/overview'),
     getVerifications: () => fetchJson<any[]>('/api/admin/verifications'),
     getAllUsers: () => fetchJson<any[]>('/api/admin/users'),
+    /** ข้อมูลสมาชิกแบบละเอียด (ป๊อปอัปรายละเอียดในหน้ารายชื่อสมาชิก) */
+    getMemberDetail: (userId: number, init?: RequestInit) =>
+      fetchJson<{ success: boolean; member: any }>(`/api/admin/users/detail?id=${encodeURIComponent(String(userId))}`, init),
+    /** รายชื่อสมาชิกตามลำดับ ids เป็นไฟล์ Excel (.xlsx) */
+    exportMembersXlsx: async (ids: number[]): Promise<Blob> => {
+      const res = await fetch('/api/admin/users/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new ApiError(data?.error || `ส่งออก Excel ไม่สำเร็จ (${res.status})`, res.status, data);
+      }
+      return res.blob();
+    },
     deleteUser: (userId: number) =>
       fetchJson<any>(`/api/admin/users?id=${encodeURIComponent(String(userId))}`, {
         method: 'DELETE',
@@ -178,6 +194,21 @@ export const api = {
       }),
     // Yearbook Data Management
     getYearbookList: () => fetchJson<any[]>('/api/admin/yearbook'),
+    /** หนังสือรุ่นทีละหน้า (server แบ่งหน้า + กรองรุ่น/เรียงดาว) */
+    getYearbookPage: (params: { page: number; pageSize: number; gen?: string; sort?: 'latest' | 'stars'; q?: string; career?: string; province?: string }, init?: RequestInit) => {
+      const qs = new URLSearchParams({ page: String(params.page), pageSize: String(params.pageSize) });
+      if (params.gen) qs.set('gen', params.gen);
+      if (params.sort) qs.set('sort', params.sort);
+      if (params.q) qs.set('q', params.q);
+      if (params.career) qs.set('career', params.career);
+      if (params.province) qs.set('province', params.province);
+      return fetchJson<{ items: any[]; total: number; totalAll: number; page: number; pageSize: number; medalRanks: Record<string, number>; mine: any | null }>(
+        `/api/admin/yearbook?${qs.toString()}`,
+        init
+      );
+    },
+    /** คนเดียวในหนังสือรุ่น (ลิงก์ /search?user=ID) */
+    getYearbookEntry: (id: string | number) => fetchJson<{ item: any | null }>(`/api/admin/yearbook?id=${encodeURIComponent(String(id))}`),
     // Keyword Filter Management
     getKeywords: () => fetchJson<{ keywords: any[] }>('/api/admin/keywords'),
     addKeyword: (keyword: string) =>

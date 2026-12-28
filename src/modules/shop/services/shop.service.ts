@@ -454,9 +454,18 @@ export class ShopService {
   // ─── ส่วนที่ 3 · ตู้สุ่มสติกเกอร์ ────────────────────────────────────
 
   async drawSticker(userId: number) {
+    return (await this.drawStickers(userId, 1)).results[0];
+  }
+
+  /**
+   * สุ่มหลายครั้งรวด (1 หรือ 10) ใน transaction เดียว — ราคา = ราคาสุ่ม × จำนวนครั้ง (ไม่มีส่วนลด)
+   * ต้องมีแต้มพอทั้งก้อนก่อนเริ่ม · แต่ละครั้งบันทึกเหมือนสุ่มทีละครั้งทุกอย่าง (tr_sticker_draws + รายการแต้ม
+   * + ได้ซ้ำคืนแต้ม) · ได้แบบเดียวกันซ้ำในชุดเดียวกัน ครั้งหลังนับเป็น "ได้ซ้ำ" เหมือนกดทีละครั้ง
+   */
+  async drawStickers(userId: number, count: 1 | 10) {
     return inTransaction(async (client) => {
       const user = await lockBalance(client, userId);
-      assertAfford(user.balance, SHOP_PRICES.stickerDraw);
+      assertAfford(user.balance, SHOP_PRICES.stickerDraw * count);
       const { rows: catalog } = await client.query(
         `SELECT id, name, image_url, emoji, rarity FROM ms_stickers WHERE is_active`
       );
@@ -466,50 +475,67 @@ export class ShopService {
       const odds = await getStickerOdds(client);
       const tiers = (Object.keys(odds) as StickerRarity[]).filter((r) => catalog.some((s) => s.rarity === r));
       const totalWeight = tiers.reduce((sum, r) => sum + odds[r], 0);
-      let roll = randomInt(totalWeight);
-      let rarity = tiers[0];
-      for (const r of tiers) {
-        if (roll < odds[r]) {
-          rarity = r;
-          break;
+
+      const results: { sticker: ShopSticker; isDuplicate: boolean; refund: number; quantity: number }[] = [];
+      for (let i = 0; i < count; i++) {
+        let roll = randomInt(totalWeight);
+        let rarity = tiers[0];
+        for (const r of tiers) {
+          if (roll < odds[r]) {
+            rarity = r;
+            break;
+          }
+          roll -= odds[r];
         }
-        roll -= odds[r];
-      }
-      const pool_ = catalog.filter((s) => s.rarity === rarity);
-      const sticker = pool_[randomInt(pool_.length)];
-
-      const { rows: ownedRows } = await client.query(
-        `SELECT 1 FROM tr_user_stickers WHERE user_id = $1 AND sticker_id = $2 FOR UPDATE`,
-        [userId, sticker.id]
-      );
-      const isDuplicate = ownedRows.length > 0;
-
-      const { rows: draw } = await client.query(
-        `INSERT INTO tr_sticker_draws (user_id, sticker_id, is_duplicate) VALUES ($1, $2, $3) RETURNING id`,
-        [userId, sticker.id, isDuplicate]
-      );
-      // ได้ซ้ำเก็บซ้อนเป็นจำนวนชิ้น (migration 053) — ใช้จนหมดแล้วสุ่มได้อีกก็กลับมามีชิ้นใช้
-      const { rows: stack } = await client.query(
-        `INSERT INTO tr_user_stickers (user_id, sticker_id, total_obtained, quantity) VALUES ($1, $2, 1, 1)
-         ON CONFLICT (user_id, sticker_id)
-         DO UPDATE SET total_obtained = tr_user_stickers.total_obtained + 1,
-                       quantity = tr_user_stickers.quantity + 1,
-                       last_obtained_at = now()
-         RETURNING quantity`,
-        [userId, sticker.id]
-      );
-      await addLedger(client, userId, -SHOP_PRICES.stickerDraw, 'shop_sticker_draw', draw[0].id);
-      // ได้ซ้ำ (เคยสุ่มได้แบบนี้แล้ว) ได้ทั้งชิ้นเพิ่มและคืน 1 แต้ม — ผู้ใช้เลือกให้คงการคืนแต้มไว้ (15 ธ.ค. 2569)
-      if (isDuplicate) {
-        await addLedger(client, userId, SHOP_PRICES.stickerDuplicateRefund, 'shop_sticker_refund', draw[0].id);
+        const pool_ = catalog.filter((s) => s.rarity === rarity);
+        const sticker = pool_[randomInt(pool_.length)];
+        results.push(await this.recordDraw(client, userId, sticker));
       }
       return {
-        sticker: mapSticker(sticker),
-        isDuplicate,
-        refund: isDuplicate ? SHOP_PRICES.stickerDuplicateRefund : 0,
-        quantity: stack[0].quantity as number,
+        results,
+        cost: SHOP_PRICES.stickerDraw * count,
+        refund: results.reduce((sum, r) => sum + r.refund, 0),
       };
     });
+  }
+
+  /** บันทึกผลสุ่ม 1 ครั้ง: ประวัติสุ่ม + เพิ่มชิ้นในคลัง + หักแต้ม (+ คืนแต้มถ้าได้ซ้ำ) */
+  private async recordDraw(
+    client: PoolClient,
+    userId: number,
+    sticker: { id: number; name: string; image_url: string | null; emoji: string | null; rarity: StickerRarity }
+  ) {
+    const { rows: ownedRows } = await client.query(
+      `SELECT 1 FROM tr_user_stickers WHERE user_id = $1 AND sticker_id = $2 FOR UPDATE`,
+      [userId, sticker.id]
+    );
+    const isDuplicate = ownedRows.length > 0;
+
+    const { rows: draw } = await client.query(
+      `INSERT INTO tr_sticker_draws (user_id, sticker_id, is_duplicate) VALUES ($1, $2, $3) RETURNING id`,
+      [userId, sticker.id, isDuplicate]
+    );
+    // ได้ซ้ำเก็บซ้อนเป็นจำนวนชิ้น (migration 053) — ใช้จนหมดแล้วสุ่มได้อีกก็กลับมามีชิ้นใช้
+    const { rows: stack } = await client.query(
+      `INSERT INTO tr_user_stickers (user_id, sticker_id, total_obtained, quantity) VALUES ($1, $2, 1, 1)
+       ON CONFLICT (user_id, sticker_id)
+       DO UPDATE SET total_obtained = tr_user_stickers.total_obtained + 1,
+                     quantity = tr_user_stickers.quantity + 1,
+                     last_obtained_at = now()
+       RETURNING quantity`,
+      [userId, sticker.id]
+    );
+    await addLedger(client, userId, -SHOP_PRICES.stickerDraw, 'shop_sticker_draw', draw[0].id);
+    // ได้ซ้ำ (เคยสุ่มได้แบบนี้แล้ว) ได้ทั้งชิ้นเพิ่มและคืน 1 แต้ม — ผู้ใช้เลือกให้คงการคืนแต้มไว้ (15 ธ.ค. 2569)
+    if (isDuplicate) {
+      await addLedger(client, userId, SHOP_PRICES.stickerDuplicateRefund, 'shop_sticker_refund', draw[0].id);
+    }
+    return {
+      sticker: mapSticker(sticker),
+      isDuplicate,
+      refund: isDuplicate ? SHOP_PRICES.stickerDuplicateRefund : 0,
+      quantity: stack[0].quantity as number,
+    };
   }
 
   /**

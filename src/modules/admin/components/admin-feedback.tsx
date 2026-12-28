@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
+import { Button, IconTile } from '@/components/ui/primitives';
 
 type Tone = 'success' | 'error' | 'info';
 
@@ -51,10 +52,11 @@ export function AdminFeedbackProvider({ children }: { children: ReactNode }) {
     setDialog(null);
   }
 
-  const toneStyle: Record<Tone, { box: string; icon: typeof Info }> = {
-    success: { box: 'border-emerald-200 bg-emerald-50 text-emerald-800', icon: CheckCircle2 },
-    error: { box: 'border-rose-200 bg-rose-50 text-rose-800', icon: XCircle },
-    info: { box: 'border-indigo-200 bg-white text-slate-700', icon: Info },
+  // พื้น toast เป็นสีเดียวกันทุกแบบ — สถานะบอกด้วยไอคอน (สี + รูปร่าง) คู่กับข้อความ
+  const toneStyle: Record<Tone, { iconClass: string; icon: typeof Info }> = {
+    success: { iconClass: 'text-success-fg', icon: CheckCircle2 },
+    error: { iconClass: 'text-danger-fg', icon: XCircle },
+    info: { iconClass: 'text-fg-muted', icon: Info },
   };
 
   return (
@@ -67,16 +69,17 @@ export function AdminFeedbackProvider({ children }: { children: ReactNode }) {
           return (
             <div
               key={t.id}
-              className={`pointer-events-auto flex w-full max-w-sm items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm font-semibold shadow-lg animate-slide-up ${toneStyle[t.tone].box}`}
+              className="pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-2xl border border-line bg-surface py-3 pl-4 pr-2 text-sm text-fg shadow-pop animate-slide-up"
             >
-              <Icon className="mt-0.5 h-4 w-4 shrink-0" />
-              <p className="flex-1 leading-snug">{t.message}</p>
+              <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${toneStyle[t.tone].iconClass}`} aria-hidden />
+              <p className="flex-1 font-medium leading-snug">{t.message}</p>
               <button
+                type="button"
                 onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))}
-                className="rounded-lg p-0.5 opacity-60 hover:opacity-100 cursor-pointer"
+                className="-my-1.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
                 aria-label="ปิดการแจ้งเตือน"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-4 w-4" aria-hidden />
               </button>
             </div>
           );
@@ -84,42 +87,27 @@ export function AdminFeedbackProvider({ children }: { children: ReactNode }) {
       </div>
 
       {dialog && (
-        <ModalPortal>
-          <div
-            className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
-            onClick={() => closeDialog(false)}
-          >
+        <ModalPortal onClose={() => closeDialog(false)}>
+          <div className="fixed inset-0 z-[80] flex items-center justify-center bg-overlay p-4" onClick={() => closeDialog(false)}>
             <div
               role="alertdialog"
               aria-modal="true"
-              className="w-full max-w-sm rounded-[28px] bg-white p-6 shadow-xl animate-slide-up"
+              aria-labelledby="admin-confirm-title"
+              className="max-h-full w-full max-w-sm overflow-y-auto rounded-2xl bg-surface p-5 shadow-pop animate-slide-up"
               onClick={(e) => e.stopPropagation()}
             >
-              <div
-                className={`inline-flex h-11 w-11 items-center justify-center rounded-2xl ${
-                  dialog.danger ? 'bg-rose-50 text-rose-600' : 'bg-indigo-50 text-indigo-600'
-                }`}
-              >
-                <AlertTriangle className="h-5 w-5" />
-              </div>
-              <h3 className="mt-3 text-base font-extrabold text-slate-900">{dialog.title}</h3>
-              {dialog.message && <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-500">{dialog.message}</p>}
+              <IconTile icon={AlertTriangle} tone={dialog.danger ? 'rose' : 'brand'} size="md" />
+              <h3 id="admin-confirm-title" className="mt-3 text-lg font-bold text-fg">
+                {dialog.title}
+              </h3>
+              {dialog.message && <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-fg-muted">{dialog.message}</p>}
               <div className="mt-5 flex justify-end gap-2">
-                <button
-                  onClick={() => closeDialog(false)}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                >
+                <Button variant="secondary" onClick={() => closeDialog(false)}>
                   ยกเลิก
-                </button>
-                <button
-                  autoFocus
-                  onClick={() => closeDialog(true)}
-                  className={`rounded-xl px-4 py-2 text-xs font-extrabold text-white shadow-xs cursor-pointer ${
-                    dialog.danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'
-                  }`}
-                >
+                </Button>
+                <Button variant={dialog.danger ? 'danger' : 'primary'} autoFocus onClick={() => closeDialog(true)}>
                   {dialog.confirmLabel ?? 'ยืนยัน'}
-                </button>
+                </Button>
               </div>
             </div>
           </div>

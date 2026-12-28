@@ -12,7 +12,11 @@ import { galleryDbService } from '@/modules/gallery/services/gallery.service';
  * - แท็กได้เฉพาะคนที่ปลดล็อกคลังภาพรุ่นนั้นแล้ว (tr_point_transactions 'unlock_generation') หรือแอดมิน
  * - แท็กตัวเอง = ยอมรับทันที, แท็กเพื่อน = รอเจ้าตัวกดยอมรับ (ปฏิเสธ = ลบ)
  * - ลบแท็กได้: คนที่ถูกแท็ก, คนแท็ก (ตอนยังรอยอมรับ), แอดมิน
+ * - เพื่อนกดยอมรับ → คนแท็กได้ +5 แต้ม (ครั้งเดียวต่อรูปต่อคน · แท็กตัวเองไม่ได้ — migration 060)
  */
+
+/** แต้มที่คนแท็กได้เมื่อเพื่อนยอมรับแท็ก */
+export const PHOTO_TAG_REWARD = 5;
 
 export interface PhotoTag {
   id: number;
@@ -112,7 +116,7 @@ export class NasTagService {
           taggedUserId,
           'photo_tag',
           'มีคนแท็กคุณในรูปคลังภาพเก่า',
-          `${tagger.name} แท็กคุณในรูปของ${parsed.generation} — ยอมรับหรือปฏิเสธได้ที่ โปรไฟล์ → อัลบั้มของฉัน`,
+          `${tagger.name} แท็กคุณในรูปของ${parsed.generation} — ยอมรับหรือปฏิเสธได้ที่ โปรไฟล์ → อัลบั้มของฉัน (ยอมรับแล้วคนแท็กได้ +${PHOTO_TAG_REWARD} แต้ม)`,
           '/profile',
           String(rows[0].id)
         )
@@ -139,12 +143,56 @@ export class NasTagService {
    */
   async respond(tagId: number, userId: number, accept: boolean): Promise<boolean> {
     if (accept) {
-      const { rowCount } = await pool.query(
-        `UPDATE tr_photo_tags SET status = 'accepted', responded_at = now()
-         WHERE id = $1 AND tagged_user_id = $2 AND status = 'pending'`,
-        [tagId, userId]
-      );
-      return Boolean(rowCount);
+      const client = await pool.connect();
+      let reward: { taggerId: number; generation: string | null } | null = null;
+      try {
+        await client.query('BEGIN');
+        const { rows } = await client.query(
+          `UPDATE tr_photo_tags t SET status = 'accepted', responded_at = now()
+           FROM ms_gallery_photos p
+           WHERE t.id = $1 AND t.tagged_user_id = $2 AND t.status = 'pending' AND p.id = t.photo_id
+           RETURNING t.photo_id, t.tagged_by, t.source,
+                     (SELECT g.label FROM ms_generations g WHERE g.id = p.generation_id) AS generation`,
+          [tagId, userId]
+        );
+        if (rows.length === 0) {
+          await client.query('ROLLBACK');
+          return false;
+        }
+        // คนแท็กได้ +PHOTO_TAG_REWARD เมื่อเพื่อนยอมรับ (migration 060) — แท็กตัวเอง/แท็กแนะนำจากใบหน้าไม่ได้
+        // ครั้งเดียวต่อ (คนแท็ก, รูป, คนถูกแท็ก): ลบแท็กแล้วแท็กใหม่ไม่ได้แต้มซ้ำ
+        const t = rows[0];
+        if (t.source === 'member' && t.tagged_by && t.tagged_by !== userId) {
+          const { rows: awarded } = await client.query(
+            `INSERT INTO tr_point_transactions (user_id, points, reason, reference_id)
+             VALUES ($1, $2, 'photo_tag_accepted', $3)
+             ON CONFLICT (user_id, reference_id) WHERE reason = 'photo_tag_accepted' DO NOTHING
+             RETURNING id`,
+            [t.tagged_by, PHOTO_TAG_REWARD, `${t.photo_id}:${userId}`]
+          );
+          if (awarded.length) reward = { taggerId: t.tagged_by, generation: t.generation };
+        }
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+      } finally {
+        client.release();
+      }
+      if (reward) {
+        const { rows: me } = await pool.query(`SELECT name FROM ms_users WHERE id = $1`, [userId]);
+        await notificationDbService
+          .createNotification(
+            reward.taggerId,
+            'photo_tag_accepted',
+            `${me[0]?.name ?? 'เพื่อน'} ยอมรับแท็กของคุณ · +${PHOTO_TAG_REWARD} แต้ม`,
+            `ขอบคุณที่ช่วยแท็กเพื่อนในรูป${reward.generation ? `ของ${reward.generation}` : 'คลังภาพเก่า'} แท็กเพื่อนคนอื่นต่อได้ที่คลังภาพ`,
+            '/gallery',
+            String(tagId)
+          )
+          .catch(() => {});
+      }
+      return true;
     }
     const { rowCount: declined } = await pool.query(
       `UPDATE tr_photo_tags SET status = 'declined', responded_at = now()

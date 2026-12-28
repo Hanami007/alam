@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Ban, EyeOff, Eye, Flag, Loader2, RefreshCw, Trash2, XCircle, MessageSquare, FileText } from 'lucide-react';
+import { Ban, CheckCircle2, EyeOff, Eye, Flag, Loader2, RefreshCw, Trash2, XCircle, MessageSquare, FileText } from 'lucide-react';
+import { Badge, Button, IconTile, Input, cardClass, cx } from '@/components/ui/primitives';
 
 interface ReportReasonEntry {
   reason: string;
@@ -138,89 +139,99 @@ export function ContentReportQueue({ onCountChange }: { onCountChange?: (count: 
   }
 
   return (
-    <section className="rounded-[28px] border border-slate-200/80 bg-white p-6 shadow-xs space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-rose-600">Content Reports</p>
-          <h2 className="text-lg font-bold text-slate-900">คิวรายงานเนื้อหาไม่เหมาะสม</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            เนื้อหาที่หลุดตัวกรองคำแล้วถูกสมาชิกกดรายงาน — ซ่อน (ย้อนคืนได้) หรือลบถาวร
-          </p>
+    <section className={cx(cardClass, 'space-y-4 p-4 sm:p-5')}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-[1_1_16rem] items-start gap-3">
+          <IconTile icon={Flag} tone="rose" size="md" />
+          <div className="min-w-0 space-y-0.5">
+            <h2 className="text-lg font-bold text-fg">คิวรายงานเนื้อหาไม่เหมาะสม</h2>
+            <p className="text-sm text-fg-muted">
+              เนื้อหาที่หลุดตัวกรองคำแล้วถูกสมาชิกกดรายงาน — ซ่อน (ย้อนคืนได้) หรือลบถาวร
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-xl border border-slate-200 p-0.5 bg-slate-50">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* สลับมุมมองแบบแคปซูล: อันที่เลือก = ไล่สีแบรนด์ */}
+          <div className="inline-flex gap-1 rounded-full border border-line bg-surface p-1">
             {(['pending', 'resolved'] as const).map((v) => (
               <button
                 key={v}
+                type="button"
                 onClick={() => reload(v)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                  view === v ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
-                }`}
+                aria-pressed={view === v}
+                className={cx(
+                  'min-h-8 cursor-pointer rounded-full px-3.5 text-sm font-medium transition-[background-color,color,box-shadow]',
+                  view === v ? 'bg-brand text-on-primary shadow-glow-sm' : 'text-fg-muted hover:bg-surface-2 hover:text-fg',
+                )}
               >
                 {v === 'pending' ? 'รอตรวจสอบ' : 'ดำเนินการแล้ว'}
               </button>
             ))}
           </div>
-          <button
-            onClick={() => reload()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> รีเฟรช
-          </button>
+          <Button variant="secondary" onClick={() => reload()}>
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden /> รีเฟรช
+          </Button>
         </div>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
-          {error}
+        <div className="flex items-start gap-2 rounded-control bg-danger-soft px-3 py-2.5 text-sm text-danger-fg">
+          <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span className="min-w-0">{error}</span>
         </div>
       )}
 
       {loading ? (
-        <div className="flex items-center justify-center py-10 text-slate-400">
-          <Loader2 className="h-5 w-5 animate-spin" />
+        <div className="flex items-center justify-center py-10 text-fg-muted">
+          <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-200 py-10 text-center text-sm text-slate-400">
+        <div className="flex flex-col items-center gap-3 py-10 text-center text-sm text-fg-muted">
+          {view === 'pending' && <IconTile icon={CheckCircle2} tone="emerald" size="lg" />}
           {view === 'pending' ? 'ไม่มีรายงานที่รอตรวจสอบ' : 'ยังไม่มีประวัติการดำเนินการ'}
         </div>
       ) : (
-        <ul className="space-y-3">
+        <ul className="divide-y divide-line">
           {items.map((item) => {
             const key = `${item.targetType}-${item.targetId}`;
             const busy = busyKey === key;
             const TypeIcon = item.targetType === 'comment' ? MessageSquare : FileText;
             return (
-              <li key={key} className="rounded-2xl border border-slate-200 p-4 space-y-3">
+              <li key={key} className="space-y-3 py-4 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 font-bold text-slate-700">
-                    <TypeIcon className="h-3.5 w-3.5" />
+                  <Badge>
+                    <TypeIcon className="h-3.5 w-3.5" aria-hidden />
                     {{ post: 'โพสต์', poll: 'โพล', comment: 'ความคิดเห็น' }[item.targetType]} #{item.targetId}
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2 py-0.5 font-bold text-rose-600">
-                    <Flag className="h-3.5 w-3.5" /> {item.reportCount} รายงาน
-                  </span>
+                  </Badge>
+                  <Badge tone="danger" className="tabular-nums">
+                    <Flag className="h-3.5 w-3.5" aria-hidden /> {item.reportCount} รายงาน
+                  </Badge>
                   {item.isHidden && (
-                    <span className="rounded-lg bg-amber-50 px-2 py-0.5 font-bold text-amber-700">ซ่อนอยู่</span>
+                    <Badge tone="warning">
+                      <EyeOff className="h-3.5 w-3.5" aria-hidden />
+                      ซ่อนอยู่
+                    </Badge>
                   )}
                   {view === 'resolved' && (
-                    <span className="rounded-lg bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">
+                    <Badge tone="success">
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
                       {STATUS_LABELS[item.status] ?? item.status}
-                    </span>
+                    </Badge>
                   )}
-                  <span className="text-slate-400">โดย {item.authorName ?? 'ไม่ทราบ'}</span>
+                  <span className="text-fg-muted">โดย {item.authorName ?? 'ไม่ทราบ'}</span>
                 </div>
 
-                <p className="rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-800 whitespace-pre-wrap break-words line-clamp-4">
+                {/* ข้อความที่ถูกรายงาน — แสดงแบบคำพูดยกมา (เส้นซ้าย) ไม่ใช่กล่องซ้อนในการ์ด */}
+                <p className="line-clamp-4 whitespace-pre-wrap break-words border-l-2 border-primary/40 pl-3 text-sm text-fg">
                   {item.preview}
                 </p>
 
-                <ul className="space-y-1 text-xs text-slate-600">
+                <ul className="space-y-1 text-sm text-fg-muted">
                   {item.reasons.map((r, i) => (
                     <li key={i}>
-                      <span className="font-bold text-slate-800">{REASON_LABELS[r.reason] ?? r.reason}</span>
+                      <span className="font-medium text-fg">{REASON_LABELS[r.reason] ?? r.reason}</span>
                       {r.detail ? ` — ${r.detail}` : ''}
-                      <span className="text-slate-400"> · {r.reporterName}</span>
+                      <span> · {r.reporterName}</span>
                     </li>
                   ))}
                 </ul>
@@ -228,48 +239,33 @@ export function ContentReportQueue({ onCountChange }: { onCountChange?: (count: 
                 <div className="flex flex-wrap items-center gap-2">
                   {view === 'pending' && (
                     <>
-                      <button
-                        disabled={busy}
-                        onClick={() => act(item, 'hide')}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600 disabled:opacity-50 cursor-pointer"
-                      >
-                        <EyeOff className="h-3.5 w-3.5" /> ซ่อนจากฟีด
-                      </button>
-                      <button
-                        disabled={busy}
-                        onClick={() => act(item, 'delete')}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
+                      <Button size="sm" disabled={busy} onClick={() => act(item, 'hide')}>
+                        <EyeOff className="h-4 w-4" aria-hidden /> ซ่อนจากฟีด
+                      </Button>
+                      <Button variant="danger" size="sm" disabled={busy} onClick={() => act(item, 'delete')}>
+                        <Trash2 className="h-4 w-4" aria-hidden />
                         {confirmDeleteKey === key ? 'กดอีกครั้งเพื่อยืนยันลบถาวร' : 'ลบถาวร'}
-                      </button>
-                      <button
-                        disabled={busy}
-                        onClick={() => act(item, 'dismiss')}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-                      >
-                        <XCircle className="h-3.5 w-3.5" /> ไม่ผิด (ยกเลิกรายงาน)
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(item, 'dismiss')}>
+                        <XCircle className="h-4 w-4" aria-hidden /> ไม่ผิด (ยกเลิกรายงาน)
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         disabled={busy}
                         onClick={() => openKeywordForm(key)}
                         title="ลากคลุมคำในตัวอย่างข้อความก่อนกด จะใส่คำนั้นให้อัตโนมัติ"
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
                       >
-                        <Ban className="h-3.5 w-3.5" /> เพิ่มเป็นคำต้องห้าม
-                      </button>
+                        <Ban className="h-4 w-4" aria-hidden /> เพิ่มเป็นคำต้องห้าม
+                      </Button>
                     </>
                   )}
                   {view === 'resolved' && item.isHidden && (
-                    <button
-                      disabled={busy}
-                      onClick={() => act(item, 'unhide')}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-                    >
-                      <Eye className="h-3.5 w-3.5" /> เลิกซ่อน
-                    </button>
+                    <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(item, 'unhide')}>
+                      <Eye className="h-4 w-4" aria-hidden /> เลิกซ่อน
+                    </Button>
                   )}
-                  {busy && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
+                  {busy && <Loader2 className="h-4 w-4 animate-spin text-fg-muted" aria-hidden />}
                 </div>
                 {keywordFor === key && (
                   <form
@@ -277,35 +273,40 @@ export function ContentReportQueue({ onCountChange }: { onCountChange?: (count: 
                       e.preventDefault();
                       addKeyword(key);
                     }}
-                    className="flex flex-wrap items-center gap-2 rounded-xl bg-rose-50/60 p-2.5"
+                    className="space-y-1.5"
                   >
-                    <input
-                      autoFocus
-                      value={keywordDraft}
-                      maxLength={50}
-                      onChange={(e) => setKeywordDraft(e.target.value)}
-                      placeholder="คำที่ต้องการบล็อก"
-                      aria-label="คำต้องห้ามใหม่"
-                      className="min-w-[10rem] flex-1 rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-sm focus:border-rose-400 focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={busy || keywordDraft.trim().length < 2}
-                      className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
-                    >
-                      เพิ่ม
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setKeywordFor(null)}
-                      className="rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-700 cursor-pointer"
-                    >
-                      ยกเลิก
-                    </button>
+                    <label htmlFor={`report-keyword-${key}`} className="block text-sm font-medium text-fg">
+                      คำต้องห้ามใหม่
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        id={`report-keyword-${key}`}
+                        autoFocus
+                        value={keywordDraft}
+                        maxLength={50}
+                        onChange={(e) => setKeywordDraft(e.target.value)}
+                        placeholder="คำที่ต้องการบล็อก"
+                        aria-label="คำต้องห้ามใหม่"
+                        className="min-w-40 flex-1"
+                      />
+                      <Button type="submit" disabled={busy || keywordDraft.trim().length < 2}>
+                        เพิ่ม
+                      </Button>
+                      <Button variant="secondary" onClick={() => setKeywordFor(null)}>
+                        ยกเลิก
+                      </Button>
+                    </div>
                   </form>
                 )}
                 {keywordNotice?.key === key && (
-                  <p className={`text-xs font-semibold ${keywordNotice.ok ? 'text-emerald-700' : 'text-rose-600'}`}>{keywordNotice.text}</p>
+                  <p className={`flex items-start gap-1.5 text-sm ${keywordNotice.ok ? 'text-success-fg' : 'text-danger-fg'}`}>
+                    {keywordNotice.ok ? (
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                    ) : (
+                      <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                    )}
+                    <span className="min-w-0">{keywordNotice.text}</span>
+                  </p>
                 )}
               </li>
             );

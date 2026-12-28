@@ -2,14 +2,27 @@
 
 export type StickerRarity = 'common' | 'rare' | 'legendary';
 
-/** ชื่อและสีประจำระดับ: R = เงิน, SR = ม่วง, SSR = ทอง (ใช้ทั้งป้าย ขอบการ์ดอัลบั้ม และหน้าแอดมิน) */
+/**
+ * ชื่อและสีประจำระดับ: R = เงิน, SR = ม่วงลาเวนเดอร์, SSR = ทอง (ใช้ทั้งป้าย ขอบการ์ดอัลบั้ม และหน้าแอดมิน)
+ * ป้ายแบบพื้นอ่อน + เส้นขอบใน (ring-inset) — เดิมเป็นพื้นทึบสีจัด (ส้ม/ม่วงเข้ม) เจ้าของเว็บบอกว่าสีไม่สวย (28 ธ.ค. 2569)
+ * SSR ไล่ทองอ่อนให้ดูพิเศษกว่าระดับอื่น · ข้อความผ่าน 4.5:1 ทั้งโหมดสว่าง/มืด (amber-800 บน amber-50 ≈ 7:1)
+ */
 export const RARITY_STYLE: Record<StickerRarity, { label: string; badge: string; frame: string }> = {
-  common: { label: 'R', badge: 'bg-slate-200 text-slate-700', frame: 'border-slate-300 bg-gradient-to-br from-white to-slate-100' },
-  rare: { label: 'SR', badge: 'bg-violet-500 text-white', frame: 'border-violet-400 bg-gradient-to-br from-violet-50 to-fuchsia-50' },
+  common: {
+    label: 'R',
+    badge: 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-300 dark:bg-slate-400/10 dark:text-slate-300 dark:ring-slate-400/30',
+    frame: 'border-line bg-surface-2',
+  },
+  rare: {
+    label: 'SR',
+    badge: 'bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-300 dark:bg-violet-400/15 dark:text-violet-200 dark:ring-violet-400/40',
+    frame: 'border-violet-300 bg-violet-50 dark:border-violet-400/40 dark:bg-violet-400/10',
+  },
   legendary: {
     label: 'SSR',
-    badge: 'bg-gradient-to-r from-yellow-300 via-amber-400 to-yellow-500 text-amber-950',
-    frame: 'border-yellow-400 bg-gradient-to-br from-yellow-50 via-amber-100 to-yellow-200',
+    badge:
+      'bg-linear-to-r from-amber-50 via-yellow-100 to-amber-100 text-amber-800 ring-1 ring-inset ring-amber-300 dark:from-amber-400/20 dark:via-yellow-300/25 dark:to-amber-400/20 dark:text-amber-200 dark:ring-amber-300/40',
+    frame: 'border-amber-300 bg-amber-50 dark:border-amber-300/40 dark:bg-amber-400/10',
   },
 };
 

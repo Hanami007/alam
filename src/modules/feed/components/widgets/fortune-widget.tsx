@@ -1,6 +1,7 @@
 'use client';
 
 import { Sparkles, Dices } from 'lucide-react';
+import { SectionHeader, cardClass, cx } from '@/components/ui/primitives';
 
 interface FortuneWidgetProps {
   fortuneText: string;
@@ -10,27 +11,33 @@ interface FortuneWidgetProps {
 
 export function FortuneWidget({ fortuneText, isSpinning, onSpin }: FortuneWidgetProps) {
   return (
-    <div className="rounded-[26px] border border-purple-200/70 bg-gradient-to-br from-purple-50/70 via-white to-pink-50/40 p-4.5 shadow-card transition-all duration-200">
-      <div className="flex items-center justify-between">
-        <h3 className="text-xs font-bold text-purple-900 flex items-center gap-1.5">
-          <Sparkles className="h-4 w-4 text-purple-500" />
-          <span>เซียมซีศิษย์เก่าประจำวัน</span>
-        </h3>
-        <button
-          onClick={onSpin}
-          disabled={isSpinning}
-          className="rounded-full bg-purple-100 px-2.5 py-1 text-xs font-bold text-purple-700 hover:bg-purple-200 transition-colors flex items-center gap-1 active:scale-95"
-        >
-          <Dices className={`h-3 w-3 ${isSpinning ? 'animate-spin' : ''}`} />
-          <span>สุ่มดวง</span>
-        </button>
-      </div>
+    <section className={cx(cardClass, 'relative overflow-hidden p-4')}>
+      {/* แสงเรืองสีชมพู/ม่วงจางๆ มุมการ์ด — ตกแต่งล้วน */}
+      <span aria-hidden className="pointer-events-none absolute -right-12 -top-14 h-40 w-40 rounded-full bg-[#7C3AED]/10 blur-2xl" />
 
-      <div className="mt-3 rounded-2xl border border-purple-100/70 bg-white p-3.5 text-center shadow-2xs">
-        <p className="text-xs font-semibold text-purple-800 leading-relaxed transition-all">
-          {fortuneText}
-        </p>
-      </div>
-    </div>
+      <SectionHeader
+        className="relative"
+        icon={Sparkles}
+        tone="pink"
+        title="เซียมซีศิษย์เก่าประจำวัน"
+        action={
+          <button
+            onClick={onSpin}
+            disabled={isSpinning}
+            className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-sm font-semibold text-primary-soft-fg transition-transform hover:scale-105 active:scale-95 disabled:opacity-50"
+          >
+            <Dices className={`h-4 w-4 ${isSpinning ? 'animate-spin' : ''}`} aria-hidden />
+            <span>สุ่มดวง</span>
+          </button>
+        }
+      />
+
+      <p
+        className={`relative mt-4 px-1 pb-1 text-center text-base font-medium leading-relaxed text-fg transition-opacity duration-300 ${isSpinning ? 'opacity-40' : ''}`}
+        aria-live="polite"
+      >
+        {fortuneText}
+      </p>
+    </section>
   );
 }

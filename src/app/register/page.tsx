@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { LocationPicker } from '@/components/ui/location-picker';
 import { PrivacyToggle } from '@/components/ui/privacy-toggle';
 import { DatePicker } from '@/components/ui/date-picker';
 import { SelectMenu } from '@/components/ui/select-menu';
+import { Badge, Button, IconTile, buttonClass, cx, inputClass, type TileTone } from '@/components/ui/primitives';
+import { FacebookIcon, LineIcon } from '@/components/ui/brand-icons';
 import { FIELD_LIMITS } from '@/lib/field-limits';
 import { formatPhoneInput, normalizePhone, PHONE_INPUT_MAX_LENGTH } from '@/lib/phone';
 import { normalizeFacebook, normalizeLineId } from '@/lib/contact-fields';
@@ -14,54 +15,37 @@ import { ContentWarningModal, toContentWarning, type ContentWarning } from '@/co
 import { resizeImageToDataUrl } from '@/lib/image-resize';
 import { canSelfGraduate, checkStudentId, parseStudentId, studyYearOf } from '@/lib/student-id';
 import {
-  GraduationCap,
-  Lock,
-  User,
-  Mail,
-  MapPin,
-  ArrowRight,
-  ShieldCheck,
   AlertCircle,
+  ArrowRight,
+  BookOpen,
+  Briefcase,
+  Camera,
+  CheckCircle2,
   Eye,
   EyeOff,
-  Sparkles,
-  CheckCircle2,
-  Users,
-  Compass,
-  Building2,
-  Briefcase,
-  Layers,
-  Quote,
   FileText,
-  BookOpen,
-  BellRing,
-  CheckSquare,
-  Square,
-  ExternalLink,
-  Shield,
-  X,
-  ChevronRight,
+  GraduationCap,
   Info,
-  Check,
-  Camera,
-  Upload,
-  HeartHandshake,
-  Link2,
-  MessageCircle,
-  Phone,
-  ChevronDown,
-  Image as ImageIcon,
   Landmark,
-  Megaphone,
+  MessageCircle,
+  ShieldCheck,
+  Smile,
+  Sparkles,
+  Upload,
+  UserRound,
+  Users,
+  X,
+  type LucideIcon,
 } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
 import { AVATAR_REQUIRED_MESSAGE } from '@/lib/avatar-policy';
 import { RESEARCH_NOTICE_TEXT } from '@/modules/research/research-notice';
 
-export default function RegisterPage() {
-  const router = useRouter();
+// การ์ดหลักของหน้าสมัคร: ขอบไล่สี + เงาลอย (แบบเดียวกับหน้าเข้าสู่ระบบ)
+const entryCardClass = 'rounded-2xl border-brand shadow-pop';
 
+export default function RegisterPage() {
   // Options from API
   const [generations, setGenerations] = useState<any[]>([]);
   const [provinces, setProvinces] = useState<any[]>([]);
@@ -98,16 +82,19 @@ export default function RegisterPage() {
   // Profile & Mentorship (ข้อมูลจำเป็นสำหรับแสดงในหน้าเว็บ)
   // รูปโปรไฟล์บังคับ และต้องอัปโหลดรูปตัวเองจากเครื่องเท่านั้น (เลิกรูปตัวเลือก/วางลิงก์ — src/lib/avatar-policy.ts)
   const [avatarUrl, setAvatarUrl] = useState<string>('');
-  const [isAvailableForMentorship, setIsAvailableForMentorship] = useState<boolean>(true);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  // ให้คำแนะนำรุ่นน้อง: ปิดเป็นค่าเริ่มต้น ให้ผู้สมัครเลือกเปิดเอง (เปิดแล้วรุ่นน้องติดต่อได้ จึงไม่ควรเปิดให้ล่วงหน้า)
+  // มีผลกับคนสมัครใหม่เท่านั้น — สมาชิกเดิมไม่ถูกแตะ (ตัดสินใจตอนปรับดีไซน์ 24 ธ.ค. 2569)
+  const [isAvailableForMentorship, setIsAvailableForMentorship] = useState<boolean>(false);
 
-  // การแสดงข้อมูลส่วนตัวรายฟิลด์ (ไอคอนเขียว = สมาชิกคนอื่นเห็น, แดง = ซ่อน)
-  // ซ่อนเป็นค่าเริ่มต้น ยกเว้นวันเกิด (วิดเจ็ตอวยพรหน้าฟีด แสดงแค่วัน/เดือน) และ Facebook/LINE
-  // (กรอกไว้ให้เพื่อนติดต่อ — เดิมซ่อนเป็นค่าเริ่มต้น กรอกแล้วไม่มีใครเห็น ผู้ใช้เลือกให้เปิด 15 ธ.ค. 2569)
+  // การแสดงข้อมูลส่วนตัวรายฟิลด์ (สวิตช์ "แสดง" = สมาชิกคนอื่นเห็น, "ซ่อน" = เห็นเฉพาะตัวเองและผู้ดูแลระบบ)
+  // ซ่อนเป็นค่าเริ่มต้น ยกเว้น Facebook/LINE (กรอกไว้ให้เพื่อนติดต่อ — เดิมซ่อนเป็นค่าเริ่มต้น กรอกแล้วไม่มีใครเห็น
+  // ผู้ใช้เลือกให้เปิด 15 ธ.ค. 2569) วันเกิดเปลี่ยนเป็นซ่อนตั้งแต่ปรับดีไซน์ 24 ธ.ค. 2569 (PDPA: ไม่เปิดข้อมูลส่วนตัวให้ล่วงหน้า)
   // ไม่ยินยอมเผยแพร่ในเครือข่าย (consentPublicNetwork) = ไม่ส่งช่องทางติดต่อไปแสดง ดูตอนส่งฟอร์ม
   const [fieldVisibility, setFieldVisibility] = useState({
     showEmail: false,
     showStudentId: false,
-    showBirthDate: true,
+    showBirthDate: false,
     showFacebook: true,
     showLineId: true,
   });
@@ -119,14 +106,18 @@ export default function RegisterPage() {
   const [consentTerms, setConsentTerms] = useState(false); // Required
   const [consentVerification, setConsentVerification] = useState(false); // Required
   // รวม 4 ตัวเลือกเดิม (Yearbook, Hometown Map, Workplace Map, Communications) เป็น 1 ตัวเลือก
-  const [consentPublicNetwork, setConsentPublicNetwork] = useState(true);
+  // ไม่ติ๊กไว้ล่วงหน้า (PDPA: ความยินยอมต้องมาจากการกระทำของเจ้าของข้อมูล) — มีผลกับคนสมัครใหม่เท่านั้น
+  const [consentPublicNetwork, setConsentPublicNetwork] = useState(false);
 
   // Policy Details Modal State
   const [activeModal, setActiveModal] = useState<'pdpa' | 'terms' | 'verification' | null>(null);
+  // หน้าสรุปข้อมูลก่อนส่ง (ตรวจฟอร์มผ่านแล้วจึงเปิด ปุ่มยืนยันในหน้านี้เป็นตัวส่งจริง)
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   const [contentWarning, setContentWarning] = useState<ContentWarning | null>(null);
   const [successData, setSuccessData] = useState<any | null>(null);
 
@@ -233,7 +224,7 @@ export default function RegisterPage() {
   const studentIdHint: { tone: 'warn' | 'info'; text: string } | null = !idCheck
     ? null
     : !idCheck.ok
-      ? // กำลังพิมพ์ไม่ครบ = คำแนะนำ (ไม่ใช่คำเตือนสีส้ม)
+      ? // กำลังพิมพ์ไม่ครบ = คำแนะนำ (ไม่ใช่ข้อความผิดพลาดสีแดง)
         { tone: idCheck.typing ? 'info' : 'warn', text: idCheck.reason }
       : idCheck.parsed.length === 8
         ? { tone: 'info', text: 'รหัส 8 หลัก = รหัสระบบเดิม (ปีเข้า 2537–2548) ระบบจัดเป็นศิษย์เก่า' }
@@ -267,94 +258,110 @@ export default function RegisterPage() {
     e.target.value = '';
     if (!file) return;
     if (file.size > 15 * 1024 * 1024) {
-      setError('ขนาดรูปภาพต้องไม่เกิน 15MB');
+      setAvatarError('ขนาดรูปภาพต้องไม่เกิน 15MB');
       return;
     }
     // ย่อรูปเหลือ ≤512px ก่อนส่ง — เซิร์ฟเวอร์จะบันทึกเป็นไฟล์แยก แล้วเก็บแค่ path ลงฐานข้อมูล
     resizeImageToDataUrl(file)
-      .then(setAvatarUrl)
-      .catch((err) => setError(err?.message || 'ไม่สามารถอ่านไฟล์รูปภาพได้'));
+      .then((url) => {
+        setAvatarUrl(url);
+        setAvatarError(null);
+      })
+      .catch((err) => setAvatarError(err?.message || 'ไม่สามารถอ่านไฟล์รูปภาพได้'));
   }
 
   // Check required consents
   const requiredCount = [consentPdpa, consentTerms, consentVerification].filter(Boolean).length;
   const isRequiredConsentsComplete = requiredCount === 3;
 
-  async function handleRegister(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
+  // แสดงข้อความผิดพลาดเหนือปุ่มส่ง แล้วเลื่อนจอไปให้เห็น (ฟอร์มยาว ผู้ใช้อยู่ล่างสุดตอนกดส่ง)
+  function showError(message: string) {
+    setError(message);
+    requestAnimationFrame(() => {
+      errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      errorRef.current?.focus({ preventScroll: true });
+    });
+  }
 
+  // ตรวจฟอร์มก่อนเปิดหน้าสรุป — ลำดับและข้อความเหมือนเดิมทุกข้อ (ฝั่ง API ตรวจซ้ำด้วยกติกาเดียวกัน)
+  function validateForm(): string | null {
     if (!name.trim() || !studentId.trim() || !email.trim() || !password) {
-      setError('กรุณากรอกข้อมูลที่จำเป็นให้ครบถ้วน');
-      return;
+      return 'กรุณากรอกข้อมูลที่จำเป็นให้ครบถ้วน';
     }
 
     if (!avatarUrl) {
-      setError(AVATAR_REQUIRED_MESSAGE);
-      return;
+      return AVATAR_REQUIRED_MESSAGE;
     }
 
     if (!/^(\d{8}|\d{10})$/.test(studentId)) {
-      setError('รหัสนักศึกษาต้องเป็นตัวเลข 8 หลัก (รหัสระบบเดิม) หรือ 10 หลัก');
-      return;
+      return 'รหัสนักศึกษาต้องเป็นตัวเลข 8 หลัก (รหัสระบบเดิม) หรือ 10 หลัก';
     }
     {
       const check = checkStudentId(studentId);
       if (!check.ok) {
-        setError(check.reason);
-        return;
+        return check.reason;
       }
     }
 
     // ตรวจช่องทางติดต่อ/เบอร์โทรก่อนส่ง (ฝั่ง API ตรวจซ้ำด้วยกติกาเดียวกัน) — เบอร์โทรบังคับกรอก
     if (!phone.trim()) {
-      setError('กรุณากรอกเบอร์โทรศัพท์');
-      return;
+      return 'กรุณากรอกเบอร์โทรศัพท์';
     }
     const contactError =
       normalizePhone(phone).error || normalizeFacebook(facebookUrl).error || normalizeLineId(lineId).error;
     if (contactError) {
-      setError(contactError);
-      return;
+      return contactError;
     }
 
     if (password.length < 6) {
-      setError('รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร');
-      return;
+      return 'รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร';
     }
 
     if (password !== confirmPassword) {
-      setError('รหัสผ่านและการยืนยันรหัสผ่านไม่ตรงกัน');
-      return;
+      return 'รหัสผ่านและการยืนยันรหัสผ่านไม่ตรงกัน';
     }
 
     if (!generationOptionId) {
-      setError('กรุณาเลือกรุ่น');
-      return;
+      return 'กรุณาเลือกรุ่น';
     }
 
     if (!provinceOptionId) {
-      setError('กรุณาเลือกจังหวัด');
-      return;
+      return 'กรุณาเลือกจังหวัด';
     }
 
     if (studentStatus === 'alumni') {
       if (!company.trim()) {
-        setError('กรุณากรอกชื่อบริษัทหรือองค์กรที่ทำงานปัจจุบันสำหรับศิษย์เก่า');
-        return;
+        return 'กรุณากรอกชื่อบริษัทหรือองค์กรที่ทำงานปัจจุบันสำหรับศิษย์เก่า';
       }
       if (!position.trim()) {
-        setError('กรุณากรอกตำแหน่งงานปัจจุบันสำหรับศิษย์เก่า');
-        return;
+        return 'กรุณากรอกตำแหน่งงานปัจจุบันสำหรับศิษย์เก่า';
       }
     }
 
     // ตรวจสอบความยินยอมที่จำเป็น
     if (!isRequiredConsentsComplete) {
-      setError('กรุณายอมรับข้อกำหนด นโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA) และการยินยอมตรวจสอบตัวตน (3 ข้อแรก) ให้ครบถ้วน');
-      return;
+      return 'กรุณายอมรับข้อกำหนด นโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA) และการยินยอมตรวจสอบตัวตน (3 ข้อแรก) ให้ครบถ้วน';
     }
 
+    return null;
+  }
+
+  // กดปุ่มส่งฟอร์ม = ตรวจข้อมูล แล้วเปิดหน้าสรุปให้ทวนก่อน (ยังไม่ส่งอะไรไปเซิร์ฟเวอร์)
+  function handleReview(e: React.SubmitEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError(null);
+    const problem = validateForm();
+    if (problem) {
+      showError(problem);
+      return;
+    }
+    setConfirmOpen(true);
+  }
+
+  // ปุ่ม "ยืนยันสมัครสมาชิก" ในหน้าสรุป = ส่งข้อมูลจริง (ข้อมูลที่ส่งเหมือนเดิมทุกช่อง)
+  async function submitRegistration() {
+    if (submitting) return;
+    setError(null);
     setSubmitting(true);
 
     try {
@@ -398,1008 +405,1194 @@ export default function RegisterPage() {
       const data = await res.json().catch(() => null);
 
       if (!res.ok) {
+        setConfirmOpen(false);
         const warning = toContentWarning(data);
         if (warning) {
           // คำไม่เหมาะสม: pop-up กลางจอบอกคำที่ต้องแก้ ฟอร์มยังอยู่ให้แก้ต่อได้
           setContentWarning(warning);
           return;
         }
-        setError(data?.error || 'เกิดข้อผิดพลาดในการลงทะเบียน');
+        showError(data?.error || 'เกิดข้อผิดพลาดในการลงทะเบียน');
         return;
       }
 
+      setConfirmOpen(false);
       setSuccessData(data);
-    } catch (err: any) {
-      setError('ไม่สามารถเชื่อมต่อกับเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง');
+      window.scrollTo({ top: 0 });
+    } catch {
+      setConfirmOpen(false);
+      showError('ไม่สามารถเชื่อมต่อกับเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง');
     } finally {
       setSubmitting(false);
     }
   }
 
+  const isAlumni = studentStatus === 'alumni';
+  const optionLabel = (list: { id: number | string; label: string }[], id: string) =>
+    list.find((o) => String(o.id) === id)?.label;
+  const hasPublicContact =
+    (facebookUrl.trim() !== '' && fieldVisibility.showFacebook) || (lineId.trim() !== '' && fieldVisibility.showLineId);
+  const studentIdDescribedBy =
+    [studentIdHint && 'register-student-id-hint', autoMatchedGen && 'register-status-detected'].filter(Boolean).join(' ') ||
+    undefined;
+
   return (
-    <div className="relative min-h-screen w-full flex items-center justify-center bg-slate-950 py-10 px-4 sm:px-6 lg:px-8 overflow-x-hidden">
-      {/* Dynamic Ambient Background Glows */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden">
-        <div className="absolute -top-[20%] -left-[10%] w-[600px] h-[600px] rounded-full bg-indigo-600/15 blur-[120px]" />
-        <div className="absolute top-[30%] -right-[15%] w-[500px] h-[500px] rounded-full bg-purple-600/15 blur-[120px]" />
-        <div className="absolute -bottom-[20%] left-[20%] w-[600px] h-[600px] rounded-full bg-emerald-600/10 blur-[140px]" />
-      </div>
-
-      <div className="relative z-10 w-full max-w-3xl">
-        {/* Header Branding */}
-        <div className="text-center mb-8 space-y-3">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-500/10 border border-indigo-400/20 text-indigo-300 text-xs font-semibold backdrop-blur-md shadow-inner">
-            <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
-            <span>เครือข่ายศิษย์เก่าและนักศึกษา วิทยาการคอมพิวเตอร์ มหาวิทยาลัยแม่โจ้</span>
+    // ไม่ใส่พื้นทึบ (bg-canvas) ที่กล่องครอบทั้งหน้า — ให้แสงออโรร่าของ body (globals.css) ส่องผ่านได้
+    <div className="relative isolate min-h-screen w-full px-4 py-8 sm:px-6 sm:py-12">
+      <div className="mx-auto w-full max-w-2xl">
+        <header className="relative mb-8 flex flex-col items-center gap-4 text-center">
+          {/* แสงเรืองจางๆ หลังโลโก้ (แบบหน้าเข้าสู่ระบบ) — ตกแต่งล้วน */}
+          <span
+            aria-hidden
+            className="pointer-events-none absolute -top-10 left-1/2 -z-10 h-44 w-72 -translate-x-1/2 rounded-full bg-vivid opacity-20 blur-3xl"
+          />
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-on-primary shadow-glow-sm">
+            <GraduationCap className="h-7 w-7" aria-hidden />
+          </span>
+          <div className="space-y-1.5">
+            <h1 className="text-2xl font-bold text-fg">
+              สมัครสมาชิก{' '}
+              <span className="tracking-tight">
+                CSMJU<span className="text-gradient">Connect</span>
+              </span>
+            </h1>
+            <p className="mx-auto max-w-lg text-sm text-fg-muted">
+              เครือข่ายศิษย์เก่าและนักศึกษา วิทยาการคอมพิวเตอร์ มหาวิทยาลัยแม่โจ้
+            </p>
           </div>
+        </header>
 
-          <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight bg-gradient-to-r from-white via-indigo-100 to-indigo-300 bg-clip-text text-transparent">
-            สมัครสมาชิก CS MJU CONNECT
-          </h1>
-          <p className="text-sm text-slate-400 max-w-lg mx-auto leading-relaxed">
-            เชื่อมต่อสายสัมพันธ์ ส่งเสริมโอกาสทางวิชาชีพ และร่วมสร้างเครือข่าย CS แม่โจ้ให้เข้มแข็ง
-          </p>
-        </div>
-
-        {/* Success Card */}
         {successData ? (
-          <div className="rounded-3xl border border-emerald-500/30 bg-slate-900/90 backdrop-blur-2xl p-8 sm:p-12 shadow-2xl text-center space-y-6 animate-slide-up">
-            <div className="inline-flex h-20 w-20 items-center justify-center rounded-3xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shadow-lg shadow-emerald-500/20">
-              <CheckCircle2 className="h-10 w-10" />
+          <div className={cx(entryCardClass, 'space-y-6 p-6 text-center animate-slide-up sm:p-8')}>
+            <div className="mx-auto w-fit">
+              <IconTile icon={CheckCircle2} tone="emerald" size="lg" />
             </div>
 
             <div className="space-y-2">
-              <h2 className="text-2xl sm:text-3xl font-black text-white">
-                ลงทะเบียนสำเร็จ! รอการยืนยันตัวตน
-              </h2>
-              <p className="text-sm text-slate-300 max-w-lg mx-auto leading-relaxed">
-                บัญชีของคุณได้รับการบันทึกแล้ว และอยู่ในสถานะ <span className="font-bold text-amber-300">รอยืนยันตัวตน (Pending)</span> เมื่อเพื่อนร่วมรุ่นหรือผู้ดูแลระบบยืนยันแล้ว คุณจะเข้าสู่ระบบได้ทันที
+              <h2 className="text-xl font-bold text-fg">ลงทะเบียนสำเร็จ รอการยืนยันตัวตน</h2>
+              <p className="mx-auto max-w-md text-sm text-fg-muted">
+                บัญชีของคุณอยู่ในสถานะ <span className="font-medium text-fg">รอยืนยันตัวตน</span>{' '}
+                เมื่อเพื่อนร่วมรุ่นหรือผู้ดูแลระบบยืนยันแล้ว คุณจะเข้าสู่ระบบได้ทันที
               </p>
             </div>
 
-            <div className="rounded-2xl bg-indigo-950/50 border border-indigo-500/30 p-5 text-left space-y-3 text-xs text-slate-300">
-              <p className="font-bold flex items-center gap-2 text-indigo-300 text-sm">
-                <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                สถานะการลงทะเบียนในระบบ
-              </p>
-              <ul className="space-y-2 text-slate-300 list-disc list-inside">
-                <li>ข้อมูลโปรไฟล์ รูปภาพประจำตัว และการตั้งค่าความเป็นส่วนตัวได้รับการบันทึกลง Database เรียบร้อย</li>
-                <li>ระบบได้ส่งการแจ้งเตือนไปยังเพื่อนร่วมรุ่นและผู้ดูแลระบบให้ช่วยยืนยันตัวตนของคุณแล้ว</li>
-                <li>หลังได้รับการยืนยัน ให้เข้าสู่ระบบด้วยรหัสนักศึกษาหรืออีเมล และรหัสผ่านที่ตั้งไว้</li>
-              </ul>
-            </div>
+            <ul className="mx-auto max-w-md space-y-3 text-left text-sm text-fg">
+              <li className="flex items-center gap-3">
+                <IconTile icon={CheckCircle2} tone="emerald" size="sm" />
+                <span>บันทึกข้อมูลโปรไฟล์ รูปประจำตัว และการตั้งค่าความเป็นส่วนตัวเรียบร้อยแล้ว</span>
+              </li>
+              <li className="flex items-center gap-3">
+                <IconTile icon={Users} tone="blue" size="sm" />
+                <span>ระบบแจ้งเพื่อนร่วมรุ่นและผู้ดูแลระบบให้ช่วยยืนยันตัวตนของคุณแล้ว</span>
+              </li>
+              <li className="flex items-center gap-3">
+                <IconTile icon={ShieldCheck} tone="brand" size="sm" />
+                <span>หลังได้รับการยืนยัน เข้าสู่ระบบด้วยรหัสนักศึกษาหรืออีเมล และรหัสผ่านที่ตั้งไว้</span>
+              </li>
+            </ul>
 
-            <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Link
-                href="/login"
-                className="w-full sm:col-span-2 inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-indigo-600 p-4 text-sm font-bold text-white shadow-lg shadow-emerald-500/25 hover:brightness-110 active:scale-[0.98] transition-all cursor-pointer"
-              >
-                <span>ไปหน้าเข้าสู่ระบบ</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </div>
+            <Link href="/login" className={buttonClass('primary', 'lg', 'w-full')}>
+              ไปหน้าเข้าสู่ระบบ
+              <ArrowRight className="h-4 w-4" aria-hidden />
+            </Link>
           </div>
         ) : (
-          /* Main Form Card */
-          <div className="rounded-3xl border border-white/10 bg-slate-900/85 backdrop-blur-2xl shadow-2xl overflow-hidden">
-            {/* Top Accent Line */}
-            <div className="h-1.5 w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-emerald-500" />
+          <div className={cx(entryCardClass, 'p-5 sm:p-8')}>
+            <p className="mb-6 text-sm text-fg-muted">
+              ช่องที่มีเครื่องหมาย <span className="text-danger-fg">*</span> ต้องกรอก
+            </p>
 
-            <div className="p-6 sm:p-8 space-y-6">
-              {/* Error Banner */}
-              {error && (
-                <div className="flex items-start gap-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 p-4 text-xs sm:text-sm text-rose-300 font-medium animate-shake">
-                  <AlertCircle className="h-5 w-5 shrink-0 text-rose-400 mt-0.5" />
-                  <div className="space-y-0.5">
-                    <p className="font-bold text-rose-200">ไม่สามารถดำเนินการต่อได้</p>
-                    <p>{error}</p>
+            <form onSubmit={handleReview} className="space-y-8">
+              {/* 1. รูปโปรไฟล์ — ขึ้นก่อนเพราะบังคับ และเป็นสิ่งที่เพื่อนใช้จำหน้าตอนยืนยันตัวตน (ดู src/lib/avatar-policy.ts) */}
+              <FormSection
+                id="register-sec-avatar"
+                icon={Camera}
+                tone="cyan"
+                first
+                title={
+                  <>
+                    รูปโปรไฟล์
+                    <RequiredMark />
+                  </>
+                }
+                description="ใช้รูปตัวเองที่เห็นหน้าชัด เพื่อนในรุ่นจะได้จำได้และช่วยยืนยันตัวตนได้ง่าย รูปนี้แสดงบนทำเนียบรุ่น ฟีด และหน้าโปรไฟล์"
+              >
+                <div className="flex items-center gap-4">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={avatarUrl || DEFAULT_AVATAR}
+                    alt={avatarUrl ? 'รูปโปรไฟล์ที่เลือก' : 'ยังไม่ได้เลือกรูปโปรไฟล์'}
+                    className="h-20 w-20 shrink-0 rounded-full border border-line bg-surface-2 object-cover"
+                  />
+                  <div className="min-w-0 space-y-1.5">
+                    {/* input เป็น sr-only (ไม่ใช่ hidden) เพื่อให้กด Tab มาโฟกัสแล้วเลือกไฟล์ได้ด้วยคีย์บอร์ด */}
+                    <label
+                      className={buttonClass(
+                        'secondary',
+                        'md',
+                        'cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
+                      )}
+                    >
+                      <Upload className="h-4 w-4" aria-hidden />
+                      {avatarUrl ? 'เปลี่ยนรูป' : 'อัปโหลดรูป'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleAvatarFileUpload}
+                        aria-describedby="register-avatar-hint"
+                        className="sr-only"
+                      />
+                    </label>
+                    <p id="register-avatar-hint" className="text-xs text-fg-muted">
+                      ไฟล์รูปภาพ ขนาดไม่เกิน 15MB
+                    </p>
+                    {avatarError && (
+                      <p role="alert" className="flex items-start gap-1.5 text-sm text-danger-fg">
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                        {avatarError}
+                      </p>
+                    )}
                   </div>
                 </div>
-              )}
+              </FormSection>
 
-              <form onSubmit={handleRegister} className="space-y-7">
-                {/* สถานะศิษย์ปัจจุบัน/ศิษย์เก่า ไม่ต้องเลือกเอง — ตรวจจากรหัสนักศึกษาให้ (ใต้ช่องรหัส) */}
-                {/* 1. Personal & Account Information */}
-                <div className="space-y-4">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
-                    <User className="h-4 w-4 text-indigo-400" />
-                    ข้อมูลส่วนบุคคลและบัญชีผู้ใช้
-                  </h3>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {/* Name */}
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
-                        <span>ชื่อ-นามสกุล <span className="text-rose-400">*</span></span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        maxLength={FIELD_LIMITS.name}
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        placeholder="เช่น สมชาย ใจดี"
-                        className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:bg-slate-950 focus:outline-none focus:ring-4 focus:ring-indigo-500/20 transition-all"
-                      />
-                    </div>
-
-                    {/* Student ID */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <label htmlFor="register-student-id" className="text-xs font-semibold text-slate-300">
-                          รหัสนักศึกษา <span className="text-rose-400">*</span>
-                        </label>
-                        <PrivacyToggle
-                          fieldLabel="รหัสนักศึกษา"
-                          visible={fieldVisibility.showStudentId}
-                          onChange={setVisibility('showStudentId')}
-                        />
-                      </div>
-                      <input
-                        id="register-student-id"
-                        type="text"
-                        inputMode="numeric"
-                        required
-                        minLength={8}
-                        maxLength={10}
-                        value={studentId}
-                        onChange={(e) => handleStudentIdChange(e.target.value)}
-                        placeholder="10 หลัก เช่น 66041013xx หรือรหัสเดิม 8 หลัก"
-                        aria-describedby={studentIdHint ? 'register-student-id-hint' : undefined}
-                        aria-invalid={studentIdHint?.tone === 'warn' || undefined}
-                        className={`w-full rounded-2xl border bg-slate-950/60 px-4 py-3 text-sm text-white font-mono placeholder:text-slate-500 focus:bg-slate-950 focus:outline-none focus:ring-4 transition-all ${
-                          studentIdHint?.tone === 'warn'
-                            ? 'border-amber-500/60 focus:border-amber-500 focus:ring-amber-500/20'
-                            : 'border-white/10 focus:border-indigo-500 focus:ring-indigo-500/20'
-                        }`}
-                      />
-                      {studentIdHint && (
-                        <p
-                          id="register-student-id-hint"
-                          className={`flex items-start gap-1.5 text-xs rounded-xl px-3 py-1.5 border ${
-                            studentIdHint.tone === 'warn'
-                              ? 'text-amber-200 bg-amber-500/10 border-amber-500/30'
-                              : 'text-slate-300 bg-white/5 border-white/10'
-                          }`}
-                        >
-                          <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                          <span>{studentIdHint.text}</span>
-                        </p>
-                      )}
-                      {autoMatchedGen && (
-                        // ผลตรวจรหัส: สถานะ (ศิษย์ปัจจุบัน/ศิษย์เก่า) + รุ่น — ใช้กติกาเดียวกับปุ่ม "ฉันจบการศึกษาแล้ว" (ปี 5 ขึ้นไป)
-                        <div
-                          id="register-status-detected"
-                          aria-live="polite"
-                          className={`space-y-1.5 rounded-xl border px-3 py-2 text-xs font-medium animate-slide-up ${
-                            studentStatus === 'alumni'
-                              ? 'border-amber-500/30 bg-amber-500/15 text-amber-200'
-                              : 'border-indigo-500/30 bg-indigo-500/15 text-indigo-200'
-                          }`}
-                        >
-                          <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                            {studentStatus === 'alumni' ? (
-                              <Landmark className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-hidden />
-                            ) : (
-                              <GraduationCap className="h-3.5 w-3.5 shrink-0 text-indigo-400" aria-hidden />
-                            )}
-                            <strong className="text-white">{studentStatus === 'alumni' ? 'ศิษย์เก่า' : 'ศิษย์ปัจจุบัน'}</strong>
-                            <span>
-                              · {autoMatchedGen.label} · เข้าปี {autoMatchedGen.yearBE}
-                              {autoMatchedGen.idFormat === '8 หลัก'
-                                ? ' · รหัสระบบเดิม'
-                                : studentStatus === 'studying' && studyYearOf(autoMatchedGen.yearBE) >= 1
-                                  ? ` · ปี ${studyYearOf(autoMatchedGen.yearBE)}`
-                                  : ''}
-                            </span>
-                          </p>
-                          {/* ปี 5 ขึ้นไป (รหัส 10 หลัก) ส่วนใหญ่จบแล้ว แต่บางคนเรียนเกิน 4 ปี — ติ๊กได้ ไม่ต้องกรอกที่ทำงานแบบศิษย์เก่า */}
-                          {autoMatchedGen.idFormat === '10 หลัก' && canSelfGraduate(autoMatchedGen.yearBE) && (
-                            <label className="flex cursor-pointer items-center gap-2 text-slate-300">
-                              <input
-                                type="checkbox"
-                                checked={studentStatus === 'studying'}
-                                onChange={(e) => setStudentStatus(e.target.checked ? 'studying' : 'alumni')}
-                                className="h-3.5 w-3.5 accent-indigo-500"
-                              />
-                              ยังเรียนอยู่ ยังไม่จบการศึกษา
-                            </label>
-                          )}
-                          {autoMatchedGen.isNew && (
-                            <p className="flex items-center gap-1.5 text-emerald-300">
-                              <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden />
-                              {autoMatchedGen.label} เป็นรุ่นใหม่ล่าสุดในระบบ — ระบบจะสร้างตัวเลือกรุ่นนี้ให้อัตโนมัติ
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Email & Hometown Province */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      {/* min-h-6 ทั้งคู่: แถวนี้มีปุ่ม "ซ่อน" สูงกว่าข้อความ — ให้แถวหัวข้อสูงเท่าฝั่งจังหวัด ช่องจะได้เริ่มระดับเดียวกัน */}
-                      <div className="flex min-h-6 items-center justify-between">
-                        <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                          <Mail className="h-3.5 w-3.5 text-indigo-400" /> อีเมลติดต่อ <span className="text-rose-400">*</span>
-                        </label>
-                        <PrivacyToggle
-                          fieldLabel="อีเมล"
-                          visible={fieldVisibility.showEmail}
-                          onChange={setVisibility('showEmail')}
-                        />
-                      </div>
-                      <input
-                        type="email"
-                        required
-                        maxLength={FIELD_LIMITS.email}
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="somchai@example.com"
-                        className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:bg-slate-950 focus:outline-none focus:ring-4 focus:ring-indigo-500/20 transition-all"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="flex min-h-6 items-center justify-between text-xs font-semibold text-slate-300">
-                        <span className="flex items-center gap-1.5">
-                          <MapPin className="h-3.5 w-3.5 text-indigo-400" /> จังหวัด / ประเทศภูมิลำเนา <span className="text-rose-400">*</span>
-                        </span>
-                        <span className="text-[10px] text-indigo-300">รองรับทั้งในไทยและต่างประเทศ</span>
-                      </label>
-                      {/* size lg = สูงเท่าช่องอีเมลข้างๆ (ช่องพิมพ์ในหน้าสมัครใช้ py-3) */}
-                      <LocationPicker
-                        value={provinceOptionId}
-                        onChange={(val) => setProvinceOptionId(val)}
-                        options={provinces}
-                        disabled={loadingOptions}
-                        accentColor="indigo"
-                        placeholder="เลือกจังหวัด หรือ ประเทศภูมิลำเนา"
-                        size="lg"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Birth Date */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="text-xs font-semibold text-slate-300">
-                        วันเกิด{' '}
-                        <span className="text-[10px] font-normal text-slate-400">
-                          (ถ้าแสดง จะขึ้นในวิดเจ็ต &ldquo;สุขสันต์วันเกิด&rdquo; หน้าฟีดเมื่อถึงวันจริง)
-                        </span>
-                      </label>
-                      <PrivacyToggle
-                        fieldLabel="วันเกิด"
-                        visible={fieldVisibility.showBirthDate}
-                        onChange={setVisibility('showBirthDate')}
-                      />
-                    </div>
-                    <DatePicker
-                      value={birthDate}
-                      onChange={setBirthDate}
-                      placeholder="เลือกวันเกิด"
-                      disableFuture
-                      triggerClassName="rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 text-sm text-white focus:border-indigo-500 focus:bg-slate-950 focus:outline-none focus:ring-4 focus:ring-indigo-500/20 transition-all"
+              {/* 2. ข้อมูลบัญชี — สถานะศิษย์ปัจจุบัน/ศิษย์เก่า ไม่ต้องเลือกเอง ตรวจจากรหัสนักศึกษาให้ (ใต้ช่องรหัส) */}
+              <FormSection id="register-sec-account" icon={UserRound} title="ข้อมูลบัญชี">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field>
+                    <FieldHead>
+                      <FieldLabel htmlFor="register-name" required>
+                        ชื่อ-นามสกุล
+                      </FieldLabel>
+                    </FieldHead>
+                    <input
+                      id="register-name"
+                      type="text"
+                      required
+                      autoComplete="name"
+                      maxLength={FIELD_LIMITS.name}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="เช่น สมชาย ใจดี"
+                      className={inputClass}
                     />
-                  </div>
+                  </Field>
 
-                  {/* Password & Confirm */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                        <Lock className="h-3.5 w-3.5 text-indigo-400" /> รหัสผ่าน <span className="text-rose-400">*</span>
-                      </label>
-                      <div className="relative">
-                        <input
-                          type={showPassword ? 'text' : 'password'}
-                          required
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder="รหัสผ่านขั้นต่ำ 6 ตัวอักษร"
-                          className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 pr-10 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:bg-slate-950 focus:outline-none focus:ring-4 focus:ring-indigo-500/20 transition-all"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword(!showPassword)}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1"
-                        >
-                          {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                        </button>
+                  <Field>
+                    <FieldHead>
+                      <FieldLabel htmlFor="register-student-id" required>
+                        รหัสนักศึกษา
+                      </FieldLabel>
+                      <PrivacyToggle
+                        fieldLabel="รหัสนักศึกษา"
+                        visible={fieldVisibility.showStudentId}
+                        onChange={setVisibility('showStudentId')}
+                      />
+                    </FieldHead>
+                    <input
+                      id="register-student-id"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="username"
+                      required
+                      minLength={8}
+                      maxLength={10}
+                      value={studentId}
+                      onChange={(e) => handleStudentIdChange(e.target.value)}
+                      placeholder="10 หลัก หรือรหัสเดิม 8 หลัก"
+                      aria-describedby={studentIdDescribedBy}
+                      aria-invalid={studentIdHint?.tone === 'warn' || undefined}
+                      className={`${inputClass} tabular-nums`}
+                    />
+                    {studentIdHint && (
+                      <p
+                        id="register-student-id-hint"
+                        className={`flex items-start gap-1.5 text-sm ${
+                          studentIdHint.tone === 'warn' ? 'text-danger-fg' : 'text-fg-muted'
+                        }`}
+                      >
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                        <span>{studentIdHint.text}</span>
+                      </p>
+                    )}
+                    {autoMatchedGen && (
+                      // ผลตรวจรหัส: สถานะ (ศิษย์ปัจจุบัน/ศิษย์เก่า) + รุ่น — ใช้กติกาเดียวกับปุ่ม "ฉันจบการศึกษาแล้ว" (ปี 5 ขึ้นไป)
+                      <div id="register-status-detected" aria-live="polite" className="space-y-1.5 text-sm text-fg-muted">
+                        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          {isAlumni ? (
+                            <Landmark className="h-4 w-4 shrink-0" aria-hidden />
+                          ) : (
+                            <GraduationCap className="h-4 w-4 shrink-0" aria-hidden />
+                          )}
+                          <span className="font-medium text-fg">{isAlumni ? 'ศิษย์เก่า' : 'ศิษย์ปัจจุบัน'}</span>
+                          <span>
+                            · {autoMatchedGen.label} · เข้าปี {autoMatchedGen.yearBE}
+                            {autoMatchedGen.idFormat === '8 หลัก'
+                              ? ' · รหัสระบบเดิม'
+                              : studentStatus === 'studying' && studyYearOf(autoMatchedGen.yearBE) >= 1
+                                ? ` · ปี ${studyYearOf(autoMatchedGen.yearBE)}`
+                                : ''}
+                          </span>
+                        </p>
+                        {/* ปี 5 ขึ้นไป (รหัส 10 หลัก) ส่วนใหญ่จบแล้ว แต่บางคนเรียนเกิน 4 ปี — ติ๊กได้ ไม่ต้องกรอกที่ทำงานแบบศิษย์เก่า */}
+                        {autoMatchedGen.idFormat === '10 หลัก' && canSelfGraduate(autoMatchedGen.yearBE) && (
+                          <label className="flex cursor-pointer items-center gap-2 text-fg">
+                            <input
+                              type="checkbox"
+                              checked={studentStatus === 'studying'}
+                              onChange={(e) => setStudentStatus(e.target.checked ? 'studying' : 'alumni')}
+                              className="h-4 w-4 cursor-pointer accent-primary"
+                            />
+                            ยังเรียนอยู่ ยังไม่จบการศึกษา
+                          </label>
+                        )}
+                        {autoMatchedGen.isNew && (
+                          <p className="flex items-start gap-1.5">
+                            <Sparkles className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                            {autoMatchedGen.label} เป็นรุ่นใหม่ล่าสุดในระบบ ระบบจะสร้างตัวเลือกรุ่นนี้ให้อัตโนมัติ
+                          </p>
+                        )}
                       </div>
-                    </div>
+                    )}
+                  </Field>
+                </div>
 
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                        <Lock className="h-3.5 w-3.5 text-indigo-400" /> ยืนยันรหัสผ่าน <span className="text-rose-400">*</span>
-                      </label>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field>
+                    <FieldHead>
+                      <FieldLabel htmlFor="register-email" required>
+                        อีเมลติดต่อ
+                      </FieldLabel>
+                      <PrivacyToggle
+                        fieldLabel="อีเมล"
+                        visible={fieldVisibility.showEmail}
+                        onChange={setVisibility('showEmail')}
+                      />
+                    </FieldHead>
+                    <input
+                      id="register-email"
+                      type="email"
+                      required
+                      autoComplete="email"
+                      maxLength={FIELD_LIMITS.email}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="somchai@example.com"
+                      className={inputClass}
+                    />
+                  </Field>
+
+                  <Field>
+                    <FieldHead>
+                      <FieldLabel required>จังหวัด / ประเทศภูมิลำเนา</FieldLabel>
+                    </FieldHead>
+                    <LocationPicker
+                      value={provinceOptionId}
+                      onChange={(val) => setProvinceOptionId(val)}
+                      options={provinces}
+                      disabled={loadingOptions}
+                      placeholder="เลือกจังหวัด หรือประเทศ"
+                    />
+                  </Field>
+                </div>
+
+                <Field>
+                  <FieldHead>
+                    <FieldLabel>วันเกิด</FieldLabel>
+                    <PrivacyToggle
+                      fieldLabel="วันเกิด"
+                      visible={fieldVisibility.showBirthDate}
+                      onChange={setVisibility('showBirthDate')}
+                    />
+                  </FieldHead>
+                  <DatePicker value={birthDate} onChange={setBirthDate} placeholder="เลือกวันเกิด" disableFuture />
+                  <p className="text-xs text-fg-muted">
+                    ไม่บังคับ · ถ้าเลือก &ldquo;แสดง&rdquo; ชื่อคุณจะขึ้นในวิดเจ็ต &ldquo;สุขสันต์วันเกิด&rdquo; หน้าฟีดเมื่อถึงวันเกิด
+                  </p>
+                </Field>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field>
+                    <FieldHead>
+                      <FieldLabel htmlFor="register-password" required>
+                        รหัสผ่าน
+                      </FieldLabel>
+                    </FieldHead>
+                    <div className="relative">
                       <input
+                        id="register-password"
                         type={showPassword ? 'text' : 'password'}
                         required
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="กรอกรหัสผ่านอีกครั้ง"
-                        className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:bg-slate-950 focus:outline-none focus:ring-4 focus:ring-indigo-500/20 transition-all"
+                        autoComplete="new-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="อย่างน้อย 6 ตัวอักษร"
+                        className={`${inputClass} pr-11`}
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                        aria-pressed={showPassword}
+                        className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
+                      </button>
                     </div>
+                  </Field>
+
+                  <Field>
+                    <FieldHead>
+                      <FieldLabel htmlFor="register-confirm-password" required>
+                        ยืนยันรหัสผ่าน
+                      </FieldLabel>
+                    </FieldHead>
+                    <input
+                      id="register-confirm-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="กรอกรหัสผ่านอีกครั้ง"
+                      className={inputClass}
+                    />
+                  </Field>
+                </div>
+              </FormSection>
+
+              {/* 3. ช่องทางติดต่อ — แก้ไขได้ทีหลังในหน้าโปรไฟล์ */}
+              <FormSection
+                id="register-sec-contact"
+                icon={MessageCircle}
+                tone="blue"
+                title="ช่องทางติดต่อ"
+                description="Facebook และ LINE ไม่บังคับ แก้ไขได้ทีหลังในหน้าโปรไฟล์"
+              >
+                {/* เบอร์โทร — ไม่มีสวิตช์เปิดเผย แอดมินเห็นเท่านั้น (ดู src/lib/phone.ts) */}
+                <Field>
+                  <FieldHead>
+                    <FieldLabel htmlFor="register-phone" required>
+                      เบอร์โทรศัพท์
+                    </FieldLabel>
+                  </FieldHead>
+                  <input
+                    id="register-phone"
+                    type="tel"
+                    required
+                    aria-required="true"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    maxLength={PHONE_INPUT_MAX_LENGTH}
+                    value={phone}
+                    onChange={(e) => setPhone(formatPhoneInput(e.target.value))}
+                    placeholder="เช่น 064-779-8792"
+                    aria-describedby="register-phone-hint"
+                    className={inputClass}
+                  />
+                  <p id="register-phone-hint" className="text-xs text-fg-muted">
+                    เห็นเฉพาะผู้ดูแลระบบ ไม่เปิดเผยต่อสมาชิกคนอื่น
+                  </p>
+                </Field>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field>
+                    <FieldHead>
+                      <FieldLabel htmlFor="register-facebook" icon={<FacebookIcon className="h-4 w-4" />}>
+                        Facebook
+                      </FieldLabel>
+                      <PrivacyToggle
+                        fieldLabel="Facebook"
+                        visible={fieldVisibility.showFacebook}
+                        onChange={setVisibility('showFacebook')}
+                      />
+                    </FieldHead>
+                    <input
+                      id="register-facebook"
+                      type="text"
+                      maxLength={FIELD_LIMITS.facebookUrl}
+                      value={facebookUrl}
+                      onChange={(e) => setFacebookUrl(e.target.value)}
+                      placeholder="ลิงก์โปรไฟล์ หรือชื่อผู้ใช้"
+                      className={inputClass}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldHead>
+                      <FieldLabel htmlFor="register-line" icon={<LineIcon className="h-4 w-4" />}>
+                        LINE ID
+                      </FieldLabel>
+                      <PrivacyToggle
+                        fieldLabel="LINE ID"
+                        visible={fieldVisibility.showLineId}
+                        onChange={setVisibility('showLineId')}
+                      />
+                    </FieldHead>
+                    <input
+                      id="register-line"
+                      type="text"
+                      maxLength={FIELD_LIMITS.lineId + 1}
+                      value={lineId}
+                      onChange={(e) => setLineId(e.target.value)}
+                      placeholder="LINE ID ของคุณ"
+                      className={inputClass}
+                    />
+                  </Field>
+                </div>
+
+                {/* ตอนส่ง Facebook/LINE จะถูกซ่อนถ้าไม่ยินยอมเผยแพร่ในเครือข่าย — บอกให้รู้ก่อน สวิตช์จะได้ไม่หลอกตา */}
+                {!consentPublicNetwork && hasPublicContact && (
+                  <p className="flex items-start gap-1.5 text-sm text-fg-muted">
+                    <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                    <span>
+                      Facebook/LINE จะแสดงให้สมาชิกเห็นเมื่อติ๊ก &ldquo;แสดงข้อมูลของฉันในเครือข่ายศิษย์เก่า&rdquo; ในส่วนความยินยอมด้านล่างด้วย
+                    </span>
+                  </p>
+                )}
+              </FormSection>
+
+              {/* 4. ที่ทำงาน — ศิษย์เก่าต้องกรอก, ศิษย์ปัจจุบันกรอกได้ถ้ามี (ฝึกงาน/พาร์ทไทม์) ไม่บังคับ */}
+              <FormSection
+                id="register-sec-work"
+                icon={Briefcase}
+                tone="amber"
+                title={isAlumni ? 'การทำงานปัจจุบัน' : 'การทำงาน (ไม่บังคับ)'}
+                description={
+                  isAlumni
+                    ? 'แสดงในทำเนียบรุ่น แผนที่สถานที่ทำงาน และหน้าโปรไฟล์'
+                    : 'กำลังฝึกงาน ทำพาร์ทไทม์ หรือทำงานควบคู่กับการเรียนอยู่ไหม? ถ้ามีกรอกได้เลย ไม่มีก็ข้ามได้ (ไม่กรอก = ไม่แสดงบนแผนที่สถานที่ทำงาน)'
+                }
+              >
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field>
+                    <FieldHead>
+                      <FieldLabel htmlFor="register-company" required={isAlumni}>
+                        บริษัท / องค์กร
+                      </FieldLabel>
+                    </FieldHead>
+                    <input
+                      id="register-company"
+                      type="text"
+                      required={isAlumni}
+                      autoComplete="organization"
+                      maxLength={FIELD_LIMITS.company}
+                      value={company}
+                      onChange={(e) => setCompany(e.target.value)}
+                      placeholder={isAlumni ? 'เช่น Agoda, SCB TechX, ม.แม่โจ้' : 'เช่น บริษัทที่ฝึกงาน, ร้านที่ทำพาร์ทไทม์'}
+                      aria-describedby="register-work-hint"
+                      className={inputClass}
+                    />
+                  </Field>
+
+                  <Field>
+                    <FieldHead>
+                      <FieldLabel htmlFor="register-position" required={isAlumni}>
+                        ตำแหน่งงาน
+                      </FieldLabel>
+                    </FieldHead>
+                    <input
+                      id="register-position"
+                      type="text"
+                      required={isAlumni}
+                      autoComplete="organization-title"
+                      maxLength={FIELD_LIMITS.position}
+                      value={position}
+                      onChange={(e) => setPosition(e.target.value)}
+                      placeholder={isAlumni ? 'เช่น Software Engineer, ครู' : 'เช่น นักศึกษาฝึกงาน, พาร์ทไทม์'}
+                      aria-describedby="register-work-hint"
+                      className={inputClass}
+                    />
+                  </Field>
+                  {/* คำชวนจางๆ ให้กรอกตามจริง (เจ้าของเว็บขอ 28 ธ.ค. 2569) — ข้อความเดียวกับหน้าแก้ไขโปรไฟล์ */}
+                  <p id="register-work-hint" className="text-xs leading-relaxed text-fg-subtle sm:col-span-2">
+                    กรอกตามจริงนะ ข้อมูลการทำงานช่วยให้เพื่อนและรุ่นน้องหาคนสายงานเดียวกันเจอ ขอคำแนะนำเรื่องงานหรือที่ฝึกงานได้
+                    และทำให้เครือข่ายศิษย์เก่าของเราเป็นประโยชน์กับทุกคน
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field>
+                    <FieldHead>
+                      <FieldLabel>ประเภทสายงาน</FieldLabel>
+                    </FieldHead>
+                    <SelectMenu
+                      aria-label="ประเภทสายงาน"
+                      value={careerOptionId}
+                      onChange={setCareerOptionId}
+                      options={careerTypes.map((ct) => ({ value: String(ct.id), label: ct.label }))}
+                      placeholder="เลือกประเภทสายงาน"
+                      title="ประเภทสายงาน"
+                    />
+                  </Field>
+
+                  <Field>
+                    <FieldHead>
+                      <FieldLabel required={isAlumni}>สถานที่ทำงาน (จังหวัด / ประเทศ)</FieldLabel>
+                    </FieldHead>
+                    <LocationPicker
+                      value={workProvinceId}
+                      onChange={(val) => setWorkProvinceId(val)}
+                      options={provinces}
+                      disabled={loadingOptions}
+                      placeholder="เลือกจังหวัด หรือประเทศ"
+                    />
+                    <p className="text-xs text-fg-muted">ใช้ปักหมุดบนแผนที่ศิษย์เก่า</p>
+                  </Field>
+                </div>
+              </FormSection>
+
+              {/* 5. แนะนำตัว + ให้คำแนะนำรุ่นน้อง (bio ช่องเดียวกันทั้งศิษย์ปัจจุบันและศิษย์เก่า เปลี่ยนแค่คำกำกับ) */}
+              <FormSection id="register-sec-about" icon={Smile} tone="pink" title="แนะนำตัว">
+                <Field>
+                  <FieldHead>
+                    <FieldLabel htmlFor="register-bio">
+                      {isAlumni ? 'แนะนำตัวสั้น ๆ / ประสบการณ์ / คติประจำใจ' : 'แนะนำตัวสั้น ๆ / สิ่งที่สนใจ'}
+                    </FieldLabel>
+                  </FieldHead>
+                  <textarea
+                    id="register-bio"
+                    rows={3}
+                    maxLength={FIELD_LIMITS.bio}
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    placeholder={
+                      isAlumni
+                        ? 'เช่น ศิษย์เก่า CS แม่โจ้ ทำงานด้าน Web & Cloud ยินดีให้คำปรึกษาน้อง ๆ'
+                        : 'เช่น สนใจ Web Development, Cloud & AI ยินดีทำความรู้จักเพื่อน ๆ พี่ ๆ ครับ'
+                    }
+                    aria-describedby="register-bio-count"
+                    className={cx(inputClass, 'resize-y py-2.5')}
+                  />
+                  <p id="register-bio-count" className="text-right text-xs tabular-nums text-fg-muted">
+                    {bio.length}/{FIELD_LIMITS.bio}
+                  </p>
+                </Field>
+
+                <div className="flex items-start justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <p id="register-mentorship-label" className="text-sm font-medium text-fg">
+                      ยินดีให้คำแนะนำรุ่นน้อง
+                    </p>
+                    <p id="register-mentorship-desc" className="text-sm text-fg-muted">
+                      รุ่นน้องในสาขาติดต่อขอคำปรึกษาเรื่องเรียนหรือการทำงานได้ และโปรไฟล์จะแสดงป้าย Mentor · เปิดหรือปิดทีหลังได้ในเมนูผู้ใช้
+                    </p>
                   </div>
-
-                  {/* รูปโปรไฟล์ — บังคับอัปโหลดรูปตัวเอง (ไม่มีรูปตัวเลือก/วางลิงก์แล้ว ดู src/lib/avatar-policy.ts) */}
-                  <div className="rounded-2xl border border-indigo-500/20 bg-slate-950/50 p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                        <Camera className="h-4 w-4 text-indigo-400" />
-                        <span>รูปโปรไฟล์ของคุณ <span className="text-rose-400">*</span></span>
-                      </span>
-                      <span className="text-[11px] text-slate-400">แสดงบนทำเนียบรุ่น, ฟีด และหน้าโปรไฟล์</span>
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row items-center gap-4">
-                      {/* Avatar Preview */}
-                      <div className="relative shrink-0">
-                        <img
-                          src={avatarUrl || DEFAULT_AVATAR}
-                          alt={avatarUrl ? 'รูปโปรไฟล์ที่เลือก' : 'ยังไม่ได้เลือกรูปโปรไฟล์'}
-                          className="h-16 w-16 sm:h-18 sm:w-18 rounded-2xl object-cover border-2 border-indigo-500/60 shadow-md shadow-indigo-500/20 bg-slate-800"
-                        />
-                        <div className="absolute -bottom-1 -right-1 bg-indigo-600 text-white rounded-full p-1 shadow">
-                          <Sparkles className="h-3 w-3" />
-                        </div>
-                      </div>
-
-                      <div className="flex-1 w-full space-y-2.5">
-                        <p className="text-xs text-slate-300 leading-relaxed">
-                          ใช้รูปของคุณเองที่เห็นหน้าชัด เพื่อนในรุ่นจะได้จำได้และยืนยันตัวตนให้ได้ง่าย
-                        </p>
-                        {/* input เป็น sr-only (ไม่ใช่ hidden) เพื่อให้กด Tab มาโฟกัสแล้วเลือกไฟล์ได้ด้วยคีย์บอร์ด */}
-                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs text-slate-200 cursor-pointer transition-all focus-within:ring-2 focus-within:ring-indigo-400">
-                          <Upload className="h-3.5 w-3.5 text-indigo-400" />
-                          <span>{avatarUrl ? 'เปลี่ยนรูป' : 'อัปโหลดรูปจากเครื่อง'}</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={handleAvatarFileUpload}
-                            className="sr-only"
-                          />
-                        </label>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Mentorship Availability Option */}
-                  <div
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isAvailableForMentorship}
+                    aria-labelledby="register-mentorship-label"
+                    aria-describedby="register-mentorship-desc"
                     onClick={() => setIsAvailableForMentorship(!isAvailableForMentorship)}
-                    className={`p-3.5 rounded-2xl border transition-all cursor-pointer select-none flex items-center justify-between gap-3 ${
-                      isAvailableForMentorship
-                        ? 'bg-purple-500/10 border-purple-500/30'
-                        : 'bg-slate-950/40 border-white/10 hover:border-white/20'
+                    className={`relative mt-0.5 inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full border transition-colors before:absolute before:-inset-2.5 before:content-[''] ${
+                      isAvailableForMentorship ? 'border-primary bg-primary' : 'border-control bg-surface-2'
                     }`}
                   >
-                    <div className="flex items-center gap-3">
-                      <div className={`p-2.5 rounded-xl ${isAvailableForMentorship ? 'bg-purple-500/20 text-purple-300' : 'bg-white/5 text-slate-400'}`}>
-                        <HeartHandshake className="h-5 w-5" />
-                      </div>
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-white">ยินดีให้คำแนะนำรุ่นน้อง (Open for Mentorship)</span>
-                          <span className="text-[10px] px-2 py-0.5 rounded-md bg-purple-500/20 text-purple-300 border border-purple-500/30 font-semibold">
-                            แนะนำ
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-400">
-                          เปิดให้รุ่นน้องในสาขาติดต่อขอคำปรึกษาด้านการเรียนหรือการทำงาน พร้อมแสดงเหรียญตรา Mentor บนโปรไฟล์
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className={`h-6 w-11 rounded-full p-0.5 transition-colors shrink-0 ${isAvailableForMentorship ? 'bg-purple-500' : 'bg-slate-700'}`}>
-                      <div className={`h-5 w-5 rounded-full bg-white transition-transform ${isAvailableForMentorship ? 'translate-x-5' : 'translate-x-0'}`} />
-                    </div>
-                  </div>
-
-                  {/* Student Bio (เมื่อเป็นนักศึกษาปัจจุบัน) */}
-                  {studentStatus === 'studying' && (
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                        <Quote className="h-3.5 w-3.5 text-indigo-400" /> แนะนำตัวสั้นๆ / สิ่งที่สนใจ (Bio)
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={FIELD_LIMITS.bio}
-                        value={bio}
-                        onChange={(e) => setBio(e.target.value)}
-                        placeholder="เช่น สนใจศึกษาด้าน Web Development, Cloud & AI ยินดีทำความรู้จักเพื่อนๆ พี่ๆ ครับ"
-                        className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:bg-slate-950 focus:outline-none focus:ring-4 focus:ring-indigo-500/20 transition-all"
-                      />
-                      <p className="text-right text-[11px] tabular-nums text-slate-500">
-                        {bio.length}/{FIELD_LIMITS.bio}
-                      </p>
-                    </div>
-                  )}
-
-                  {/* ช่องทางติดต่อ (ไม่บังคับ) — แก้ไขได้ทีหลังในหน้าโปรไฟล์ และมี toggle เปิด/ปิดการแสดงบนแผนที่แยกต่างหาก */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                          <Link2 className="h-3.5 w-3.5 text-indigo-400" /> Facebook (ไม่บังคับ)
-                        </label>
-                        <PrivacyToggle
-                          fieldLabel="Facebook"
-                          visible={fieldVisibility.showFacebook}
-                          onChange={setVisibility('showFacebook')}
-                        />
-                      </div>
-                      <input
-                        type="text"
-                        maxLength={FIELD_LIMITS.facebookUrl}
-                        value={facebookUrl}
-                        onChange={(e) => setFacebookUrl(e.target.value)}
-                        placeholder="ลิงก์โปรไฟล์ หรือ ชื่อผู้ใช้ Facebook"
-                        className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:bg-slate-950 focus:outline-none focus:ring-4 focus:ring-indigo-500/20 transition-all"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                          <MessageCircle className="h-3.5 w-3.5 text-emerald-400" /> LINE ID (ไม่บังคับ)
-                        </label>
-                        <PrivacyToggle
-                          fieldLabel="LINE ID"
-                          visible={fieldVisibility.showLineId}
-                          onChange={setVisibility('showLineId')}
-                        />
-                      </div>
-                      <input
-                        type="text"
-                        maxLength={FIELD_LIMITS.lineId + 1}
-                        value={lineId}
-                        onChange={(e) => setLineId(e.target.value)}
-                        placeholder="LINE ID ของคุณ"
-                        className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:bg-slate-950 focus:outline-none focus:ring-4 focus:ring-emerald-500/20 transition-all"
-                      />
-                    </div>
-                  </div>
-
-                  {/* เบอร์โทร — ไม่มี toggle เปิดเผย แอดมินเห็นเท่านั้น (ดู src/lib/phone.ts) */}
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-300 flex flex-wrap items-center gap-1.5">
-                      <Phone className="h-3.5 w-3.5 text-indigo-400" /> เบอร์โทรศัพท์ <span className="text-rose-400">*</span>
-                      <span className="font-normal text-slate-400">(เห็นเฉพาะแอดมินเท่านั้น ไม่เปิดเผยต่อสมาชิกคนอื่น)</span>
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      aria-required="true"
-                      inputMode="numeric"
-                      autoComplete="tel-national"
-                      maxLength={PHONE_INPUT_MAX_LENGTH}
-                      value={phone}
-                      onChange={(e) => setPhone(formatPhoneInput(e.target.value))}
-                      placeholder="เช่น 064-779-8792"
-                      className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:bg-slate-950 focus:outline-none focus:ring-4 focus:ring-indigo-500/20 transition-all"
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full shadow-card transition-transform ${
+                        isAvailableForMentorship ? 'translate-x-5 bg-on-primary' : 'translate-x-1 bg-fg-muted'
+                      }`}
                     />
-                  </div>
+                  </button>
+                </div>
+              </FormSection>
+
+              {/* 6. ความยินยอม (PDPA) — 3 ข้อแรกจำเป็น ข้อ 4 ไม่บังคับ ไม่มีข้อไหนติ๊กไว้ล่วงหน้า ฉบับเต็มอยู่ในหน้าต่างอ่านเพิ่ม */}
+              <FormSection
+                id="register-sec-consent"
+                icon={ShieldCheck}
+                tone="emerald"
+                title="ความยินยอมและความเป็นส่วนตัว"
+                description="ตาม พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562"
+                action={
+                  <Button variant="secondary" size="sm" onClick={handleToggleAllConsents} aria-pressed={areAllConsentsSelected}>
+                    {areAllConsentsSelected ? 'ยกเลิกทั้งหมด' : 'ยินยอมทั้งหมด'}
+                  </Button>
+                }
+              >
+                <div className="divide-y divide-line">
+                  <ConsentItem
+                    id="consent-pdpa"
+                    checked={consentPdpa}
+                    onChange={setConsentPdpa}
+                    required
+                    title="ยินยอมให้เก็บและใช้ข้อมูลส่วนบุคคล (PDPA)"
+                    readMore={{ icon: FileText, label: 'อ่านนโยบายฉบับเต็ม', onClick: () => setActiveModal('pdpa') }}
+                  >
+                    <p>เพื่อยืนยันสิทธิ์ ให้บริการสมาชิก และดูแลเครือข่ายศิษย์เก่า</p>
+                  </ConsentItem>
+
+                  <ConsentItem
+                    id="consent-terms"
+                    checked={consentTerms}
+                    onChange={setConsentTerms}
+                    required
+                    title="ยอมรับข้อกำหนดการใช้งาน"
+                    readMore={{ icon: BookOpen, label: 'อ่านข้อกำหนดฉบับเต็ม', onClick: () => setActiveModal('terms') }}
+                  >
+                    <p>และรับรองว่าข้อมูลที่กรอกเป็นความจริง</p>
+                  </ConsentItem>
+
+                  <ConsentItem
+                    id="consent-verification"
+                    checked={consentVerification}
+                    onChange={setConsentVerification}
+                    required
+                    title="ยินยอมให้ตรวจสอบตัวตน และรับทราบการเก็บข้อมูลเพื่อการวิจัย"
+                    readMore={{ icon: Users, label: 'ดูขั้นตอนการยืนยันตัวตน', onClick: () => setActiveModal('verification') }}
+                  >
+                    <p>ระบบจะส่งชื่อ รหัสนักศึกษา และรุ่นของคุณ ให้ผู้ดูแลระบบและเพื่อนร่วมรุ่นช่วยยืนยันว่าเป็นนักศึกษาหรือศิษย์เก่าจริง</p>
+                    <p>และรับทราบว่า{RESEARCH_NOTICE_TEXT}</p>
+                  </ConsentItem>
+
+                  <ConsentItem
+                    id="consent-public-network"
+                    checked={consentPublicNetwork}
+                    onChange={setConsentPublicNetwork}
+                    title="แสดงข้อมูลของฉันในเครือข่ายศิษย์เก่า"
+                  >
+                    <p>
+                      ชื่อ รุ่น รูป ข้อมูลการทำงาน และ Facebook/LINE ที่เลือกให้แสดง จะขึ้นในทำเนียบรุ่นและหมุดแผนที่ (ภูมิลำเนาและที่ทำงาน)
+                      พร้อมรับข่าวสารกิจกรรมของสาขา
+                    </p>
+                    <p>ถ้าไม่ติ๊ก เพื่อน ๆ จะไม่เห็นคุณในทำเนียบรุ่นและแผนที่ · เปลี่ยนได้ทุกเมื่อในหน้าโปรไฟล์</p>
+                  </ConsentItem>
                 </div>
 
-                {/* 3. ที่ทำงาน — ศิษย์เก่าต้องกรอก, ศิษย์ปัจจุบันกรอกได้ถ้ามี (ฝึกงาน/พาร์ทไทม์) ไม่บังคับ */}
-                  <div className="rounded-3xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-slate-950/70 to-orange-500/10 p-5 sm:p-6 space-y-4 shadow-xl animate-slide-up">
-                    <div className="flex items-start justify-between border-b border-amber-500/20 pb-3">
-                      <div>
-                        <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 border border-amber-400/30 text-amber-300 px-3 py-1 text-xs font-bold mb-1">
-                          <Briefcase className="h-3.5 w-3.5 text-amber-400" />
-                          <span>
-                            {studentStatus === 'alumni' ? 'ข้อมูลเฉพาะสำหรับศิษย์เก่า (Alumni Profile)' : 'ที่ทำงาน (ไม่บังคับ)'}
-                          </span>
-                        </div>
-                        <h4 className="text-sm font-bold text-white">
-                          {studentStatus === 'alumni'
-                            ? 'ประวัติการทำงานและสายอาชีพปัจจุบัน'
-                            : 'กำลังฝึกงาน ทำงานพาร์ทไทม์ หรือทำงานควบคู่กับการเรียนอยู่ไหม?'}
-                        </h4>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          {studentStatus === 'alumni'
-                            ? 'ข้อมูลนี้จะถูกนำไปแสดงในทำเนียบรุ่น (Yearbook), แผนที่สถานที่ทำงาน (Workplace Map) และหน้าโปรไฟล์'
-                            : 'ถ้ามี กรอกได้เลย ไม่มีก็ข้ามไปได้ — ถ้าไม่กรอก จะไม่แสดงบนแผนที่สถานที่ทำงาน'}
-                        </p>
-                      </div>
-                    </div>
+                {isRequiredConsentsComplete ? (
+                  <p className="flex items-center gap-2 text-sm text-success-fg">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
+                    ยินยอมข้อที่จำเป็นครบแล้ว
+                  </p>
+                ) : (
+                  <p className="flex items-center gap-2 text-sm text-fg-muted">
+                    <Info className="h-4 w-4 shrink-0" aria-hidden />
+                    ต้องติ๊กข้อที่มีป้าย &ldquo;จำเป็น&rdquo; อีก {3 - requiredCount} ข้อ
+                  </p>
+                )}
+              </FormSection>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                          <Building2 className="h-3.5 w-3.5 text-amber-400" /> บริษัท / องค์กรที่ทำงาน {studentStatus === 'alumni' && <span className="text-rose-400">*</span>}
-                        </label>
-                        <input
-                          type="text"
-                          required={studentStatus === 'alumni'}
-                          maxLength={FIELD_LIMITS.company}
-                          value={company}
-                          onChange={(e) => setCompany(e.target.value)}
-                          placeholder={studentStatus === 'alumni' ? 'เช่น Agoda, SCB TechX, ม.แม่โจ้...' : 'เช่น บริษัทที่ฝึกงาน, ร้านที่ทำพาร์ทไทม์'}
-                          className="w-full rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none focus:ring-4 focus:ring-amber-500/20 transition-all"
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                          <Briefcase className="h-3.5 w-3.5 text-amber-400" /> ตำแหน่งงานปัจจุบัน {studentStatus === 'alumni' && <span className="text-rose-400">*</span>}
-                        </label>
-                        <input
-                          type="text"
-                          required={studentStatus === 'alumni'}
-                          maxLength={FIELD_LIMITS.position}
-                          value={position}
-                          onChange={(e) => setPosition(e.target.value)}
-                          placeholder={studentStatus === 'alumni' ? 'เช่น Senior Software Engineer, ครู...' : 'เช่น นักศึกษาฝึกงาน, Part-time Developer'}
-                          className="w-full rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none focus:ring-4 focus:ring-amber-500/20 transition-all"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                          <Layers className="h-3.5 w-3.5 text-amber-400" /> ประเภทสายงาน / ภาคส่วน
-                        </label>
-                        <SelectMenu
-                          value={careerOptionId}
-                          onChange={setCareerOptionId}
-                          options={careerTypes.map((ct) => ({ value: String(ct.id), label: ct.label }))}
-                          placeholder="เลือกประเภทสายงาน"
-                          triggerClassName="rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-2.5 text-sm text-white hover:border-amber-400/50 focus:border-amber-400 focus:outline-none focus:ring-4 focus:ring-amber-500/20 transition-all"
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                          <MapPin className="h-3.5 w-3.5 text-amber-400" /> สถานที่ทำงาน (จังหวัด / ประเทศ) {studentStatus === 'alumni' && <span className="text-rose-400">*</span>}
-                        </label>
-                        <LocationPicker
-                          value={workProvinceId}
-                          onChange={(val) => setWorkProvinceId(val)}
-                          options={provinces}
-                          disabled={loadingOptions}
-                          accentColor="amber"
-                          placeholder="เลือกจังหวัดในไทย หรือ ประเทศที่ทำงาน"
-                        />
-                        <p className="text-[10px] text-amber-300/80 pl-1">แสดงหมุดบนแผนที่ศิษย์เก่า</p>
-                      </div>
-                    </div>
-
-                    {studentStatus === 'alumni' && (
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                        <Quote className="h-3.5 w-3.5 text-amber-400" /> คำแนะนำตัวสั้นๆ / ประสบการณ์ / คติประจำใจ
-                      </label>
-                      <textarea
-                        rows={2}
-                        maxLength={FIELD_LIMITS.bio}
-                        value={bio}
-                        onChange={(e) => setBio(e.target.value)}
-                        placeholder="เช่น ศิษย์เก่า CS แม่โจ้ มีความเชี่ยวชาญด้าน Web & Cloud ยินดีให้คำปรึกษาแก่น้องๆ ในสาขา"
-                        className="w-full rounded-2xl border border-white/10 bg-slate-950/80 px-4 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none focus:ring-4 focus:ring-amber-500/20 transition-all resize-none"
-                      />
-                      <p className="text-right text-[11px] tabular-nums text-slate-500">
-                        {bio.length}/{FIELD_LIMITS.bio}
-                      </p>
-                    </div>
-                    )}
-                  </div>
-
-                {/* 4. ข้อกำหนด ความยินยอม และนโยบายความเป็นส่วนตัว (PDPA & Consents) */}
-                <div className="rounded-3xl border border-indigo-500/30 bg-gradient-to-br from-indigo-950/40 via-slate-950/60 to-purple-950/30 p-5 sm:p-6 space-y-4 shadow-xl">
-                  {/* Consent Header */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-4">
-                    <div className="space-y-1">
-                      <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 text-xs font-bold">
-                        <Shield className="h-3.5 w-3.5 text-indigo-400" />
-                        <span>หนังสือแสดงความยินยอมและการคุ้มครองข้อมูล (Consent & PDPA)</span>
-                      </div>
-                      <h3 className="text-base font-bold text-white flex items-center gap-2">
-                        ข้อตกลง นโยบายความเป็นส่วนตัว และการยินยอม
-                      </h3>
-                      <p className="text-xs text-slate-400">
-                        ตาม พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562 และระเบียบเครือข่าย CS MJU CONNECT
-                      </p>
-                    </div>
-
-                    {/* Quick Toggle All Button */}
-                    <button
-                      type="button"
-                      onClick={handleToggleAllConsents}
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
-                        areAllConsentsSelected
-                          ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30'
-                          : 'bg-white/10 border border-white/15 text-slate-300 hover:bg-white/15'
-                      }`}
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      <span>{areAllConsentsSelected ? 'ยกเลิกการเลือกทั้งหมด' : 'ยินยอมทั้งหมด (Select All)'}</span>
-                    </button>
-                  </div>
-
-                  {/* Consents List */}
-                  <div className="space-y-3">
-                    {/* Item 1: PDPA (Required) */}
-                    <div
-                      onClick={() => setConsentPdpa(!consentPdpa)}
-                      className={`p-3.5 rounded-2xl border transition-all cursor-pointer select-none flex items-start gap-3.5 ${
-                        consentPdpa
-                          ? 'bg-emerald-500/10 border-emerald-500/40 shadow-inner'
-                          : 'bg-slate-950/40 border-white/10 hover:border-white/20'
-                      }`}
-                    >
-                      <div className="pt-0.5 shrink-0">
-                        {consentPdpa ? (
-                          <div className="h-5 w-5 rounded-lg bg-emerald-500 text-slate-950 flex items-center justify-center font-bold">
-                            <Check className="h-3.5 w-3.5 stroke-[3]" />
-                          </div>
-                        ) : (
-                          <div className="h-5 w-5 rounded-lg border-2 border-slate-500 hover:border-slate-400 transition-colors" />
-                        )}
-                      </div>
-
-                      <div className="flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-bold text-white">
-                            การยินยอมตาม พ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562 (PDPA Consent)
-                          </span>
-                          <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                            จำเป็น *
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-400 leading-relaxed">
-                          ข้าพเจ้ายินยอมให้ระบบ CS MJU CONNECT เก็บรวบรวม ใช้ และประมวลผลข้อมูลส่วนบุคคล เพื่อการตรวจสอบสิทธิ์ ให้บริการสมาชิก และการบริหารเครือข่ายศิษย์เก่า
-                        </p>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActiveModal('pdpa');
-                          }}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 underline underline-offset-2 pt-0.5"
-                        >
-                          <FileText className="h-3 w-3" />
-                          <span>อ่านนโยบายคุ้มครองข้อมูลส่วนบุคคลฉบับเต็ม</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Item 2: Terms of Service (Required) */}
-                    <div
-                      onClick={() => setConsentTerms(!consentTerms)}
-                      className={`p-3.5 rounded-2xl border transition-all cursor-pointer select-none flex items-start gap-3.5 ${
-                        consentTerms
-                          ? 'bg-emerald-500/10 border-emerald-500/40 shadow-inner'
-                          : 'bg-slate-950/40 border-white/10 hover:border-white/20'
-                      }`}
-                    >
-                      <div className="pt-0.5 shrink-0">
-                        {consentTerms ? (
-                          <div className="h-5 w-5 rounded-lg bg-emerald-500 text-slate-950 flex items-center justify-center font-bold">
-                            <Check className="h-3.5 w-3.5 stroke-[3]" />
-                          </div>
-                        ) : (
-                          <div className="h-5 w-5 rounded-lg border-2 border-slate-500 hover:border-slate-400 transition-colors" />
-                        )}
-                      </div>
-
-                      <div className="flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-bold text-white">
-                            ข้อกำหนดและเงื่อนไขการใช้งาน (Terms of Service)
-                          </span>
-                          <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                            จำเป็น *
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-400 leading-relaxed">
-                          ข้าพเจ้าได้อ่าน เข้าใจ และยอมรับข้อกำหนดการใช้งานทั้งหมด พร้อมรับรองว่าข้อมูลและหลักฐานที่กรอกลงในระบบเป็นความจริงทุกประการ
-                        </p>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActiveModal('terms');
-                          }}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 underline underline-offset-2 pt-0.5"
-                        >
-                          <BookOpen className="h-3 w-3" />
-                          <span>อ่านข้อกำหนดและเงื่อนไขการใช้งาน</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Item 3: Peer & Admin Verification (Required) */}
-                    <div
-                      onClick={() => setConsentVerification(!consentVerification)}
-                      className={`p-3.5 rounded-2xl border transition-all cursor-pointer select-none flex items-start gap-3.5 ${
-                        consentVerification
-                          ? 'bg-emerald-500/10 border-emerald-500/40 shadow-inner'
-                          : 'bg-slate-950/40 border-white/10 hover:border-white/20'
-                      }`}
-                    >
-                      <div className="pt-0.5 shrink-0">
-                        {consentVerification ? (
-                          <div className="h-5 w-5 rounded-lg bg-emerald-500 text-slate-950 flex items-center justify-center font-bold">
-                            <Check className="h-3.5 w-3.5 stroke-[3]" />
-                          </div>
-                        ) : (
-                          <div className="h-5 w-5 rounded-lg border-2 border-slate-500 hover:border-slate-400 transition-colors" />
-                        )}
-                      </div>
-
-                      <div className="flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-bold text-white">
-                            การยินยอมให้ตรวจสอบและยืนยันตัวตน และการใช้ข้อมูลเพื่อการวิจัย
-                          </span>
-                          <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                            จำเป็น *
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-400 leading-relaxed">
-                          ข้าพเจ้ายินยอมให้ส่งข้อมูลการสมัคร (ชื่อ, รหัสนักศึกษา, รุ่น) แจ้งเตือนไปยังผู้ดูแลระบบและเพื่อนร่วมรุ่นเพื่อทำการตรวจสอบและยืนยันสถานะความเป็นนักศึกษา/ศิษย์เก่า
-                        </p>
-                        <p className="text-xs text-slate-400 leading-relaxed">
-                          และรับทราบว่า{RESEARCH_NOTICE_TEXT}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActiveModal('verification');
-                          }}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 underline underline-offset-2 pt-0.5"
-                        >
-                          <Users className="h-3 w-3" />
-                          <span>ดูขั้นตอนและกลไกการยืนยันตัวตน</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Item 4: รวม 4 ตัวเลือกเป็น 1 ตัวเลือก (ทำเนียบรุ่น, แผนที่ภูมิลำเนา, แผนที่ที่ทำงาน, และการรับข่าวสาร) */}
-                    <div
-                      onClick={() => setConsentPublicNetwork(!consentPublicNetwork)}
-                      className={`p-4 rounded-2xl border transition-all cursor-pointer select-none flex items-start gap-3.5 ${
-                        consentPublicNetwork
-                          ? 'bg-indigo-500/10 border-indigo-500/40 shadow-inner ring-1 ring-indigo-500/20'
-                          : 'bg-slate-950/40 border-white/10 hover:border-white/20'
-                      }`}
-                    >
-                      <div className="pt-0.5 shrink-0">
-                        {consentPublicNetwork ? (
-                          <div className="h-5 w-5 rounded-lg bg-indigo-500 text-white flex items-center justify-center font-bold">
-                            <Check className="h-3.5 w-3.5 stroke-[3]" />
-                          </div>
-                        ) : (
-                          <div className="h-5 w-5 rounded-lg border-2 border-slate-500 hover:border-slate-400 transition-colors" />
-                        )}
-                      </div>
-
-                      <div className="flex-1 space-y-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-bold text-white">
-                            การเผยแพร่ข้อมูลและแสดงผลในระบบเครือข่ายศิษย์เก่า (ทำเนียบรุ่น, หมุดแผนที่ และรับข่าวสาร)
-                          </span>
-                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                            แนะนำ (รวมทุกตัวเลือก)
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-300 leading-relaxed">
-                          ยินยอมให้นำข้อมูลโปรไฟล์ (ชื่อ-สกุล, รุ่น, ภาพโปรไฟล์, ข้อมูลวิชาชีพ และช่องทางติดต่อ Facebook/LINE ที่เลือกให้แสดง) แสดงในสมุดทำเนียบรุ่น (Yearbook), ปักหมุดพิกัดจังหวัดภูมิลำเนาและที่ทำงานบนแผนที่เครือข่ายศิษย์เก่า (Alumni Map) และรับข่าวสารประชาสัมพันธ์กิจกรรมของสาขาวิชา
-                        </p>
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300 bg-white/5 border border-white/10 px-2.5 py-1 rounded-lg">
-                            <BookOpen className="h-3.5 w-3.5" aria-hidden /> ทำเนียบรุ่น (Yearbook)
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300 bg-white/5 border border-white/10 px-2.5 py-1 rounded-lg">
-                            <MapPin className="h-3.5 w-3.5" aria-hidden /> แผนที่ภูมิลำเนา (Hometown Map)
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300 bg-white/5 border border-white/10 px-2.5 py-1 rounded-lg">
-                            <Briefcase className="h-3.5 w-3.5" aria-hidden /> แผนที่ที่ทำงาน (Workplace Map)
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-300 bg-white/5 border border-white/10 px-2.5 py-1 rounded-lg">
-                            <Megaphone className="h-3.5 w-3.5" aria-hidden /> ข่าวสารและกิจกรรม (News & Events)
-                          </span>
-                        </div>
-                      </div>
+              <div className="space-y-4 border-t border-line pt-6">
+                {error && (
+                  <div
+                    ref={errorRef}
+                    tabIndex={-1}
+                    role="alert"
+                    className="flex items-start gap-3 rounded-control bg-danger-soft p-3 text-sm text-danger-fg outline-none"
+                  >
+                    <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+                    <div className="space-y-0.5">
+                      <p className="font-medium">ยังสมัครไม่ได้</p>
+                      <p>{error}</p>
                     </div>
                   </div>
+                )}
 
-                  {/* Required Consents Status Indicator */}
-                  <div className="pt-2">
-                    {isRequiredConsentsComplete ? (
-                      <div className="flex items-center gap-2 text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3">
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                        <span>ยินยอมตามข้อกำหนดและเงื่อนไขที่จำเป็นครบถ้วนแล้ว (3/3 ข้อ) พร้อมสำหรับการลงทะเบียน</span>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-2 text-xs font-medium text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3">
-                        <Info className="h-4 w-4 shrink-0 text-amber-400" />
-                        <span>ยังขาดความยินยอมที่จำเป็นอีก {3 - requiredCount} ข้อ (กรุณาทำเครื่องหมายในช่องที่มีแถบสีแดงกำกับ &quot;จำเป็น *&quot;)</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Submit Button */}
-                <button
-                  type="submit"
-                  disabled={submitting || !isRequiredConsentsComplete}
-                  className={`w-full flex items-center justify-center gap-2.5 rounded-2xl p-4 text-sm font-bold text-white shadow-xl transition-all cursor-pointer ${
-                    !isRequiredConsentsComplete
-                      ? 'bg-slate-800 text-slate-500 border border-white/5 cursor-not-allowed opacity-70'
-                      : 'bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-700 hover:brightness-110 active:scale-[0.98] shadow-indigo-600/30 border border-indigo-400/30'
-                  }`}
-                >
-                  {submitting ? (
-                    <div className="flex items-center gap-2">
-                      <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                      <span>กำลังส่งข้อมูลการลงทะเบียนและบันทึกความยินยอม...</span>
-                    </div>
-                  ) : (
-                    <>
-                      <span>ยืนยันการสมัครสมาชิก CS MJU CONNECT</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </>
-                  )}
-                </button>
-              </form>
-
-              {/* Link back to login */}
-              <div className="pt-4 text-center border-t border-white/10">
-                <p className="text-xs text-slate-400">
-                  มีบัญชีผู้ใช้งานอยู่แล้วใช่หรือไม่?{' '}
-                  <Link href="/login" className="font-bold text-indigo-400 hover:text-indigo-300 underline transition-colors">
-                    เข้าสู่ระบบที่นี่ (Sign In)
-                  </Link>
-                </p>
+                <Button type="submit" size="lg" className="w-full" disabled={submitting}>
+                  ตรวจสอบข้อมูลก่อนสมัคร
+                  <ArrowRight className="h-4 w-4" aria-hidden />
+                </Button>
               </div>
-            </div>
+            </form>
+
+            <p className="mt-6 border-t border-line pt-6 text-center text-sm text-fg-muted">
+              มีบัญชีอยู่แล้ว?{' '}
+              <Link href="/login" className="font-semibold text-link underline underline-offset-4">
+                เข้าสู่ระบบ
+              </Link>
+            </p>
           </div>
         )}
 
-        {/* Footer */}
-        <div className="mt-8 text-center space-y-1">
-          <p className="text-xs text-slate-500">
-            หลักสูตรวิทยาการคอมพิวเตอร์ คณะวิทยาศาสตร์ มหาวิทยาลัยแม่โจ้ © 2026
-          </p>
-          <p className="text-[11px] text-slate-600">
-            ระบบคุ้มครองข้อมูลส่วนบุคคลตามมาตรฐาน PDPA แห่งราชอาณาจักรไทย
-          </p>
-        </div>
+        <footer className="mt-6 space-y-1 text-center text-xs text-fg-muted">
+          <p>หลักสูตรวิทยาการคอมพิวเตอร์ คณะวิทยาศาสตร์ มหาวิทยาลัยแม่โจ้ © 2026</p>
+          <p>ระบบคุ้มครองข้อมูลส่วนบุคคลตามมาตรฐาน PDPA แห่งราชอาณาจักรไทย</p>
+        </footer>
       </div>
 
-      {/* Policy & Terms Modal */}
-      {activeModal && (
-        <ModalPortal>
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-950/80 backdrop-blur-md animate-fade-in">
-            <div className="relative w-full max-w-2xl rounded-3xl border border-white/15 bg-slate-900 p-6 sm:p-8 shadow-2xl space-y-5 max-h-[85vh] flex flex-col">
-              {/* Modal Header */}
-              <div className="flex items-center justify-between border-b border-white/10 pb-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="h-9 w-9 rounded-xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-400">
-                    {activeModal === 'pdpa' && <ShieldCheck className="h-5 w-5" />}
-                    {activeModal === 'terms' && <BookOpen className="h-5 w-5" />}
-                    {activeModal === 'verification' && <Users className="h-5 w-5" />}
-                  </div>
-                  <div>
-                    <h3 className="text-base font-bold text-white">
-                      {activeModal === 'pdpa' && 'นโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA Privacy Policy)'}
-                      {activeModal === 'terms' && 'ข้อกำหนดและเงื่อนไขการใช้งาน (Terms of Service)'}
-                      {activeModal === 'verification' && 'ขั้นตอนและกลไกการยืนยันตัวตน (Verification Protocol)'}
-                    </h3>
-                    <p className="text-xs text-slate-400">ระบบเครือข่าย CS MJU CONNECT</p>
-                  </div>
-                </div>
+      {/* หน้าสรุปก่อนส่ง — ทวนข้อมูลสำคัญและสิ่งที่สมาชิกคนอื่นจะเห็น ปุ่มยืนยันเป็นตัวส่งจริง */}
+      {confirmOpen && (
+        <DialogShell labelledBy="register-confirm-title" onClose={() => setConfirmOpen(false)} closeDisabled={submitting}>
+          <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+            <div className="space-y-0.5">
+              <h2 id="register-confirm-title" className="text-lg font-bold text-fg">
+                ตรวจสอบข้อมูลก่อนสมัคร
+              </h2>
+              <p className="text-sm text-fg-muted">ดูให้ถูกต้อง แล้วกดยืนยันเพื่อส่งข้อมูล</p>
+            </div>
+            <DialogClose onClick={() => setConfirmOpen(false)} disabled={submitting} />
+          </div>
 
-                <button
-                  type="button"
-                  onClick={() => setActiveModal(null)}
-                  className="h-8 w-8 rounded-xl bg-white/10 text-slate-400 hover:text-white hover:bg-white/20 flex items-center justify-center transition-colors"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              {/* Modal Content (Scrollable) */}
-              <div className="flex-1 overflow-y-auto pr-2 space-y-4 text-xs sm:text-sm text-slate-300 leading-relaxed custom-scrollbar">
-                {activeModal === 'pdpa' && (
-                  <>
-                    <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-200 text-xs">
-                      ประกาศตาม พระราชบัญญัติคุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562 (PDPA) เพื่อแจ้งวัตถุประสงค์และสิทธิของท่านในฐานะเจ้าของข้อมูลส่วนบุคคล
-                    </div>
-
-                    <h4 className="font-bold text-white text-sm">1. วัตถุประสงค์ในการเก็บรวบรวมข้อมูล</h4>
-                    <p>
-                      ระบบจะทำการจัดเก็บข้อมูล เช่น ชื่อ-นามสกุล, รหัสนักศึกษา, อีเมล, ประวัติการศึกษา, ที่ทำงาน และตำแหน่งงาน เพื่อวัตถุประสงค์ในการสร้างเครือข่ายศิษย์เก่า การตรวจสอบสิทธิ์การเข้าใช้งาน การให้บริการทำเนียบรุ่น (Yearbook) แผนที่ศิษย์เก่า และการติดต่อประสานงานทางวิชาการเท่านั้น
-                    </p>
-
-                    <h4 className="font-bold text-white text-sm">2. การรักษาความปลอดภัยของข้อมูล</h4>
-                    <p>
-                      ข้อมูลรหัสผ่านจะถูกเข้ารหัสทางเดียว (Bcrypt Hash) อย่างปลอดภัย ข้อมูลการยืนยันตัวตนและหนังสือยินยอมจะถูกจัดเก็บบันทึกประวัติ (Audit Trail) ในระบบฐานข้อมูลที่มีการจำกัดสิทธิ์เข้าถึงเฉพาะผู้ดูแลระบบที่ได้รับมอบหมาย
-                    </p>
-
-                    <h4 className="font-bold text-white text-sm">3. สิทธิของเจ้าของข้อมูลส่วนบุคคล</h4>
-                    <p>
-                      ท่านมีสิทธิ์ในการเข้าถึง ขอสำเนา แก้ไขข้อมูลส่วนบุคคลให้ถูกต้อง ขอระงับการใช้งาน หรือถอนความยินยอมในการแสดงข้อมูลบนแผนที่หรือทำเนียบรุ่นได้ตลอดเวลาผ่านทางหน้าตั้งค่าโปรไฟล์ส่วนตัว
-                    </p>
-                  </>
-                )}
-
-                {activeModal === 'terms' && (
-                  <>
-                    <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-200 text-xs">
-                      ข้อตกลงและกติกาการใช้งานร่วมกันสำหรับนักศึกษาและศิษย์เก่า วิทยาการคอมพิวเตอร์ มหาวิทยาลัยแม่โจ้
-                    </div>
-
-                    <h4 className="font-bold text-white text-sm">1. ความถูกต้องของข้อมูล</h4>
-                    <p>
-                      ผู้สมัครต้องกรอกข้อมูลที่เป็นความจริงและตรงกับประวัติการศึกษาในมหาวิทยาลัยแม่โจ้ การแอบอ้างตัวตนหรือนำข้อมูลของผู้อื่นมาลงทะเบียนถือเป็นความผิดและจะถูกระงับสิทธิ์ทันที
-                    </p>
-
-                    <h4 className="font-bold text-white text-sm">2. มารยาทและการใช้งานในระบบ</h4>
-                    <p>
-                      ห้ามนำข้อมูลติดต่อ รูปภาพ หรือข้อมูลส่วนบุคคลของเพื่อนสมาชิกในระบบไปเผยแพร่ในเชิงพาณิชย์ ส่งสแปม หรือใช้งานในลักษณะที่ก่อให้เกิดความเดือดร้อนรำคาญแก่ผู้อื่นโดยไม่ได้รับอนุญาต
-                    </p>
-
-                    <h4 className="font-bold text-white text-sm">3. สิทธิ์ของผู้ดูแลระบบ</h4>
-                    <p>
-                      ผู้ดูแลระบบขอสงวนสิทธิ์ในการตรวจสอบ อนุมัติ หรือระงับบัญชีผู้ใช้ที่ไม่ปฏิบัติตามข้อกำหนด เพื่อรักษาความปลอดภัยและความสงบเรียบร้อยของเครือข่าย
-                    </p>
-                  </>
-                )}
-
-                {activeModal === 'verification' && (
-                  <>
-                    <div className="p-3.5 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-200 text-xs">
-                      กลไกการยืนยันตัวตนแบบตรวจสอบร่วมกัน (Peer & Admin Verification Mechanism)
-                    </div>
-
-                    <h4 className="font-bold text-white text-sm">1. เหตุใดจึงต้องมีการยืนยันตัวตน?</h4>
-                    <p>
-                      เนื่องจากแพลตฟอร์มนี้เป็นเครือข่ายเฉพาะของนักศึกษาและศิษย์เก่า วิทยาการคอมพิวเตอร์ มหาวิทยาลัยแม่โจ้ จึงจำเป็นต้องมีกระบวนการตรวจสอบเพื่อป้องกันบุคคลภายนอกหรือผู้ไม่ประสงค์ดีเข้ามาแอบอ้าง
-                    </p>
-
-                    <h4 className="font-bold text-white text-sm">2. ใครเป็นผู้มีสิทธิ์ยืนยันตัวตนให้คุณ?</h4>
-                    <ul className="list-disc list-inside space-y-1">
-                      <li><strong className="text-white">ผู้ดูแลระบบ (Admin):</strong> สามารถตรวจสอบประวัติกับระบบและกดอนุมัติได้ทันทีผ่านหน้า Admin Dashboard</li>
-                      <li><strong className="text-white">เพื่อนร่วมรุ่น (Batchmates):</strong> สมาชิกในรุ่นเดียวกันที่ได้รับอนุมัติแล้ว จะได้รับการแจ้งเตือนและสามารถกดยืนยันว่าคุณเป็นเพื่อนร่วมรุ่นจริงได้</li>
-                    </ul>
-
-                    <h4 className="font-bold text-white text-sm">3. หลังจากได้รับการอนุมัติ</h4>
-                    <p>
-                      สถานะของคุณจะเปลี่ยนจาก &quot;รอการตรวจสอบ (Pending)&quot; เป็น &quot;อนุมัติแล้ว (Approved)&quot; ทันที และสามารถเข้าสู่ระบบเพื่อใช้งานทุกฟังก์ชันได้อย่างเต็มรูปแบบ
-                    </p>
-                  </>
-                )}
-              </div>
-
-              {/* Modal Footer */}
-              <div className="border-t border-white/10 pt-4 flex items-center justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (activeModal === 'pdpa') setConsentPdpa(true);
-                    if (activeModal === 'terms') setConsentTerms(true);
-                    if (activeModal === 'verification') setConsentVerification(true);
-                    setActiveModal(null);
-                  }}
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-indigo-600 text-white text-xs font-bold hover:brightness-110 transition-all cursor-pointer flex items-center gap-1.5"
-                >
-                  <Check className="h-3.5 w-3.5" />
-                  <span>เข้าใจและยอมรับข้อนี้ทันที</span>
-                </button>
+          <div className="flex-1 overflow-y-auto px-5 py-4">
+            <div className="flex items-center gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={avatarUrl || DEFAULT_AVATAR}
+                alt=""
+                className="h-14 w-14 shrink-0 rounded-full border border-line bg-surface-2 object-cover"
+              />
+              <div className="min-w-0">
+                <p className="break-words text-base font-semibold text-fg">{name.trim()}</p>
+                <p className="text-sm text-fg-muted">
+                  {isAlumni ? 'ศิษย์เก่า' : 'ศิษย์ปัจจุบัน'}
+                  {autoMatchedGen ? ` · ${autoMatchedGen.label}` : ''}
+                </p>
               </div>
             </div>
+
+            <dl className="mt-4 divide-y divide-line text-sm">
+              <SummaryRow label="รหัสนักศึกษา" note={<VisibilityNote visible={fieldVisibility.showStudentId} />}>
+                <span className="tabular-nums">{studentId}</span>
+              </SummaryRow>
+              <SummaryRow label="อีเมล" note={<VisibilityNote visible={fieldVisibility.showEmail} />}>
+                {email.trim().toLowerCase()}
+              </SummaryRow>
+              <SummaryRow label="เบอร์โทรศัพท์" note="เห็นเฉพาะผู้ดูแลระบบ">
+                <span className="tabular-nums">{phone.trim()}</span>
+              </SummaryRow>
+              <SummaryRow label="ภูมิลำเนา">{optionLabel(provinces, provinceOptionId) ?? '-'}</SummaryRow>
+              <SummaryRow
+                label="วันเกิด"
+                note={birthDate ? <VisibilityNote visible={fieldVisibility.showBirthDate} /> : undefined}
+              >
+                {birthDate ? formatThaiDate(birthDate) : 'ไม่ได้ระบุ'}
+              </SummaryRow>
+              {facebookUrl.trim() && (
+                <SummaryRow
+                  label={
+                    <span className="inline-flex items-center gap-1.5">
+                      <FacebookIcon className="h-4 w-4" />
+                      Facebook
+                    </span>
+                  }
+                  note={<VisibilityNote visible={consentPublicNetwork && fieldVisibility.showFacebook} />}
+                >
+                  {facebookUrl.trim()}
+                </SummaryRow>
+              )}
+              {lineId.trim() && (
+                <SummaryRow
+                  label={
+                    <span className="inline-flex items-center gap-1.5">
+                      <LineIcon className="h-4 w-4" />
+                      LINE ID
+                    </span>
+                  }
+                  note={<VisibilityNote visible={consentPublicNetwork && fieldVisibility.showLineId} />}
+                >
+                  {lineId.trim()}
+                </SummaryRow>
+              )}
+              {(company.trim() || position.trim()) && (
+                <SummaryRow label="การทำงาน" note={optionLabel(provinces, workProvinceId)}>
+                  {[position.trim(), company.trim()].filter(Boolean).join(' · ')}
+                </SummaryRow>
+              )}
+              <SummaryRow
+                label="ทำเนียบรุ่นและแผนที่"
+                note={consentPublicNetwork ? 'รวมถึงรับข่าวสารกิจกรรมของสาขา' : 'เพื่อน ๆ จะไม่เห็นคุณในทำเนียบรุ่นและแผนที่'}
+              >
+                {consentPublicNetwork ? 'แสดง' : 'ไม่แสดง'}
+              </SummaryRow>
+              <SummaryRow label="ให้คำแนะนำรุ่นน้อง">{isAvailableForMentorship ? 'เปิด' : 'ปิด'}</SummaryRow>
+            </dl>
+
+            <p className="mt-4 flex items-start gap-1.5 text-xs text-fg-muted">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+              เปลี่ยนการแสดงข้อมูลได้ทุกเมื่อในหน้าโปรไฟล์
+            </p>
           </div>
-        </ModalPortal>
+
+          <div className="flex flex-col-reverse gap-2 border-t border-line px-5 py-4 sm:flex-row sm:justify-end">
+            <Button variant="secondary" onClick={() => setConfirmOpen(false)} disabled={submitting}>
+              กลับไปแก้ไข
+            </Button>
+            <Button onClick={submitRegistration} disabled={submitting} className="sm:min-w-40">
+              {submitting ? (
+                <>
+                  <span
+                    className="h-4 w-4 animate-spin rounded-full border-2 border-on-primary border-t-transparent"
+                    aria-hidden
+                  />
+                  กำลังส่งข้อมูล...
+                </>
+              ) : (
+                'ยืนยันสมัครสมาชิก'
+              )}
+            </Button>
+          </div>
+        </DialogShell>
+      )}
+
+      {/* Policy & Terms Modal — เนื้อหาฉบับเต็มของความยินยอมแต่ละข้อ */}
+      {activeModal && (
+        <DialogShell labelledBy="register-policy-title" onClose={() => setActiveModal(null)} size="lg">
+          <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+            <div className="flex items-center gap-3">
+              <IconTile
+                icon={activeModal === 'pdpa' ? ShieldCheck : activeModal === 'terms' ? BookOpen : Users}
+                tone={activeModal === 'pdpa' ? 'emerald' : activeModal === 'terms' ? 'brand' : 'blue'}
+              />
+              <div>
+                <h2 id="register-policy-title" className="text-lg font-bold text-fg">
+                  {activeModal === 'pdpa' && 'นโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA)'}
+                  {activeModal === 'terms' && 'ข้อกำหนดและเงื่อนไขการใช้งาน'}
+                  {activeModal === 'verification' && 'ขั้นตอนและกลไกการยืนยันตัวตน'}
+                </h2>
+                <p className="text-sm text-fg-muted">ระบบเครือข่าย CSMJUConnect</p>
+              </div>
+            </div>
+            <DialogClose onClick={() => setActiveModal(null)} />
+          </div>
+
+          <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4 text-sm text-fg">
+            {activeModal === 'pdpa' && (
+              <>
+                <p className="rounded-control bg-primary-soft p-3 text-primary-soft-fg">
+                  ประกาศตาม พระราชบัญญัติคุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562 (PDPA) เพื่อแจ้งวัตถุประสงค์และสิทธิของท่านในฐานะเจ้าของข้อมูลส่วนบุคคล
+                </p>
+
+                <h3 className="pt-1 text-base font-semibold">1. วัตถุประสงค์ในการเก็บรวบรวมข้อมูล</h3>
+                <p>
+                  ระบบจะทำการจัดเก็บข้อมูล เช่น ชื่อ-นามสกุล, รหัสนักศึกษา, อีเมล, ประวัติการศึกษา, ที่ทำงาน และตำแหน่งงาน เพื่อวัตถุประสงค์ในการสร้างเครือข่ายศิษย์เก่า การตรวจสอบสิทธิ์การเข้าใช้งาน การให้บริการทำเนียบรุ่น (Yearbook) แผนที่ศิษย์เก่า และการติดต่อประสานงานทางวิชาการเท่านั้น
+                </p>
+
+                <h3 className="pt-1 text-base font-semibold">2. การรักษาความปลอดภัยของข้อมูล</h3>
+                <p>
+                  ข้อมูลรหัสผ่านจะถูกเข้ารหัสทางเดียว (Bcrypt Hash) อย่างปลอดภัย ข้อมูลการยืนยันตัวตนและหนังสือยินยอมจะถูกจัดเก็บบันทึกประวัติ (Audit Trail) ในระบบฐานข้อมูลที่มีการจำกัดสิทธิ์เข้าถึงเฉพาะผู้ดูแลระบบที่ได้รับมอบหมาย
+                </p>
+
+                <h3 className="pt-1 text-base font-semibold">3. สิทธิของเจ้าของข้อมูลส่วนบุคคล</h3>
+                <p>
+                  ท่านมีสิทธิ์ในการเข้าถึง ขอสำเนา แก้ไขข้อมูลส่วนบุคคลให้ถูกต้อง ขอระงับการใช้งาน หรือถอนความยินยอมในการแสดงข้อมูลบนแผนที่หรือทำเนียบรุ่นได้ตลอดเวลาผ่านทางหน้าตั้งค่าโปรไฟล์ส่วนตัว
+                </p>
+              </>
+            )}
+
+            {activeModal === 'terms' && (
+              <>
+                <p className="rounded-control bg-primary-soft p-3 text-primary-soft-fg">
+                  ข้อตกลงและกติกาการใช้งานร่วมกันสำหรับนักศึกษาและศิษย์เก่า วิทยาการคอมพิวเตอร์ มหาวิทยาลัยแม่โจ้
+                </p>
+
+                <h3 className="pt-1 text-base font-semibold">1. ความถูกต้องของข้อมูล</h3>
+                <p>
+                  ผู้สมัครต้องกรอกข้อมูลที่เป็นความจริงและตรงกับประวัติการศึกษาในมหาวิทยาลัยแม่โจ้ การแอบอ้างตัวตนหรือนำข้อมูลของผู้อื่นมาลงทะเบียนถือเป็นความผิดและจะถูกระงับสิทธิ์ทันที
+                </p>
+
+                <h3 className="pt-1 text-base font-semibold">2. มารยาทและการใช้งานในระบบ</h3>
+                <p>
+                  ห้ามนำข้อมูลติดต่อ รูปภาพ หรือข้อมูลส่วนบุคคลของเพื่อนสมาชิกในระบบไปเผยแพร่ในเชิงพาณิชย์ ส่งสแปม หรือใช้งานในลักษณะที่ก่อให้เกิดความเดือดร้อนรำคาญแก่ผู้อื่นโดยไม่ได้รับอนุญาต
+                </p>
+
+                <h3 className="pt-1 text-base font-semibold">3. สิทธิ์ของผู้ดูแลระบบ</h3>
+                <p>
+                  ผู้ดูแลระบบขอสงวนสิทธิ์ในการตรวจสอบ อนุมัติ หรือระงับบัญชีผู้ใช้ที่ไม่ปฏิบัติตามข้อกำหนด เพื่อรักษาความปลอดภัยและความสงบเรียบร้อยของเครือข่าย
+                </p>
+              </>
+            )}
+
+            {activeModal === 'verification' && (
+              <>
+                <p className="rounded-control bg-primary-soft p-3 text-primary-soft-fg">
+                  กลไกการยืนยันตัวตนแบบตรวจสอบร่วมกัน (Peer & Admin Verification Mechanism)
+                </p>
+
+                <h3 className="pt-1 text-base font-semibold">1. เหตุใดจึงต้องมีการยืนยันตัวตน?</h3>
+                <p>
+                  เนื่องจากแพลตฟอร์มนี้เป็นเครือข่ายเฉพาะของนักศึกษาและศิษย์เก่า วิทยาการคอมพิวเตอร์ มหาวิทยาลัยแม่โจ้ จึงจำเป็นต้องมีกระบวนการตรวจสอบเพื่อป้องกันบุคคลภายนอกหรือผู้ไม่ประสงค์ดีเข้ามาแอบอ้าง
+                </p>
+
+                <h3 className="pt-1 text-base font-semibold">2. ใครเป็นผู้มีสิทธิ์ยืนยันตัวตนให้คุณ?</h3>
+                <ul className="list-inside list-disc space-y-1">
+                  <li>
+                    <strong className="font-medium">ผู้ดูแลระบบ (Admin):</strong> สามารถตรวจสอบประวัติกับระบบและกดอนุมัติได้ทันทีผ่านหน้า Admin Dashboard
+                  </li>
+                  <li>
+                    <strong className="font-medium">เพื่อนร่วมรุ่น (Batchmates):</strong> สมาชิกในรุ่นเดียวกันที่ได้รับอนุมัติแล้ว จะได้รับการแจ้งเตือนและสามารถกดยืนยันว่าคุณเป็นเพื่อนร่วมรุ่นจริงได้
+                  </li>
+                </ul>
+
+                <h3 className="pt-1 text-base font-semibold">3. หลังจากได้รับการอนุมัติ</h3>
+                <p>
+                  สถานะของคุณจะเปลี่ยนจาก &quot;รอการตรวจสอบ (Pending)&quot; เป็น &quot;อนุมัติแล้ว (Approved)&quot; ทันที และสามารถเข้าสู่ระบบเพื่อใช้งานทุกฟังก์ชันได้อย่างเต็มรูปแบบ
+                </p>
+              </>
+            )}
+          </div>
+
+          <div className="flex flex-col-reverse gap-2 border-t border-line px-5 py-4 sm:flex-row sm:justify-end">
+            <Button variant="secondary" onClick={() => setActiveModal(null)}>
+              ปิด
+            </Button>
+            <Button
+              onClick={() => {
+                if (activeModal === 'pdpa') setConsentPdpa(true);
+                if (activeModal === 'terms') setConsentTerms(true);
+                if (activeModal === 'verification') setConsentVerification(true);
+                setActiveModal(null);
+              }}
+            >
+              เข้าใจและยอมรับข้อนี้
+            </Button>
+          </div>
+        </DialogShell>
       )}
 
       <ContentWarningModal warning={contentWarning} onClose={() => setContentWarning(null)} />
     </div>
   );
+}
+
+/* ---------- ชิ้นส่วนย่อยของฟอร์ม (ใช้เฉพาะหน้านี้) ---------- */
+
+function RequiredMark() {
+  return (
+    <span className="ml-0.5 text-danger-fg" aria-hidden>
+      *
+    </span>
+  );
+}
+
+/** หัวข้อแต่ละส่วนของฟอร์ม — กล่องไอคอนสีตามความหมาย + ชื่อส่วน · แบ่งส่วนด้วยเส้นคั่น ไม่ซ้อนกล่องในการ์ด */
+function FormSection({
+  id,
+  icon,
+  tone = 'brand',
+  title,
+  description,
+  action,
+  first,
+  children,
+}: {
+  id: string;
+  icon: LucideIcon;
+  tone?: TileTone;
+  title: ReactNode;
+  description?: ReactNode;
+  action?: ReactNode;
+  first?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-labelledby={id} className={cx('space-y-4', !first && 'border-t border-line pt-8')}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        {/* basis 14rem: จอแคบให้ปุ่มด้านขวา (เช่น "ยินยอมทั้งหมด") ตกบรรทัดใหม่ — เดิม flex-1 ล้วน หัวข้อถูกบีบเหลือบรรทัดละคำ */}
+        <div className="flex min-w-0 flex-[1_1_14rem] items-start gap-2.5">
+          <IconTile icon={icon} tone={tone} size="sm" />
+          <div className="min-w-0 space-y-1 pt-1">
+            <h2 id={id} className="text-base font-semibold text-fg">
+              {title}
+            </h2>
+            {description && <p className="text-sm text-fg-muted">{description}</p>}
+          </div>
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Field({ children }: { children: ReactNode }) {
+  return <div className="min-w-0 space-y-1.5">{children}</div>;
+}
+
+/** แถวหัวช่อง: ชื่อช่องซ้าย สวิตช์แสดง/ซ่อนขวา — สูงเท่ากันทุกช่อง ช่องคู่กันจะเริ่มระดับเดียวกัน */
+function FieldHead({ children }: { children: ReactNode }) {
+  return <div className="flex min-h-6 items-center justify-between gap-2">{children}</div>;
+}
+
+/** ช่องเลือกแบบกำหนดเอง (จังหวัด/วันที่/เมนู) ไม่มี id ให้ผูก label จึงใช้ span แทน */
+function FieldLabel({
+  htmlFor,
+  required,
+  icon,
+  children,
+}: {
+  htmlFor?: string;
+  required?: boolean;
+  /** ไอคอนแบรนด์หน้าชื่อช่อง (เช่น Facebook / LINE) — ตกแต่ง ชื่อช่องยังเป็นตัวอักษรเสมอ */
+  icon?: ReactNode;
+  children: ReactNode;
+}) {
+  const content = (
+    <>
+      {icon ? (
+        <span className="inline-flex items-center gap-1.5">
+          {icon}
+          {children}
+        </span>
+      ) : (
+        children
+      )}
+      {required && <RequiredMark />}
+    </>
+  );
+  return htmlFor ? (
+    <label htmlFor={htmlFor} className="text-sm font-medium text-fg">
+      {content}
+    </label>
+  ) : (
+    <span className="text-sm font-medium text-fg">{content}</span>
+  );
+}
+
+/** ความยินยอม 1 ข้อ: กล่องติ๊กจริง (ใช้คีย์บอร์ดได้) + ป้ายจำเป็น/ไม่บังคับ + ลิงก์อ่านฉบับเต็มนอก label */
+function ConsentItem({
+  id,
+  checked,
+  onChange,
+  required,
+  title,
+  readMore,
+  children,
+}: {
+  id: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  required?: boolean;
+  title: string;
+  readMore?: { icon: typeof FileText; label: string; onClick: () => void };
+  children: ReactNode;
+}) {
+  const ReadMoreIcon = readMore?.icon;
+  return (
+    <div className="flex items-start gap-3 py-4 first:pt-0 last:pb-0">
+      {/* กรอบแตะรอบช่องติ๊กใหญ่ขึ้น (กล่อง 20px เล็กไปสำหรับนิ้ว) — หน้าตาเท่าเดิม */}
+      <label className="-m-2.5 flex shrink-0 cursor-pointer p-2.5">
+        <input
+          id={id}
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          aria-describedby={`${id}-desc`}
+          className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer accent-primary"
+        />
+      </label>
+      <div className="min-w-0 flex-1 space-y-1">
+        <label htmlFor={id} className="flex cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-fg">
+          {title}
+          <Badge tone={required ? 'primary' : 'neutral'}>{required ? 'จำเป็น' : 'ไม่บังคับ'}</Badge>
+        </label>
+        <div id={`${id}-desc`} className="space-y-1 text-sm text-fg-muted">
+          {children}
+        </div>
+        {readMore && ReadMoreIcon && (
+          <button
+            type="button"
+            onClick={readMore.onClick}
+            className="-my-2 inline-flex min-h-10 items-center gap-1 text-sm font-medium text-link hover:underline"
+          >
+            <ReadMoreIcon className="h-4 w-4" aria-hidden />
+            {readMore.label}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SummaryRow({ label, note, children }: { label: ReactNode; note?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-4 py-2.5">
+      <dt className="shrink-0 text-fg-muted">{label}</dt>
+      <dd className="min-w-0 text-right text-fg">
+        <span className="break-words">{children}</span>
+        {note && <span className="mt-0.5 block text-xs text-fg-muted">{note}</span>}
+      </dd>
+    </div>
+  );
+}
+
+function VisibilityNote({ visible }: { visible: boolean }) {
+  const Icon = visible ? Eye : EyeOff;
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Icon className="h-3.5 w-3.5" aria-hidden />
+      {visible ? 'สมาชิกคนอื่นเห็น' : 'ซ่อนจากสมาชิกคนอื่น'}
+    </span>
+  );
+}
+
+function DialogClose({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label="ปิด"
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <X className="h-5 w-5" aria-hidden />
+    </button>
+  );
+}
+
+/**
+ * กรอบหน้าต่าง: มือถือเป็นแผ่นเลื่อนขึ้นจากล่าง จอใหญ่อยู่กลางจอ
+ * กด Esc / คลิกพื้นหลังเพื่อปิด (ยกเว้นระหว่างส่งข้อมูล) · โฟกัสย้ายเข้าหน้าต่างตอนเปิด แล้วคืนที่เดิมตอนปิด
+ */
+function DialogShell({
+  labelledBy,
+  onClose,
+  closeDisabled,
+  size = 'md',
+  children,
+}: {
+  labelledBy: string;
+  onClose: () => void;
+  closeDisabled?: boolean;
+  size?: 'md' | 'lg';
+  children: ReactNode;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const latest = useRef({ onClose, closeDisabled });
+  useEffect(() => {
+    latest.current = { onClose, closeDisabled };
+  });
+
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    panelRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !latest.current.closeDisabled) latest.current.onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      previous?.focus?.();
+    };
+  }, []);
+
+  return (
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-50 flex items-end justify-center bg-overlay animate-fade-in sm:items-center sm:p-6"
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget && !closeDisabled) onClose();
+        }}
+      >
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={labelledBy}
+          tabIndex={-1}
+          className={`flex max-h-[90dvh] w-full flex-col rounded-t-2xl bg-surface shadow-pop outline-none sm:max-h-[85dvh] sm:rounded-2xl ${
+            size === 'lg' ? 'sm:max-w-2xl' : 'sm:max-w-lg'
+          }`}
+        >
+          {children}
+        </div>
+      </div>
+    </ModalPortal>
+  );
+}
+
+/** วันเกิดในหน้าสรุปเป็นวันที่แบบไทย (ค่าในฟอร์มเป็น YYYY-MM-DD จาก DatePicker) */
+function formatThaiDate(value: string) {
+  const d = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' });
 }

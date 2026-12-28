@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { MapPin, Globe, Search, ChevronDown, Check, X } from 'lucide-react';
+import { inputClass } from '@/components/ui/primitives';
 
 export interface LocationOption {
   id: number;
@@ -19,76 +20,40 @@ interface LocationPickerProps {
   onChange: (val: string) => void;
   options: LocationOption[];
   disabled?: boolean;
+  /** คงไว้ให้ผู้เรียกเดิมใช้ได้ — ระบบดีไซน์ใช้สี primary สีเดียวทุกช่อง จึงไม่มีผลกับหน้าตาแล้ว */
   accentColor?: 'indigo' | 'amber';
   placeholder?: string;
-  /** dark = หน้าสมัคร (พื้นหลังเข้ม), light = ใช้ในกล่อง/ป๊อปอัปพื้นขาว เช่น แก้ไขโปรไฟล์ */
+  /** คงไว้ให้ผู้เรียกเดิมใช้ได้ — สีมาจาก token ที่สลับโหมดสว่าง/มืดเอง dark กับ light จึงหน้าตาเหมือนกัน */
   theme?: 'dark' | 'light';
-  /** ความสูงช่อง: md = เท่าช่องเลือก py-2.5 (ค่าเริ่มต้น) · lg = เท่าช่องพิมพ์ py-3 ของหน้าสมัคร ให้วางคู่กันแล้วสูงเท่ากัน */
+  /** คงไว้ให้ผู้เรียกเดิมใช้ได้ — ช่องสูงเท่า inputClass (40px) ทุกขนาด วางคู่ช่องพิมพ์ที่ใช้ inputClass แล้วสูงเท่ากัน */
   size?: 'md' | 'lg';
 }
 
-const THEMES = {
-  dark: {
-    trigger: 'bg-slate-950/70',
-    triggerIdle: 'border-white/10 hover:border-white/20 hover:bg-slate-950/90',
-    label: 'text-white',
-    sub: 'text-slate-400',
-    placeholder: 'text-slate-500',
-    chevronOpen: 'text-white',
-    panel: 'border-white/15 bg-slate-900/95 backdrop-blur-2xl shadow-2xl shadow-black/80',
-    header: 'border-white/10 bg-slate-950/60',
-    tabs: 'bg-slate-900 border-white/10',
-    tabIdle: 'text-slate-400 hover:text-white hover:bg-white/5',
-    regionActive: 'bg-white/20 text-white font-bold',
-    regionIdle: 'text-slate-400 hover:text-slate-200 hover:bg-white/5',
-    searchWrap: 'border-white/5',
-    search: 'bg-slate-950/80 border-white/10 text-white placeholder:text-slate-500',
-    clear: 'text-slate-400 hover:text-white',
-    list: 'divide-white/5',
-    optIdle: 'text-slate-300 hover:bg-white/10 hover:text-white',
-    optSelectedIndigo: 'bg-indigo-500/20 text-indigo-200 font-bold',
-    optSelectedAmber: 'bg-amber-500/20 text-amber-200 font-bold',
-    regionBadge: 'bg-white/5 text-slate-400 border-white/10',
-    footer: 'border-white/10 bg-slate-950/80 text-slate-400',
-    footerCount: 'text-slate-500',
-  },
-  light: {
-    trigger: 'bg-white',
-    triggerIdle: 'border-slate-200 hover:border-slate-300',
-    label: 'text-slate-800',
-    sub: 'text-slate-400',
-    placeholder: 'text-slate-400',
-    chevronOpen: 'text-slate-600',
-    panel: 'border-slate-200 bg-white shadow-xl shadow-slate-900/10',
-    header: 'border-slate-100 bg-slate-50',
-    tabs: 'bg-white border-slate-200',
-    tabIdle: 'text-slate-500 hover:text-slate-800 hover:bg-slate-50',
-    regionActive: 'bg-slate-200 text-slate-800 font-bold',
-    regionIdle: 'text-slate-500 hover:text-slate-700 hover:bg-slate-100',
-    searchWrap: 'border-slate-100',
-    search: 'bg-white border-slate-200 text-slate-800 placeholder:text-slate-400',
-    clear: 'text-slate-400 hover:text-slate-700',
-    list: 'divide-slate-100',
-    optIdle: 'text-slate-700 hover:bg-slate-50',
-    optSelectedIndigo: 'bg-indigo-50 text-indigo-700 font-bold',
-    optSelectedAmber: 'bg-amber-50 text-amber-700 font-bold',
-    regionBadge: 'bg-slate-50 text-slate-500 border-slate-200',
-    footer: 'border-slate-100 bg-slate-50 text-slate-500',
-    footerCount: 'text-slate-400',
-  },
-} as const;
+/** ชิปกรองภาค (เฉพาะแท็บประเทศไทย) */
+const REGIONS = [
+  { id: 'all', label: 'ทั้งหมด' },
+  { id: 'เหนือ', label: 'เหนือ' },
+  { id: 'กลาง', label: 'กลาง' },
+  { id: 'อีสาน', label: 'อีสาน' },
+  { id: 'ใต้', label: 'ใต้' },
+  { id: 'ตะวันออก', label: 'ต.อ.' },
+  { id: 'ตะวันตก', label: 'ต.ต.' },
+];
+
+/** ปุ่มแท็บแบบ segmented control — แคปซูล อันที่เลือก = ไล่สีแบรนด์ (กติกาแท็บของระบบดีไซน์ v2) */
+function tabClass(active: boolean) {
+  return `flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 text-sm font-medium transition-[background-color,color,box-shadow] ${
+    active ? 'bg-brand text-on-primary shadow-glow-sm' : 'text-fg-muted hover:bg-surface-2 hover:text-fg'
+  }`;
+}
 
 export function LocationPicker({
   value,
   onChange,
   options = [],
   disabled = false,
-  accentColor = 'indigo',
   placeholder = 'เลือกจังหวัด หรือ ประเทศที่ทำงาน/ภูมิลำเนา',
-  theme = 'dark',
-  size = 'md',
 }: LocationPickerProps) {
-  const t = THEMES[theme];
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'thailand' | 'international'>('thailand');
   const [searchQuery, setSearchQuery] = useState('');
@@ -114,11 +79,19 @@ export function LocationPicker({
         setIsOpen(false);
       }
     }
+    // Esc ปิดรายการ — preventDefault ให้ป๊อปอัปที่ครอบอยู่ (ModalPortal) ไม่ปิดตามไปด้วย
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      setIsOpen(false);
+    }
     if (isOpen) {
       document.addEventListener('mousedown', handleClickOutside);
+      document.addEventListener('keydown', handleEscape);
     }
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
     };
   }, [isOpen]);
 
@@ -167,35 +140,21 @@ export function LocationPicker({
     });
   }, [activeTab, thaiOptions, intlOptions, searchQuery, regionFilter]);
 
-  const ringColor =
-    accentColor === 'amber'
-      ? 'focus:ring-amber-500/30 border-amber-500/40 text-amber-300'
-      : 'focus:ring-indigo-500/30 border-indigo-500/40 text-indigo-300';
-
-  const activeTabBg =
-    accentColor === 'amber'
-      ? 'bg-amber-500 text-slate-950 font-black shadow-md'
-      : 'bg-indigo-600 text-white font-black shadow-md';
-
   return (
     <div className="relative w-full" ref={containerRef}>
-      {/* Trigger Button */}
+      {/* Trigger Button — หน้าตาเดียวกับช่องกรอก (inputClass) · เปิดอยู่ = ขอบ primary */}
       <button
         type="button"
         disabled={disabled}
         onClick={() => setIsOpen(!isOpen)}
-        className={`w-full flex items-center justify-between rounded-2xl border ${t.trigger} px-4 ${size === 'lg' ? 'py-3' : 'py-2.5'} text-sm transition-all cursor-pointer select-none text-left ${
-          isOpen
-            ? accentColor === 'amber'
-              ? 'border-amber-400 ring-4 ring-amber-500/20 shadow-lg shadow-amber-500/10'
-              : 'border-indigo-500 ring-4 ring-indigo-500/20 shadow-lg shadow-indigo-500/10'
-            : t.triggerIdle
-        } ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
+        className={`${inputClass} flex cursor-pointer select-none items-center justify-between gap-2 py-2 text-left aria-expanded:border-primary aria-expanded:ring-4 aria-expanded:ring-primary/15`}
       >
-        <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
           {selectedOption ? (
             <>
-              <span className="flex items-center text-base leading-5 shrink-0">
+              <span className="flex shrink-0 items-center text-base leading-5 text-fg-muted">
                 {selectedOption.flag ||
                   (selectedOption.is_international ? (
                     <Globe className="h-4 w-4" aria-hidden />
@@ -204,10 +163,8 @@ export function LocationPicker({
                   ))}
               </span>
               <div className="truncate">
-                <span className={`font-bold text-sm ${t.label}`}>
-                  {selectedOption.label}
-                </span>
-                <span className={`ml-2 text-xs font-medium ${t.sub}`}>
+                <span className="text-base text-fg">{selectedOption.label}</span>
+                <span className="ml-2 text-sm text-fg-muted">
                   {selectedOption.is_international
                     ? '(ต่างประเทศ / International)'
                     : `(ภาค${selectedOption.region || 'ไทย'})`}
@@ -215,76 +172,62 @@ export function LocationPicker({
               </div>
             </>
           ) : (
-            <span className={`text-xs sm:text-sm ${t.placeholder}`}>{placeholder}</span>
+            <span className="truncate text-fg-subtle">{placeholder}</span>
           )}
         </div>
 
         <ChevronDown
-          className={`h-4 w-4 text-slate-400 shrink-0 transition-transform duration-200 ${
-            isOpen ? `rotate-180 ${t.chevronOpen}` : ''
-          }`}
+          className={`h-4 w-4 shrink-0 text-fg-muted transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+          aria-hidden
         />
       </button>
 
-      {/* Popover Dropdown (Strictly constrained within bounds, max-h-72, scrolling smoothly) */}
+      {/* Popover Dropdown (Strictly constrained within bounds, max-h-56, scrolling smoothly) */}
       {isOpen && (
-        <div className={`absolute left-0 right-0 top-full mt-2 z-50 rounded-2xl border overflow-hidden animate-slide-up flex flex-col ${t.panel}`}>
+        <div className="absolute inset-x-0 top-full z-50 mt-1.5 flex animate-slide-up flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-pop">
           {/* Header Tabs: Thailand vs International */}
-          <div className={`p-2 border-b ${t.header}`}>
-            <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl border ${t.tabs}`}>
+          <div className="border-b border-line p-2">
+            <div className="grid grid-cols-2 gap-1 rounded-full border border-line p-1">
               <button
                 type="button"
+                aria-pressed={activeTab === 'thailand'}
                 onClick={() => {
                   setActiveTab('thailand');
                   setRegionFilter('all');
                 }}
-                className={`flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs transition-all cursor-pointer ${
-                  activeTab === 'thailand'
-                    ? activeTabBg
-                    : t.tabIdle
-                }`}
+                className={tabClass(activeTab === 'thailand')}
               >
-                <MapPin className="h-3.5 w-3.5" aria-hidden />
-                <span className="font-bold">ประเทศไทย ({thaiOptions.length})</span>
+                <MapPin className="h-4 w-4 shrink-0" aria-hidden />
+                <span>ประเทศไทย ({thaiOptions.length})</span>
               </button>
 
               <button
                 type="button"
+                aria-pressed={activeTab === 'international'}
                 onClick={() => {
                   setActiveTab('international');
                   setRegionFilter('all');
                 }}
-                className={`flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs transition-all cursor-pointer ${
-                  activeTab === 'international'
-                    ? activeTabBg
-                    : t.tabIdle
-                }`}
+                className={tabClass(activeTab === 'international')}
               >
-                <Globe className="h-3.5 w-3.5" aria-hidden />
-                <span className="font-bold">ต่างประเทศ ({intlOptions.length})</span>
+                <Globe className="h-4 w-4 shrink-0" aria-hidden />
+                <span>ต่างประเทศ ({intlOptions.length})</span>
               </button>
             </div>
 
             {/* Region Sub-Filter for Thailand */}
             {activeTab === 'thailand' && (
-              <div className="flex items-center gap-1 overflow-x-auto pt-2 pb-0.5 scrollbar-none text-[11px]">
-                {[
-                  { id: 'all', label: 'ทั้งหมด' },
-                  { id: 'เหนือ', label: 'เหนือ' },
-                  { id: 'กลาง', label: 'กลาง' },
-                  { id: 'อีสาน', label: 'อีสาน' },
-                  { id: 'ใต้', label: 'ใต้' },
-                  { id: 'ตะวันออก', label: 'ต.อ.' },
-                  { id: 'ตะวันตก', label: 'ต.ต.' },
-                ].map((r) => (
+              <div className="scrollbar-none flex items-center gap-1 overflow-x-auto pt-2">
+                {REGIONS.map((r) => (
                   <button
                     key={r.id}
                     type="button"
+                    aria-pressed={regionFilter === r.id}
                     onClick={() => setRegionFilter(r.id)}
-                    className={`px-2 py-0.5 rounded-md whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`min-h-8 shrink-0 cursor-pointer whitespace-nowrap rounded-full px-3 text-sm transition-colors ${
                       regionFilter === r.id
-                        ? t.regionActive
-                        : t.regionIdle
+                        ? 'bg-primary-soft font-medium text-primary-soft-fg'
+                        : 'text-fg-muted hover:bg-surface-2 hover:text-fg'
                     }`}
                   >
                     {r.label}
@@ -295,8 +238,8 @@ export function LocationPicker({
           </div>
 
           {/* Search Input */}
-          <div className={`p-2 border-b relative ${t.searchWrap}`}>
-            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-4.5 top-1/2 -translate-y-1/2" />
+          <div className="relative border-b border-line p-2">
+            <Search className="pointer-events-none absolute left-5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-subtle" aria-hidden />
             <input
               type="text"
               value={searchQuery}
@@ -306,24 +249,25 @@ export function LocationPicker({
                   ? 'พิมพ์ชื่อจังหวัด เช่น เชียงใหม่, กทม...'
                   : 'พิมพ์ชื่อประเทศ เช่น ญี่ปุ่น, สหรัฐอเมริกา, Japan...'
               }
-              className={`w-full rounded-xl border pl-8 pr-7 py-1.5 text-xs focus:outline-none focus:border-indigo-400 transition-colors ${t.search}`}
+              className={`${inputClass} pl-9 pr-10`}
               autoFocus
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className={`absolute right-3.5 top-1/2 -translate-y-1/2 p-0.5 ${t.clear}`}
+                aria-label="ล้างคำค้นหา"
+                className="absolute right-3 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg"
               >
-                <X className="h-3 w-3" />
+                <X className="h-4 w-4" aria-hidden />
               </button>
             )}
           </div>
 
           {/* List of Options (Scrollable, confined to max-h-56) */}
-          <div className={`max-h-56 overflow-y-auto p-1.5 space-y-0.5 divide-y ${t.list}`}>
+          <div className="max-h-56 space-y-0.5 overflow-y-auto p-1">
             {filteredList.length === 0 ? (
-              <div className="p-4 text-center text-xs text-slate-400">
+              <div className="p-4 text-center text-sm text-fg-muted">
                 ไม่พบผลการค้นหาสำหรับ &quot;{searchQuery}&quot;
               </div>
             ) : (
@@ -338,16 +282,12 @@ export function LocationPicker({
                       setIsOpen(false);
                       setSearchQuery('');
                     }}
-                    className={`w-full flex items-center justify-between p-2 rounded-xl text-left transition-colors cursor-pointer text-xs ${
-                      isSelected
-                        ? accentColor === 'amber'
-                          ? t.optSelectedAmber
-                          : t.optSelectedIndigo
-                        : t.optIdle
+                    className={`flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-control px-2.5 py-2 text-left text-sm transition-colors ${
+                      isSelected ? 'bg-primary-soft font-medium text-primary-soft-fg' : 'text-fg hover:bg-surface-2'
                     }`}
                   >
-                    <div className="flex items-center gap-2 truncate pr-2">
-                      <span className="flex items-center shrink-0 text-sm">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className={`flex shrink-0 items-center text-base ${isSelected ? '' : 'text-fg-muted'}`}>
                         {opt.flag ||
                           (opt.is_international ? (
                             <Globe className="h-4 w-4" aria-hidden />
@@ -355,18 +295,12 @@ export function LocationPicker({
                             <MapPin className="h-4 w-4" aria-hidden />
                           ))}
                       </span>
-                      <span className="truncate">{opt.label}</span>
+                      <span className="min-w-0 break-words">{opt.label}</span>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {opt.region && (
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded border ${t.regionBadge}`}>
-                          {opt.region}
-                        </span>
-                      )}
-                      {isSelected && (
-                        <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                      )}
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {opt.region && <span className={`text-xs ${isSelected ? '' : 'text-fg-muted'}`}>{opt.region}</span>}
+                      {isSelected && <Check className="h-4 w-4 shrink-0" aria-hidden />}
                     </div>
                   </button>
                 );
@@ -375,7 +309,7 @@ export function LocationPicker({
           </div>
 
           {/* Bottom Hint */}
-          <div className={`p-2 border-t text-[10px] flex items-center justify-between ${t.footer}`}>
+          <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-2 text-xs text-fg-muted">
             <span className="inline-flex items-center gap-1">
               {activeTab === 'international' ? (
                 <><Globe className="h-3.5 w-3.5 shrink-0" aria-hidden /> หมุดจะไปปรากฏบนแผนที่โลก 3D (CSMJU Global)</>
@@ -383,7 +317,7 @@ export function LocationPicker({
                 <><MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden /> หมุดจะปรากฏบนแผนที่ประเทศไทยและแผนที่โลก</>
               )}
             </span>
-            <span className={`font-mono ${t.footerCount}`}>
+            <span className="shrink-0 tabular-nums">
               {filteredList.length} รายการ
             </span>
           </div>

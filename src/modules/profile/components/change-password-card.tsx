@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { api } from '@/lib/api-client';
+import { IconTile, buttonClass, cardClass, cx, inputClass } from '@/components/ui/primitives';
 import { Lock, Save, CheckCircle2, AlertCircle } from 'lucide-react';
 
 type SaveStatus = 'idle' | 'saving' | 'success' | 'error';
@@ -37,29 +38,24 @@ export function ChangePasswordCard() {
     }
   }
 
-  const inputClass =
-    'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 focus:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-100';
-
   return (
-    <section className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs space-y-5">
-      <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
-        <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
-          <Lock className="h-5 w-5" />
-        </div>
+    <section className={cx(cardClass, 'space-y-5 p-4 sm:p-5')}>
+      <div className="flex items-center gap-3 border-b border-line pb-4">
+        <IconTile icon={Lock} tone="brand" />
         <div>
-          <h3 className="text-base font-bold text-slate-900">เปลี่ยนรหัสผ่าน</h3>
-          <p className="text-xs text-slate-500">ต้องยืนยันรหัสผ่านปัจจุบันก่อนตั้งรหัสใหม่</p>
+          <h3 className="text-lg font-bold text-fg">เปลี่ยนรหัสผ่าน</h3>
+          <p className="text-sm text-fg-muted">ต้องยืนยันรหัสผ่านปัจจุบันก่อนตั้งรหัสใหม่</p>
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4 max-w-sm">
+      <form onSubmit={handleSubmit} className="max-w-sm space-y-4">
         {([
           ['current', 'รหัสผ่านปัจจุบัน', 'current-password'],
           ['next', 'รหัสผ่านใหม่ (อย่างน้อย 6 ตัวอักษร)', 'new-password'],
           ['confirm', 'ยืนยันรหัสผ่านใหม่', 'new-password'],
         ] as const).map(([key, label, autoComplete]) => (
           <label key={key} className="block">
-            <span className="mb-1.5 block text-xs font-semibold text-slate-600">{label}</span>
+            <span className="mb-1.5 block text-sm font-medium text-fg">{label}</span>
             <input
               type="password"
               required
@@ -72,8 +68,8 @@ export function ChangePasswordCard() {
         ))}
 
         {message && (
-          <p className={`flex items-start gap-1.5 text-xs font-medium ${status === 'success' ? 'text-emerald-600' : 'text-rose-600'}`}>
-            {status === 'success' ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
+          <p className={`flex items-start gap-1.5 text-sm ${status === 'success' ? 'text-success-fg' : 'text-danger-fg'}`}>
+            {status === 'success' ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> : <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />}
             {message}
           </p>
         )}
@@ -81,9 +77,9 @@ export function ChangePasswordCard() {
         <button
           type="submit"
           disabled={status === 'saving'}
-          className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 transition-colors disabled:opacity-50"
+          className={buttonClass('primary', 'md', 'cursor-pointer')}
         >
-          <Save className="h-4 w-4" />
+          <Save className="h-4 w-4" aria-hidden />
           {status === 'saving' ? 'กำลังบันทึก...' : 'เปลี่ยนรหัสผ่าน'}
         </button>
       </form>

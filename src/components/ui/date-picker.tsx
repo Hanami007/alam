@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { buttonClass, inputClass } from '@/components/ui/primitives';
 
 const TH_MONTHS = [
   'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
@@ -28,7 +29,7 @@ function sameDay(a: Date, b: Date) {
 interface DatePickerProps {
   value: string;
   onChange: (value: string) => void;
-  /** คลาสของช่องกด ให้แต่ละหน้าแต่งให้เข้ากับฟอร์มของตัวเอง */
+  /** คลาสของช่องกด ให้แต่ละหน้าแต่งให้เข้ากับฟอร์มของตัวเอง — ไม่ส่งมา = หน้าตาช่องกรอกมาตรฐาน (inputClass) */
   triggerClassName?: string;
   placeholder?: string;
   minYear?: number;
@@ -41,7 +42,7 @@ interface DatePickerProps {
 export function DatePicker({
   value,
   onChange,
-  triggerClassName = '',
+  triggerClassName = inputClass,
   placeholder = 'เลือกวันที่',
   minYear = 1950,
   disableFuture = false,
@@ -113,7 +114,11 @@ export function DatePicker({
       setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      // preventDefault: ป๊อปอัปที่ครอบอยู่ (ModalPortal) จะไม่ปิดตามไปด้วย
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOpen(false);
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -161,10 +166,10 @@ export function DatePicker({
         onClick={() => (open ? setOpen(false) : openPicker())}
         aria-haspopup="dialog"
         aria-expanded={open}
-        className={`w-full flex items-center justify-between gap-2 text-left cursor-pointer ${triggerClassName}`}
+        className={`flex w-full cursor-pointer items-center justify-between gap-2 text-left ${triggerClassName}`}
       >
-        <span className={label ? '' : 'opacity-60'}>{label || placeholder}</span>
-        <CalendarDays className="h-4 w-4 shrink-0 opacity-60" />
+        <span className={label ? '' : 'text-fg-subtle'}>{label || placeholder}</span>
+        <CalendarDays className="h-4 w-4 shrink-0 text-fg-muted" aria-hidden />
       </button>
 
       {open && createPortal(
@@ -174,17 +179,17 @@ export function DatePicker({
           aria-label="เลือกวันที่"
           // ตำแหน่งจริงตั้งใน place() — ซ่อนไว้จนวางเสร็จ จะได้ไม่กระพริบที่มุมซ้ายบน
           style={{ position: 'fixed', top: 0, left: 0, visibility: 'hidden' }}
-          className="z-[95] w-[296px] max-w-[calc(100vw-16px)] rounded-2xl border border-slate-100 bg-white p-3 text-slate-800 shadow-xl animate-fade-in"
+          className="z-[95] w-[296px] max-w-[calc(100vw-16px)] animate-fade-in rounded-2xl border border-line bg-surface p-3 text-fg shadow-pop"
         >
           {/* Header */}
           <div className="mb-2 flex items-center justify-between">
             <button
               type="button"
               onClick={() => setView(view === 'days' ? 'years' : 'days')}
-              className="flex items-center gap-1 rounded-xl px-2 py-1 text-sm font-bold text-slate-800 hover:bg-slate-50 cursor-pointer"
+              className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full px-3 text-sm font-semibold text-fg transition-colors hover:bg-surface-2"
             >
               {view === 'days' ? `${TH_MONTHS[viewMonth]} ${viewYear + BE_OFFSET}` : `พ.ศ. ${viewYear + BE_OFFSET}`}
-              <ChevronDown className={`h-4 w-4 text-slate-400 transition-transform ${view !== 'days' ? 'rotate-180' : ''}`} />
+              <ChevronDown className={`h-4 w-4 text-fg-muted transition-transform ${view !== 'days' ? 'rotate-180' : ''}`} aria-hidden />
             </button>
             {view === 'days' && (
               <div className="flex items-center gap-1">
@@ -193,18 +198,18 @@ export function DatePicker({
                   onClick={() => shiftMonth(-1)}
                   disabled={!canGoPrev}
                   aria-label="เดือนก่อนหน้า"
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer"
+                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                 >
-                  <ChevronLeft className="h-4 w-4" />
+                  <ChevronLeft className="h-4 w-4" aria-hidden />
                 </button>
                 <button
                   type="button"
                   onClick={() => shiftMonth(1)}
                   disabled={!canGoNext}
                   aria-label="เดือนถัดไป"
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 hover:bg-indigo-50 hover:text-indigo-600 disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer"
+                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                 >
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRight className="h-4 w-4" aria-hidden />
                 </button>
               </div>
             )}
@@ -212,7 +217,7 @@ export function DatePicker({
 
           {view === 'days' && (
             <>
-              <div className="grid grid-cols-7 text-center text-[11px] font-bold text-slate-400">
+              <div className="grid grid-cols-7 text-center text-xs font-medium text-fg-muted">
                 {TH_WEEKDAYS.map((d) => (
                   <div key={d} className="py-1">{d}</div>
                 ))}
@@ -232,14 +237,15 @@ export function DatePicker({
                         onChange(toValue(d));
                         setOpen(false);
                       }}
-                      className={`mx-auto flex h-9 w-9 items-center justify-center rounded-full text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-25 ${
+                      // วันที่เลือก = ไล่สีแบรนด์ทึบ (เห็นชัดกว่าพื้นจาง ๆ) · วันนี้ = วงขอบ primary · นอกเดือน = จาง
+                      className={`mx-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-sm tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                         isSel
-                          ? 'bg-gradient-to-br from-indigo-500 to-purple-500 text-white shadow-md'
+                          ? 'bg-brand font-medium text-on-primary'
                           : isToday
-                          ? 'text-indigo-600 ring-1 ring-indigo-300 hover:bg-indigo-50'
+                          ? 'font-medium text-fg ring-1 ring-inset ring-primary hover:bg-surface-2'
                           : inMonth
-                          ? 'text-slate-700 hover:bg-indigo-50 hover:text-indigo-600'
-                          : 'text-slate-300 hover:bg-slate-50'
+                          ? 'text-fg hover:bg-surface-2'
+                          : 'text-fg-subtle hover:bg-surface-2 hover:text-fg'
                       }`}
                     >
                       {d.getDate()}
@@ -261,8 +267,8 @@ export function DatePicker({
                     setViewYear(y);
                     setView('months');
                   }}
-                  className={`rounded-xl py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                    y === viewYear ? 'bg-indigo-500 text-white' : 'text-slate-700 hover:bg-indigo-50 hover:text-indigo-600'
+                  className={`min-h-9 cursor-pointer rounded-full text-sm tabular-nums transition-colors ${
+                    y === viewYear ? 'bg-brand font-medium text-on-primary' : 'text-fg hover:bg-surface-2'
                   }`}
                 >
                   {y + BE_OFFSET}
@@ -284,8 +290,8 @@ export function DatePicker({
                       setViewMonth(i);
                       setView('days');
                     }}
-                    className={`rounded-xl py-2.5 text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-25 ${
-                      i === viewMonth ? 'bg-indigo-500 text-white' : 'text-slate-700 hover:bg-indigo-50 hover:text-indigo-600'
+                    className={`min-h-10 cursor-pointer rounded-full text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                      i === viewMonth ? 'bg-brand font-medium text-on-primary' : 'text-fg hover:bg-surface-2'
                     }`}
                   >
                     {m}
@@ -296,14 +302,14 @@ export function DatePicker({
           )}
 
           {value && (
-            <div className="mt-2 flex justify-end border-t border-slate-100 pt-2">
+            <div className="mt-2 flex justify-end border-t border-line pt-2">
               <button
                 type="button"
                 onClick={() => {
                   onChange('');
                   setOpen(false);
                 }}
-                className="rounded-full px-3 py-1 text-xs font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-500 cursor-pointer"
+                className={buttonClass('ghost', 'sm', 'cursor-pointer')}
               >
                 ล้างค่า
               </button>

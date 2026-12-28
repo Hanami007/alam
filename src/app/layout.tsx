@@ -1,17 +1,21 @@
-import type { Metadata } from 'next';
-import { Prompt, Inter } from 'next/font/google';
+import type { Metadata, Viewport } from 'next';
+import { Anuphan, Space_Grotesk } from 'next/font/google';
+import { THEME_INIT_SCRIPT } from '@/components/ui/theme';
 import './globals.css';
 
-const promptFont = Prompt({
-  variable: '--font-prompt',
-  subsets: ['thai', 'latin'],
-  weight: ['300', '400', '500', '600', '700'],
+// ตัวอังกฤษ/ตัวเลขใช้ Space Grotesk (แบบเว็บอ้างอิง) · ตัวไทยใช้ Anuphan (ความสูงตัวอักษรเข้ากัน)
+// Space Grotesk ไม่มีอักษรไทย เบราว์เซอร์จึงหยิบ Anuphan มาแสดงตัวไทยเองทีละตัว
+const spaceGrotesk = Space_Grotesk({
+  variable: '--font-space-grotesk',
+  subsets: ['latin'],
+  weight: 'variable',
   display: 'swap',
 });
 
-const interFont = Inter({
-  variable: '--font-inter',
-  subsets: ['latin'],
+const anuphan = Anuphan({
+  variable: '--font-anuphan',
+  subsets: ['thai', 'latin'],
+  weight: 'variable',
   display: 'swap',
 });
 
@@ -20,14 +24,25 @@ export const metadata: Metadata = {
   description: 'แพลตฟอร์มเชื่อมต่อศิษย์เก่ามหาวิทยาลัย วอลล์ข่าวสาร ศิษย์เก่าดีเด่น แผนที่ศิษย์เก่า และคลังภาพเก่า',
 };
 
+export const viewport: Viewport = {
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#F6F5FC' },
+    { media: '(prefers-color-scheme: dark)', color: '#07070F' },
+  ],
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="th" suppressHydrationWarning className={`${promptFont.variable} ${interFont.variable}`}>
-      <body className="font-sans antialiased bg-[#F8FAFC] text-slate-900 selection:bg-indigo-500 selection:text-white" suppressHydrationWarning>
+    <html lang="th" suppressHydrationWarning className={`${spaceGrotesk.variable} ${anuphan.variable}`}>
+      <head>
+        {/* ตั้งธีมก่อนวาดหน้าจอ กันจอขาวแวบตอนเปิดในโหมดมืด */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="font-sans antialiased text-fg selection:bg-primary selection:text-on-primary" suppressHydrationWarning>
         {children}
       </body>
     </html>

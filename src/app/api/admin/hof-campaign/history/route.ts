@@ -18,7 +18,7 @@ export async function GET() {
   if (!admin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   try {
-    const history = await hofResultsService.getAllCycleHistory();
+    const history = await hofResultsService.getAllCycleHistory({ includeLive: true });
     return NextResponse.json({ success: true, history });
   } catch (err: any) {
     return NextResponse.json({ error: publicErrorMessage(err) }, { status: 500 });

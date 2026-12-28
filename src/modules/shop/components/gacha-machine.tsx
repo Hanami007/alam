@@ -1,11 +1,13 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useSyncExternalStore, type CSSProperties } from 'react';
-import { Coins, Dices, Gem, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { ChevronRight, Coins, Dices, Gem, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
+import { buttonClass } from '@/components/ui/primitives';
 import { RARITY_STYLE, type ShopSticker, type StickerRarity } from '../types';
 import { gachaSfx, isGachaMuted, setGachaMuted, subscribeGachaMuted, warmGachaAudio } from '../gacha-sfx';
-import { StickerFace } from './shop-parts';
+import { RARITY_UI, StickerFace } from './shop-parts';
+import { RaritySticker } from './rarity-sticker';
 
 /**
  * จังหวะการหมุนตู้
@@ -40,9 +42,9 @@ export function GachaSoundToggle({ className = '' }: { className?: string }) {
       aria-pressed={!muted}
       aria-label={muted ? 'เปิดเสียงตู้กาชา' : 'ปิดเสียงตู้กาชา'}
       title={muted ? 'เปิดเสียง' : 'ปิดเสียง'}
-      className={`flex h-9 w-9 items-center justify-center rounded-full border-2 border-pink-200 bg-white text-pink-500 transition-colors hover:bg-pink-50 cursor-pointer ${className}`}
+      className={`flex h-10 w-10 items-center justify-center rounded-full border border-control bg-surface text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg cursor-pointer ${className}`}
     >
-      {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+      {muted ? <VolumeX className="h-4 w-4" aria-hidden /> : <Volume2 className="h-4 w-4" aria-hidden />}
     </button>
   );
 }
@@ -292,7 +294,7 @@ export function GachaMachine({
     <div className={`relative mx-auto h-[464px] w-[240px] select-none ${spinning ? 'animate-gacha-wobble' : ''}`}>
       {/* ระหว่างแอนิเมชัน: แตะตรงไหนของตู้ก็ข้ามไปดูผล */}
       {busy && onSkip && (
-        <button type="button" onClick={onSkip} aria-label="ข้ามแอนิเมชัน ดูผลเลย" className="absolute inset-0 z-40 cursor-pointer rounded-[40px]" />
+        <button type="button" onClick={onSkip} aria-label="ข้ามแอนิเมชัน ดูผลเลย" className="absolute inset-0 z-40 cursor-pointer rounded-card" />
       )}
 
       {/* ── ชั้นหลัง: เงาพื้น · ฐาน · ผิวบนของวงแหวนรองโดม (โผล่ข้างโดม) ── */}
@@ -468,9 +470,9 @@ export function GachaMachine({
         <rect x="64" y="352" width="112" height="62" rx="24" fill="#E04A7A" stroke="#6B1F3E" strokeOpacity="0.4" strokeWidth="1.5" />
       </svg>
 
-      {/* ราคา (ซ้ายของคันโยก) */}
+      {/* ราคา (ซ้ายของคันโยก) — ป้ายเหรียญทองแบบเดียวกับป้ายราคาทั้งหน้า (พื้นทอง ตัวเข้ม on-warning 8.3:1) */}
       <span
-        className="absolute z-10 inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-0.5 rounded-full bg-amber-300 px-1.5 py-0.5 text-[11px] font-extrabold text-amber-900 ring-2 ring-amber-100"
+        className="absolute z-10 inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full bg-warning px-2 py-0.5 text-xs font-semibold tabular-nums text-on-warning shadow-sm ring-2 ring-white/70"
         style={{ left: 68, top: Y(306) }}
       >
         <Coins className="h-3 w-3" aria-hidden />
@@ -563,7 +565,7 @@ export function GachaMachine({
           </span>
         )}
         {phase !== 'dropping' && phase !== 'shaking' && phase !== 'opening' && (
-          <span className="mb-2 text-[9px] font-black tracking-[0.3em] text-white/50">{phase === 'spinning' ? '• • •' : 'PUSH'}</span>
+          <span className="mb-2 text-xs font-semibold tracking-[0.3em] text-white/70">{phase === 'spinning' ? '• • •' : 'PUSH'}</span>
         )}
       </div>
 
@@ -675,6 +677,7 @@ export function GachaRevealDialog({
   titleClassName,
   onClose,
   onDrawAgain,
+  sequence,
 }: {
   sticker: ShopSticker;
   isDuplicate: boolean;
@@ -686,6 +689,8 @@ export function GachaRevealDialog({
   titleClassName: string;
   onClose: () => void;
   onDrawAgain: () => void;
+  /** โหมดเปิดทีละใบของสุ่ม 10 ครั้ง: ปุ่มเปลี่ยนเป็น "ถัดไป" / "ข้ามไปดูทั้งหมด" แทนหมุนอีกรอบ */
+  sequence?: { index: number; total: number; onNext: () => void; onSkipAll: () => void };
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -699,12 +704,8 @@ export function GachaRevealDialog({
     r === 'rare'
       ? 'repeating-conic-gradient(from 0deg, #C4B5FD 0deg 8deg, transparent 8deg 22.5deg, #7DD3FC 22.5deg 30.5deg, transparent 30.5deg 45deg)'
       : null;
-  const frame =
-    r === 'legendary'
-      ? 'border-yellow-400 bg-gradient-to-b from-yellow-50 via-amber-50 to-yellow-100'
-      : r === 'rare'
-        ? 'border-violet-400 bg-violet-50'
-        : 'border-slate-300 bg-slate-50';
+  // ขอบกรอบสีตามระดับ (สีตามข้อมูล ไม่ไล่สี) — พื้นกรอบเป็น surface ปกติ
+  const frame = RARITY_UI[r].accent;
   const headline = r === 'legendary' ? 'SSR แจ็กพอต!!' : r === 'rare' ? 'ได้ SR!' : isDuplicate ? 'ได้ซ้ำ!' : 'ได้ของใหม่!';
   // SSR: เอฟเฟกต์ทะลุจอ — ลำแสง/คลื่นกระแทก/แฟลชอยู่ชั้นเต็มจอ ไม่ถูกตัดในกรอบป๊อปอัป และสติกเกอร์โผล่ทะลุขอบบนกรอบ
   const ssr = r === 'legendary';
@@ -712,11 +713,8 @@ export function GachaRevealDialog({
   return (
     <ModalPortal>
       <div
-        className={`fixed inset-0 z-[70] flex items-center justify-center overflow-hidden p-4 backdrop-blur-sm animate-fade-in ${
-          ssr ? '' : 'bg-slate-900/50'
-        }`}
-        // SSR: กลางจออุ่น ขอบมืด — ทองเด่นขึ้น (พื้นสีน้ำตาลทั้งจอทำให้ทองดูหม่น)
-        style={ssr ? { background: 'radial-gradient(circle at center, rgba(146,64,14,0.55) 0%, rgba(15,23,42,0.9) 72%)' } : undefined}
+        // SSR: ฉากฉลองเต็มจอ ใช้พื้นมืดเข้มให้แสงทองเด่น · ระดับอื่นใช้พื้นหลังป๊อปอัปปกติ
+        className={`fixed inset-0 z-[70] flex items-center justify-center overflow-hidden p-4 animate-fade-in ${ssr ? 'bg-black/80' : 'bg-overlay'}`}
         onClick={onClose}
       >
         {ssr && <SsrBackdrop />}
@@ -725,16 +723,16 @@ export function GachaRevealDialog({
           aria-modal="true"
           aria-labelledby="gacha-reveal-title"
           onClick={(e) => e.stopPropagation()}
-          className={`relative w-full max-w-sm rounded-[32px] border-4 px-6 pb-6 text-center ${
+          className={`relative w-full max-w-md rounded-2xl border-2 bg-surface px-6 pb-6 text-center shadow-pop ${
             ssr ? 'mt-24 pt-2 animate-ssr-dialog' : 'overflow-hidden pt-8 animate-shop-pop'
           } ${frame}`}
         >
           <button
             onClick={onClose}
             aria-label="ปิด"
-            className="absolute right-3 top-3 z-10 rounded-full border-2 border-white bg-white/80 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+            className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg cursor-pointer"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" aria-hidden />
           </button>
 
           {ssr && (
@@ -756,15 +754,18 @@ export function GachaRevealDialog({
             </div>
           )}
 
+          {/* SSR: หัวข้อทองไล่เงาวิ้ง (ssr-shimmer เลื่อนพื้นไล่สี) — ตัวหนา 24px = ตัวใหญ่ ต้องการ 3:1
+              สว่าง: #B45309→#D97706 บนพื้นขาว 5.0–3.2:1 · มืด: #F59E0B→#FFFBEB บน surface มืด ≥ 8:1 · ลดการเคลื่อนไหวแล้วเหลือสีนิ่ง
+              ระดับอื่น: หัวข้อไล่สีแบรนด์ (text-gradient) */}
           <p
             id="gacha-reveal-title"
             className={`${titleClassName} relative z-10 text-2xl font-bold ${
               ssr
-                ? 'bg-[linear-gradient(90deg,#b45309,#f59e0b,#fde047,#fffbeb,#fde047,#f59e0b,#b45309)] bg-[length:200%_auto] bg-clip-text text-3xl text-transparent animate-ssr-title'
-                : 'text-slate-900'
+                ? 'bg-[linear-gradient(110deg,#B45309_0%,#D97706_50%,#B45309_100%)] bg-[length:200%_auto] bg-clip-text text-transparent animate-ssr-title dark:bg-[linear-gradient(110deg,#F59E0B_0%,#FDE047_35%,#FFFBEB_50%,#FDE047_65%,#F59E0B_100%)]'
+                : ''
             }`}
           >
-            {headline}
+            {ssr ? headline : <span className="text-gradient">{headline}</span>}
           </p>
 
           {!ssr && (
@@ -788,13 +789,13 @@ export function GachaRevealDialog({
           )}
 
           <div className={`relative space-y-1.5 ${ssr ? 'mt-3' : ''}`}>
-            <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-extrabold ${RARITY_STYLE[r].badge}`}>
+            <span className={RARITY_UI[r].badge}>
               {RARITY_STYLE[r].label}
               {r === 'legendary' && <Sparkles className="h-3.5 w-3.5" aria-hidden />}
               {r === 'rare' && <Gem className="h-3.5 w-3.5" aria-hidden />}
             </span>
-            <p className={`${titleClassName} text-xl font-bold text-slate-800`}>{sticker.name}</p>
-            <p className="text-sm font-semibold text-slate-500">
+            <p className={`${titleClassName} text-lg font-bold text-fg`}>{sticker.name}</p>
+            <p className="text-sm text-fg-muted">
               {/* สติกเกอร์ได้แล้วใช้ได้ไม่จำกัด (migration 035) — ได้ซ้ำจึงไม่มีชิ้นเพิ่ม มีแต่แต้มคืน */}
               {isDuplicate
                 ? `ได้ซ้ำ +1 ชิ้น (มี ${quantity} ชิ้น) · คืน ${refund} แต้ม`
@@ -804,24 +805,36 @@ export function GachaRevealDialog({
             </p>
           </div>
 
-          <div className="relative mt-5 grid grid-cols-2 gap-2">
-            <button
-              onClick={onClose}
-              className="rounded-2xl border-2 border-slate-200 bg-white py-2.5 text-sm font-extrabold text-slate-700 transition-all hover:bg-slate-50 active:scale-95 cursor-pointer"
-            >
-              เก็บเข้าอัลบั้ม
-            </button>
-            <button
-              onClick={onDrawAgain}
-              disabled={!canDrawAgain}
-              className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-pink-500 py-2.5 text-sm font-extrabold text-white transition-all hover:bg-pink-400 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
-            >
-              <Dices className="h-4 w-4" aria-hidden />
-              หมุนอีกรอบ ·
-              <Coins className="h-4 w-4" aria-hidden />
-              {price}
-            </button>
-          </div>
+          {/* มือถือเรียงบน-ล่าง (ปุ่มกว้างพอให้ข้อความ + ราคาไม่ตกบรรทัด) · จอใหญ่วางคู่กัน */}
+          {sequence ? (
+            <>
+              <p className="relative mt-3 text-xs tabular-nums text-fg-muted">
+                ใบที่ {sequence.index + 1} จาก {sequence.total}
+              </p>
+              <div className="relative mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button onClick={sequence.onSkipAll} className={buttonClass('secondary', 'md', 'cursor-pointer')}>
+                  ข้ามไปดูทั้งหมด
+                </button>
+                {/* autoFocus: กด Enter/Space เปิดใบต่อไปได้เลย */}
+                <button autoFocus onClick={sequence.onNext} className={buttonClass('primary', 'md', 'cursor-pointer')}>
+                  ถัดไป
+                  <ChevronRight className="h-4 w-4" aria-hidden />
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="relative mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button onClick={onClose} className={buttonClass('secondary', 'md', 'cursor-pointer')}>
+                เก็บเข้าอัลบั้ม
+              </button>
+              <button onClick={onDrawAgain} disabled={!canDrawAgain} className={buttonClass('primary', 'md', 'cursor-pointer')}>
+                <Dices className="h-4 w-4" aria-hidden />
+                หมุนอีกรอบ ·
+                <Coins className="h-4 w-4" aria-hidden />
+                {price}
+              </button>
+            </div>
+          )}
         </div>
         {/* แฟลชทองอยู่ชั้นบนสุด ทับทั้งกรอบป๊อปอัปแวบเดียวแล้วจาง */}
         {ssr && (
@@ -833,6 +846,213 @@ export function GachaRevealDialog({
         )}
       </div>
     </ModalPortal>
+  );
+}
+
+/** ผลสุ่ม 1 ครั้ง (ตรงกับ API /api/shop/sticker) */
+export interface GachaDrawResult {
+  sticker: ShopSticker;
+  isDuplicate: boolean;
+  refund: number;
+  quantity: number;
+}
+
+const RARITY_RANK: Record<StickerRarity, number> = { common: 0, rare: 1, legendary: 2 };
+
+/** ระดับสูงสุดในชุดผลสุ่ม — ใช้ใบ้สีแคปซูลตอนหมุน 10 ครั้ง (ลุ้นที่ใบดีที่สุด) */
+export function bestRarity(results: GachaDrawResult[]): StickerRarity {
+  return results.reduce<StickerRarity>((best, r) => (RARITY_RANK[r.sticker.rarity] > RARITY_RANK[best] ? r.sticker.rarity : best), 'common');
+}
+
+/**
+ * ป๊อปอัปผลสุ่ม 10 ครั้ง — เปิดทีละใบตามลำดับที่สุ่มได้ (เจ้าของเว็บขอ 28 ธ.ค. 2569):
+ *   - ใบที่ยังไม่เคยได้ (แบบใหม่เข้าอัลบั้ม) → หยุดแล้วขึ้นจอใหญ่ (GachaRevealDialog โหมด sequence) กด "ถัดไป" ไปต่อ
+ *   - ใบที่เคยได้แล้ว (ได้ซ้ำ) → เด้งเข้าช่องในตารางเฉยๆ แล้วเปิดใบต่อไปเอง
+ *   - ยกเว้น SSR: ได้ซ้ำก็ขึ้นจอใหญ่ + พลุเหมือนใบใหม่ (เจ้าของเว็บขอ 28 ธ.ค. 2569 "ได้ ssr ซ้ำก็โชว์เวอร์ๆ")
+ * "ข้ามไปดูทั้งหมด" เผยทุกช่องทันที · เปิดครบแล้วสรุปได้ใหม่กี่แบบ/ซ้ำกี่ชิ้น/คืนกี่แต้ม + ปุ่มสุ่มต่อ
+ */
+export function GachaMultiRevealDialog({
+  results,
+  refundPerDuplicate,
+  price,
+  canDrawAgain,
+  onClose,
+  onDrawAgain,
+  onBigReveal,
+}: {
+  results: GachaDrawResult[];
+  refundPerDuplicate: number;
+  /** ราคาสุ่มทั้งชุด (10 ครั้ง) */
+  price: number;
+  canDrawAgain: boolean;
+  onClose: () => void;
+  onDrawAgain: () => void;
+  /** เรียกตอนใบใหม่ขึ้นจอใหญ่ (หน้าร้านใช้ยิงพลุเมื่อเป็น SSR) */
+  onBigReveal?: (result: GachaDrawResult) => void;
+}) {
+  const total = results.length;
+  // จำนวนช่องที่เปิดแล้ว · ใบที่กำลังขึ้นจอใหญ่ (null = ไม่มี)
+  const [shown, setShown] = useState(0);
+  const [bigIdx, setBigIdx] = useState<number | null>(null);
+  const done = shown >= total;
+  const onBigRevealRef = useRef(onBigReveal);
+  useEffect(() => {
+    onBigRevealRef.current = onBigReveal;
+  });
+
+  useEffect(() => {
+    if (done || bigIdx !== null) return;
+    const timer = setTimeout(
+      () => {
+        const next = results[shown];
+        if (!next.isDuplicate || next.sticker.rarity === 'legendary') {
+          setBigIdx(shown);
+          onBigRevealRef.current?.(next);
+        } else {
+          setShown((n) => n + 1);
+        }
+      },
+      shown === 0 ? 250 : 420
+    );
+    return () => clearTimeout(timer);
+  }, [shown, bigIdx, done, results]);
+
+  const nextFromBig = useCallback(() => {
+    setBigIdx(null);
+    setShown((n) => n + 1);
+  }, []);
+  const skipAll = useCallback(() => {
+    setBigIdx(null);
+    setShown(total);
+  }, [total]);
+
+  const best = bestRarity(results);
+  const ssrCount = results.filter((r) => r.sticker.rarity === 'legendary').length;
+  const srCount = results.filter((r) => r.sticker.rarity === 'rare').length;
+  const newCount = results.filter((r) => !r.isDuplicate).length;
+  const dupCount = total - newCount;
+  const refund = results.reduce((sum, r) => sum + r.refund, 0);
+  const headline = ssrCount > 0 ? `SSR แจ็กพอต ${ssrCount} ใบ!!` : srCount > 0 ? `ได้ SR ${srCount} ใบ!` : `สุ่มครบ ${total} ครั้ง!`;
+  const big = bigIdx !== null ? results[bigIdx] : null;
+
+  return (
+    <>
+      {/* ปิด/Esc ระหว่างเปิดทีละใบ = ข้ามไปดูทั้งหมดก่อน (ไม่ให้พลาดผล) · เปิดครบแล้วค่อยปิดจริง */}
+      <ModalPortal onClose={done ? onClose : skipAll}>
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-overlay p-4 animate-fade-in" onClick={done ? onClose : skipAll}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="gacha-multi-title"
+            onClick={(e) => e.stopPropagation()}
+            className={`relative max-h-full w-full max-w-lg overflow-y-auto overflow-x-hidden rounded-2xl border-2 bg-surface px-4 pb-5 pt-7 text-center shadow-pop animate-shop-pop sm:px-6 ${
+              done ? RARITY_UI[best].accent : 'border-line'
+            }`}
+          >
+            <button
+              onClick={done ? onClose : skipAll}
+              aria-label={done ? 'ปิด' : 'ข้ามไปดูทั้งหมด'}
+              className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg cursor-pointer"
+            >
+              <X className="h-5 w-5" aria-hidden />
+            </button>
+
+            <p id="gacha-multi-title" className="px-8 text-2xl font-bold" aria-live="polite">
+              {!done ? (
+                <span className="text-gradient">
+                  เปิดแคปซูล {Math.min(shown + 1, total)}/{total}
+                </span>
+              ) : ssrCount > 0 ? (
+                <span className="bg-[linear-gradient(110deg,#B45309_0%,#D97706_50%,#B45309_100%)] bg-[length:200%_auto] bg-clip-text text-transparent animate-ssr-title dark:bg-[linear-gradient(110deg,#F59E0B_0%,#FDE047_35%,#FFFBEB_50%,#FDE047_65%,#F59E0B_100%)]">
+                  {headline}
+                </span>
+              ) : (
+                <span className="text-gradient">{headline}</span>
+              )}
+            </p>
+            <p className="mt-1 text-sm text-fg-muted">
+              {done
+                ? `ได้แบบใหม่ ${newCount} แบบ${dupCount > 0 ? ` · ได้ซ้ำ ${dupCount} ชิ้น (คืน ${refund} แต้ม)` : ''}`
+                : 'แบบใหม่ขึ้นจอใหญ่ · ที่เคยได้แล้วเข้าช่องให้เลย'}
+            </p>
+
+            {/* 5 ช่องต่อแถว: จอ 320px ช่องกว้าง ~46px พอดีสติกเกอร์ 40px · ช่องที่ยังไม่เปิด = แคปซูลเปล่า */}
+            <ul className="mt-4 grid grid-cols-5 gap-x-1.5 gap-y-3 sm:gap-x-3">
+              {results.map((r, i) => {
+                const rarity = r.sticker.rarity;
+                const open = i < shown;
+                return (
+                  <li key={i} className="flex min-w-0 flex-col items-center gap-1">
+                    {open ? (
+                      <span
+                        className={`relative flex aspect-square w-full items-center justify-center rounded-control animate-gacha-pop-in ${RARITY_UI[rarity].tile} ${
+                          rarity === 'legendary' ? 'ring-1 ring-amber-300 dark:ring-amber-300/50' : ''
+                        }`}
+                      >
+                        <RaritySticker sticker={r.sticker} size={40} />
+                      </span>
+                    ) : (
+                      <span
+                        className={`flex aspect-square w-full items-center justify-center rounded-control border-2 border-dashed ${
+                          i === bigIdx || (i === shown && bigIdx === null) ? 'border-primary/60 bg-primary-soft/60' : 'border-line bg-surface-2'
+                        }`}
+                        aria-label="ยังไม่เปิด"
+                      >
+                        <span className="text-base font-bold text-fg-subtle" aria-hidden>
+                          ?
+                        </span>
+                      </span>
+                    )}
+                    <span className="w-full truncate text-xs text-fg" title={open ? r.sticker.name : undefined}>
+                      {open ? r.sticker.name : '\u00A0'}
+                    </span>
+                    <span className={`text-xs font-semibold ${r.isDuplicate ? 'text-fg-muted' : 'text-link'}`}>
+                      {open ? (r.isDuplicate ? `ซ้ำ +${r.refund}` : 'ใหม่!') : '\u00A0'}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+
+            {done ? (
+              <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button onClick={onClose} className={buttonClass('secondary', 'md', 'cursor-pointer')}>
+                  เก็บเข้าอัลบั้ม
+                </button>
+                <button onClick={onDrawAgain} disabled={!canDrawAgain} className={buttonClass('primary', 'md', 'cursor-pointer')}>
+                  <Dices className="h-4 w-4" aria-hidden />
+                  สุ่ม 10 ครั้งอีกรอบ ·
+                  <Coins className="h-4 w-4" aria-hidden />
+                  {price}
+                </button>
+              </div>
+            ) : (
+              <button onClick={skipAll} className={buttonClass('secondary', 'md', 'mt-5 w-full cursor-pointer')}>
+                ข้ามไปดูทั้งหมด
+              </button>
+            )}
+          </div>
+        </div>
+      </ModalPortal>
+
+      {/* ใบใหม่: ขึ้นจอใหญ่ทับตาราง (ป๊อปอัปเดียวกับสุ่มเดี่ยว) */}
+      {big && bigIdx !== null && (
+        <GachaRevealDialog
+          key={bigIdx}
+          sticker={big.sticker}
+          // SSR ได้ซ้ำก็ขึ้นจอใหญ่ → บอกว่าซ้ำ + แต้มที่คืนจริงของใบนี้
+          isDuplicate={big.isDuplicate}
+          quantity={big.quantity}
+          refund={big.refund || refundPerDuplicate}
+          price={0}
+          canDrawAgain={false}
+          titleClassName=""
+          onClose={skipAll}
+          onDrawAgain={nextFromBig}
+          sequence={{ index: bigIdx, total, onNext: nextFromBig, onSkipAll: skipAll }}
+        />
+      )}
+    </>
   );
 }
 

@@ -1,7 +1,9 @@
 'use client';
 
 import { forwardRef } from 'react';
-import { Heart, Search, Shuffle, Sparkles, X } from 'lucide-react';
+import { Heart, Search, Sparkles, Users, X } from 'lucide-react';
+import { Badge, SectionHeader, buttonClass, cardClass, cardInteractiveClass, cx, inputClass } from '@/components/ui/primitives';
+import { SelectMenu } from '@/components/ui/select-menu';
 import { CandidateAvatar, VoteActionButton } from './hof-parts';
 import { voteButton, type GenerationOption, type GenScope, type HofCandidate, type HofMe, type SortMode } from '../hof-vote';
 
@@ -20,7 +22,6 @@ interface Props {
   onQuery: (q: string) => void;
   sort: SortMode;
   onSort: (s: SortMode) => void;
-  onShuffle: () => void;
   shown: number;
   onMore: () => void;
   onOpen: (c: HofCandidate) => void;
@@ -32,132 +33,127 @@ interface Props {
 /**
  * ผู้ได้รับการเสนอชื่อทั้งหมด — การ์ดทุกคน รวมคนที่ยังไม่มีโหวต (ป้าย "เป็นคนแรกเลย!")
  * ค่าเริ่มต้นเรียงแบบสุ่ม ทุกคนมีโอกาสถูกเห็นเท่ากัน · แสดงทีละ GALLERY_PAGE คน
+ * หัวส่วน/ตัวกรองอยู่บนพื้นหน้า การ์ดผู้เข้าชิงวางบนพื้นหน้าตรง ๆ (การ์ดชั้นเดียว)
+ * ทั้งการ์ดกดดูโปรไฟล์ได้ผ่านปุ่มชื่อ (ขยายพื้นที่กดเต็มการ์ดด้วย ::after) · ปุ่มโหวตอยู่ชั้นบน ไม่ซ้อนปุ่มในปุ่ม
  */
 export const HofGallery = forwardRef<HTMLElement, Props>(function HofGallery(
-  { list, totalCount, me, isOpen, gens, myGenCount, scope, onScope, query, onQuery, sort, onSort, onShuffle, shown, onMore, onOpen, onVoteIntent, busyId, bumpId },
+  { list, totalCount, me, isOpen, gens, myGenCount, scope, onScope, query, onQuery, sort, onSort, shown, onMore, onOpen, onVoteIntent, busyId, bumpId },
   ref
 ) {
   const zero = list.filter((c) => c.votes === 0 && c.userId !== me?.userId).length;
   const rest = list.length - shown;
 
   return (
-    <section ref={ref} className="scroll-mt-28 rounded-[28px] border border-slate-200/70 bg-white p-4 shadow-xs sm:p-6">
-      <div className="mb-4">
-        <h2 className="text-lg font-black text-slate-800 sm:text-xl">ผู้ได้รับการเสนอชื่อทั้งหมด</h2>
-        <p className="text-xs text-slate-500 sm:text-[13px]">
-          {list.length} คน{zero ? ` · ยังไม่มีโหวต ${zero} คน` : ''}
+    <section ref={ref} className="scroll-mt-28 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <SectionHeader as="h2" icon={Users} tone="blue" title="ผู้ได้รับการเสนอชื่อทั้งหมด" />
+        <p className="text-sm text-fg-muted">
+          <b className="font-semibold text-fg tabular-nums">{list.length}</b> คน{zero ? ` · ยังไม่มีโหวต ${zero} คน` : ''}
         </p>
       </div>
 
-      <div className="mb-3 flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2">
         <label className="relative min-w-[200px] flex-1">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-subtle" aria-hidden />
           <input
             type="search"
             value={query}
             onChange={(e) => onQuery(e.target.value)}
             placeholder="ค้นหาชื่อ รหัส อาชีพ หรือบริษัท..."
             aria-label="ค้นหาผู้ได้รับการเสนอชื่อ"
-            className="h-10 w-full rounded-2xl border border-slate-200 bg-slate-50/70 pl-10 pr-9 text-sm text-slate-800 placeholder:text-slate-400 focus:border-violet-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-100"
+            className={cx(inputClass, 'rounded-full pl-10 pr-10')}
           />
           {query && (
             <button
               type="button"
               onClick={() => onQuery('')}
               aria-label="ล้างคำค้นหา"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded-full p-1 text-slate-400 hover:bg-slate-100"
+              className="absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-4 w-4" aria-hidden />
             </button>
           )}
         </label>
-        <select
-          value={sort}
-          onChange={(e) => onSort(e.target.value as SortMode)}
+        {/* ตัวกรองรุ่นเป็นดรอปดาวน์เดียว (เดิมเป็นชิปทุกรุ่นเรียงยาว รุ่นเยอะแล้วล้น — เจ้าของเว็บขอ 28 ธ.ค. 2569) */}
+        <SelectMenu
+          aria-label="กรองตามรุ่น"
+          className="min-w-40! flex-1 sm:w-56 sm:flex-none"
+          triggerClassName={cx(inputClass, 'rounded-full pl-4')}
+          value={typeof scope === 'number' ? String(scope) : scope}
+          onChange={(v) => onScope(v === 'all' || v === 'mine' ? v : Number(v))}
+          options={[
+            { value: 'all', label: `ทุกรุ่น (${totalCount})` },
+            ...(me?.generationId ? [{ value: 'mine', label: `รุ่นของคุณ · รุ่น ${me.generationNumber} (${myGenCount})` }] : []),
+            ...gens.filter((g) => g.id !== me?.generationId).map((g) => ({ value: String(g.id), label: `${g.label} (${g.count})` })),
+          ]}
+        />
+        <SelectMenu
           aria-label="เรียงลำดับ"
-          className="h-10 flex-1 cursor-pointer rounded-2xl border border-slate-200 bg-white px-3 text-sm text-slate-700 sm:flex-none"
-        >
-          <option value="random">เรียงแบบสุ่ม</option>
-          <option value="score">คะแนนมากสุด</option>
-          <option value="name">ก–ฮ ตามชื่อ</option>
-          <option value="gen">รุ่นล่าสุดก่อน</option>
-        </select>
-        {sort === 'random' && (
-          <button
-            type="button"
-            onClick={onShuffle}
-            className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-600 hover:border-violet-300 hover:text-violet-700"
-          >
-            <Shuffle className="h-4 w-4" /> สุ่มใหม่
-          </button>
-        )}
-      </div>
-
-      <div className="-mx-1 mb-4 flex gap-2 overflow-x-auto px-1 pb-1.5">
-        {me?.generationId && (
-          <Chip active={scope === 'mine'} mine onClick={() => onScope('mine')} count={myGenCount}>
-            ● รุ่นของคุณ ({me.generationNumber})
-          </Chip>
-        )}
-        <Chip active={scope === 'all'} onClick={() => onScope('all')} count={totalCount}>
-          ทุกรุ่น
-        </Chip>
-        {gens
-          .filter((g) => g.id !== me?.generationId)
-          .map((g) => (
-            <Chip key={g.id} active={scope === g.id} onClick={() => onScope(g.id)} count={g.count}>
-              {g.label}
-            </Chip>
-          ))}
+          className="min-w-40! flex-1 sm:w-48 sm:flex-none"
+          triggerClassName={cx(inputClass, 'rounded-full pl-4')}
+          value={sort}
+          onChange={(v) => onSort(v as SortMode)}
+          options={[
+            { value: 'random', label: 'เรียงแบบสุ่ม' },
+            { value: 'score', label: 'คะแนนมากสุด' },
+            { value: 'name', label: 'ก–ฮ ตามชื่อ' },
+            { value: 'gen', label: 'รุ่นล่าสุดก่อน' },
+          ]}
+        />
       </div>
 
       {list.length === 0 ? (
-        <div className="py-10 text-center text-sm text-slate-500">
+        <div className={cx(cardClass, 'px-4 py-10 text-center text-sm text-fg-muted')}>
+          <Search className="mx-auto mb-2 h-6 w-6 text-fg-subtle" aria-hidden />
           {query ? `ไม่พบรายชื่อที่ตรงกับ "${query}" ลองค้นหาด้วยคำอื่น` : 'ยังไม่มีผู้ได้รับการเสนอชื่อในรุ่นนี้'}
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(200px,1fr))] sm:gap-3.5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(200px,1fr))] sm:gap-4">
           {list.slice(0, shown).map((c) => {
             const state = voteButton(c, me, isOpen);
             const job = [c.position, c.company].filter(Boolean).join(' · ') || 'ศิษย์เก่า';
+            const myGen = Boolean(me?.generationId && c.generationId === me.generationId);
             return (
               <article
                 key={c.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => onOpen(c)}
-                onKeyDown={(e) => e.key === 'Enter' && onOpen(c)}
-                className={`relative flex cursor-pointer flex-col items-center rounded-[20px] border bg-white px-2.5 pb-2.5 pt-5 text-center transition duration-200 hover:-translate-y-1 hover:shadow-[0_14px_30px_-18px_rgba(76,29,149,.45)] sm:rounded-[22px] sm:px-3.5 sm:pb-3.5 ${
-                  state.kind === 'voted' ? 'border-emerald-300 ring-[3px] ring-emerald-100' : 'border-slate-200/80'
-                }`}
+                className={cx(
+                  cardClass,
+                  cardInteractiveClass,
+                  'relative flex flex-col items-center px-3 pb-3 pt-6 text-center sm:px-4 sm:pb-4',
+                  state.kind === 'voted' && 'border-success ring-2 ring-success/25',
+                )}
               >
                 {c.generationLabel && (
-                  <span
-                    className={`absolute left-2 top-2 rounded-full px-2 py-0.5 text-[11px] font-bold sm:left-3 sm:top-3 ${
-                      me?.generationId && c.generationId === me.generationId ? 'bg-violet-600 text-white' : 'bg-violet-50 text-violet-700'
-                    }`}
-                  >
+                  <Badge tone={myGen ? 'brand' : 'primary'} className="absolute left-2 top-2 font-semibold sm:left-3 sm:top-3">
                     {c.generationLabel}
-                  </span>
+                  </Badge>
                 )}
                 <CandidateAvatar
                   src={c.avatarUrl}
                   name={c.name}
-                  className="mt-1 h-16 w-16 rounded-full text-2xl ring-4 ring-violet-50 sm:h-[72px] sm:w-[72px]"
+                  className="mt-1 h-16 w-16 rounded-full text-2xl ring-4 ring-primary-soft sm:h-18 sm:w-18"
                 />
-                <p className="mt-2.5 line-clamp-2 text-sm font-bold leading-snug text-slate-800 sm:text-[15px]">{c.name}</p>
-                <p className="mt-0.5 line-clamp-2 min-h-[34px] text-xs text-slate-500 sm:text-[12.5px]">{job}</p>
-                <div className="my-2 flex min-h-[27px] items-center justify-center gap-1 text-[13px] text-slate-500">
+                <button
+                  type="button"
+                  onClick={() => onOpen(c)}
+                  className="mt-3 cursor-pointer text-sm font-semibold leading-snug text-fg after:absolute after:inset-0 after:rounded-card hover:underline sm:text-base"
+                >
+                  <span className="line-clamp-2">{c.name}</span>
+                </button>
+                <p className="mt-0.5 line-clamp-2 min-h-8 text-xs text-fg-muted sm:min-h-10 sm:text-sm">{job}</p>
+                <div className="my-2 flex min-h-7 items-center justify-center gap-1 text-sm text-fg-muted">
                   {state.kind === 'self' ? (
                     <span>คุณโหวตตัวเองไม่ได้นะ</span>
                   ) : c.votes ? (
                     <>
-                      <Heart className="h-3.5 w-3.5 fill-pink-500 text-pink-500" />
-                      <span className={`text-lg font-extrabold text-slate-800 ${bumpId === c.id ? 'animate-hof-bump' : ''}`}>{c.votes}</span>
+                      <Heart className="h-4 w-4 fill-current text-fg-subtle" aria-hidden />
+                      <span className={`text-lg font-bold tabular-nums ${bumpId === c.id ? 'animate-hof-bump' : ''}`}>
+                        <span className="text-gradient">{c.votes}</span>
+                      </span>
                       <span>โหวต</span>
                     </>
                   ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-100 to-amber-200 px-2.5 py-0.5 text-[11.5px] font-bold text-amber-800 sm:text-xs">
+                    <Badge tone="warning" className="font-semibold">
                       {isOpen ? (
                         <>
                           <Sparkles className="h-3.5 w-3.5" aria-hidden />
@@ -166,7 +162,7 @@ export const HofGallery = forwardRef<HTMLElement, Props>(function HofGallery(
                       ) : (
                         'ยังไม่มีโหวต'
                       )}
-                    </span>
+                    </Badge>
                   )}
                 </div>
                 <VoteActionButton
@@ -184,12 +180,8 @@ export const HofGallery = forwardRef<HTMLElement, Props>(function HofGallery(
       )}
 
       {rest > 0 && (
-        <div className="mt-5 flex justify-center">
-          <button
-            type="button"
-            onClick={onMore}
-            className="cursor-pointer rounded-full border border-slate-200 bg-white px-5 py-2.5 text-sm font-bold text-slate-600 hover:border-violet-300 hover:text-violet-700"
-          >
+        <div className="flex justify-center pt-1">
+          <button type="button" onClick={onMore} className={buttonClass('secondary', 'md')}>
             ดูเพิ่มอีก {Math.min(GALLERY_PAGE, rest)} คน · เหลือ {rest} คน
           </button>
         </div>
@@ -197,37 +189,3 @@ export const HofGallery = forwardRef<HTMLElement, Props>(function HofGallery(
     </section>
   );
 });
-
-function Chip({
-  active,
-  mine,
-  count,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  mine?: boolean;
-  count: number;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={`shrink-0 cursor-pointer whitespace-nowrap rounded-full border px-3.5 py-1.5 text-[13px] font-semibold transition-colors ${
-        active
-          ? mine
-            ? 'border-violet-600 bg-violet-600 text-white'
-            : 'border-slate-900 bg-slate-900 text-white'
-          : mine
-            ? 'border-violet-300 bg-white text-violet-700'
-            : 'border-slate-200 bg-white text-slate-600 hover:border-violet-300'
-      }`}
-    >
-      {children}
-      <span className={`ml-1 font-medium ${active ? 'text-indigo-200' : 'text-slate-400'}`}>{count}</span>
-    </button>
-  );
-}

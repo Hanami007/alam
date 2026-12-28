@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Plus, Trash2, Loader2, AlertCircle, Sparkles } from 'lucide-react';
+import { Plus, Trash2, Loader2, AlertCircle, CheckCircle2, Sparkles } from 'lucide-react';
 import { api } from '@/lib/api-client';
+import { Button, IconTile, cardClass, cx, inputClass } from '@/components/ui/primitives';
 
 interface WallFortune {
   id: number;
@@ -73,82 +74,88 @@ export function WallWidgetManager() {
   }
 
   return (
-    <section className="rounded-[28px] border border-slate-200/80 bg-white p-6 shadow-xs space-y-6">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wider text-purple-500">Feed Sidebar Widgets</p>
-        <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-          <Sparkles className="h-4.5 w-4.5 text-purple-500" />
-          จัดการข้อความเซียมซีศิษย์เก่า
-        </h2>
-        <p className="text-xs text-slate-500 mt-0.5">
-          จัดการข้อความที่สุ่มแสดงในวิดเจ็ต &ldquo;เซียมซีศิษย์เก่าประจำวัน&rdquo; หน้าฟีด — ส่วนวิดเจ็ต
-          &ldquo;สุขสันต์วันเกิด&rdquo; ดึงจากวันเกิดจริงของสมาชิก และ &ldquo;อันดับกิจกรรม&rdquo; ดึงจาก Top 3
-          ศิษย์เก่าดีเด่น (Hall of Fame) จริง จึงไม่ต้องจัดการที่นี่
-        </p>
+    <section className={cx(cardClass, 'space-y-5 p-4 sm:p-5')}>
+      <div className="flex items-start gap-3">
+        {/* โทนชมพูเดียวกับวิดเจ็ตเซียมซีหน้าฟีด */}
+        <IconTile icon={Sparkles} tone="pink" size="md" />
+        <div className="min-w-0 space-y-0.5">
+          <h2 className="text-lg font-bold text-fg">จัดการข้อความเซียมซีศิษย์เก่า</h2>
+          <p className="text-sm text-fg-muted">
+            จัดการข้อความที่สุ่มแสดงในวิดเจ็ต &ldquo;เซียมซีศิษย์เก่าประจำวัน&rdquo; หน้าฟีด — ส่วนวิดเจ็ต
+            &ldquo;สุขสันต์วันเกิด&rdquo; ดึงจากวันเกิดจริงของสมาชิก และ &ldquo;อันดับกิจกรรม&rdquo; ดึงจาก Top 3
+            ศิษย์เก่าดีเด่น (Hall of Fame) จริง จึงไม่ต้องจัดการที่นี่
+          </p>
+        </div>
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700">
-          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-          {error}
+        <div className="flex items-start gap-2 rounded-control bg-danger-soft px-3 py-2.5 text-sm text-danger-fg">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span className="min-w-0">{error}</span>
         </div>
       )}
       {success && (
-        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-700 font-medium">
-          ✓ {success}
+        <div className="flex items-start gap-2 rounded-control bg-success-soft px-3 py-2.5 text-sm text-success-fg">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span className="min-w-0">{success}</span>
         </div>
       )}
 
       {loading ? (
-        <div className="flex items-center justify-center py-10 gap-2 text-slate-400">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          <span className="text-xs">กำลังโหลด...</span>
+        <div className="flex items-center justify-center gap-2 py-10 text-fg-muted">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+          <span className="text-sm">กำลังโหลด...</span>
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={fortuneMessage}
-              onChange={(e) => setFortuneMessage(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && !submitting && handleAddFortune()}
-              placeholder="พิมพ์ข้อความเซียมซีใหม่ เช่น 🔮 สัปดาห์นี้จะมีข่าวดี..."
-              className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-purple-300 focus:border-purple-300 transition-all"
-              disabled={submitting}
-            />
-            <button
-              onClick={handleAddFortune}
-              disabled={submitting || !fortuneMessage.trim()}
-              className="inline-flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-purple-500 to-pink-500 px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:opacity-90 active:scale-95 transition-all disabled:opacity-40 cursor-pointer"
-            >
-              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-              เพิ่ม
-            </button>
+          <div className="space-y-2">
+            <label htmlFor="wall-fortune-new" className="block text-sm font-medium text-fg">
+              เพิ่มข้อความเซียมซีใหม่
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="wall-fortune-new"
+                type="text"
+                value={fortuneMessage}
+                onChange={(e) => setFortuneMessage(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && !submitting && handleAddFortune()}
+                placeholder="พิมพ์ข้อความเซียมซีใหม่ เช่น สัปดาห์นี้จะมีข่าวดี..."
+                className={`${inputClass} min-w-0 flex-1`}
+                disabled={submitting}
+              />
+              <Button onClick={handleAddFortune} disabled={submitting || !fortuneMessage.trim()} className="shrink-0">
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />}
+                เพิ่ม
+              </Button>
+            </div>
           </div>
 
-          <div className="space-y-2">
-            {fortunes.length === 0 ? (
-              <p className="rounded-2xl bg-slate-50 border border-dashed border-slate-200 py-8 text-center text-xs text-slate-400">
-                ยังไม่มีข้อความเซียมซี
-              </p>
-            ) : (
-              fortunes.map((f) => (
-                <div
+          {fortunes.length === 0 ? (
+            <p className="py-8 text-center text-sm text-fg-muted">
+              ยังไม่มีข้อความเซียมซี
+            </p>
+          ) : (
+            // รายการเต็มความกว้างการ์ด (ชดเชย padding) — แถวแยกด้วยเส้น ไม่ใช่กล่องซ้อนในการ์ด
+            <ul className="-mx-4 divide-y divide-line border-t border-line sm:-mx-5">
+              {fortunes.map((f) => (
+                <li
                   key={f.id}
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-purple-100 bg-purple-50/40 px-4 py-2.5"
+                  className="flex items-center justify-between gap-3 px-4 py-2 transition-colors hover:bg-surface-2 sm:px-5"
                 >
-                  <p className="text-xs font-semibold text-purple-900">{f.message}</p>
+                  <p className="min-w-0 break-words text-sm text-fg">{f.message}</p>
                   <button
+                    type="button"
                     onClick={() => handleRemove(f.id)}
                     disabled={removingId === f.id}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-purple-400 hover:bg-purple-100 hover:text-purple-700 transition-colors disabled:opacity-40 cursor-pointer"
+                    aria-label="ลบข้อความเซียมซีนี้"
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-danger-fg transition-colors hover:bg-danger hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {removingId === f.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                    {removingId === f.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Trash2 className="h-4 w-4" aria-hidden />}
                   </button>
-                </div>
-              ))
-            )}
-          </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
     </section>

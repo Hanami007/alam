@@ -44,10 +44,22 @@ export default function GalleryPage() {
     <AppShell>
       <div className="space-y-6">
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-pulse">
-            {[1, 2, 3, 4, 5, 6].map((i) => (
-              <div key={i} className="h-72 rounded-3xl bg-slate-200/70" />
-            ))}
+          // โครงร่างตอนโหลด — ตรงกับเลย์เอาต์จริง: การ์ดโฟลเดอร์รุ่น (ซ้าย) + แถบกรอง/กริดรูป (ขวา) · ไม่มีแถบหัวบนจอ
+          <div role="status">
+            <span className="sr-only">กำลังโหลดคลังภาพ...</span>
+            <div className="space-y-6 animate-pulse" aria-hidden>
+              <div className="grid gap-6 lg:grid-cols-[minmax(272px,24%)_minmax(0,1fr)]">
+                <div className="h-80 rounded-card bg-line lg:h-[480px]" />
+                <div className="min-w-0 space-y-5">
+                  <div className="h-40 rounded-card bg-line" />
+                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
+                    {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                      <div key={i} className="aspect-[3/4] rounded-card bg-line" />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         ) : (
           <GalleryGrid

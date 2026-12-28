@@ -5,13 +5,16 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { ModalPortal } from '@/components/ui/modal-portal';
 
 /**
- * รูปในการ์ดโพสต์ — จัดวางตามจำนวน: 1 รูปเต็ม / 2 รูปคู่ / 3 รูป (ใหญ่ 1 + เล็ก 2) / 4 รูป 2×2
- * ความสูงรวมจำกัดไว้ ~300–400px ไม่ว่ากี่รูป (ครอปให้พอดีช่อง กดดูรูปเต็มได้)
- * — เดิมใช้จัตุรัสเต็มความกว้างการ์ด 4 รูปสูงเกือบ 600px
+ * รูปในการ์ดโพสต์ — แสดงตามสัดส่วนจริงทุกรูป ไม่ครอป ไม่ขยายเกินขนาดไฟล์
+ * 1 รูป: กว้างได้เต็มการ์ด สูงไม่เกิน 85% ของจอ (รูปยาวมากจะแคบลงแทนการตัด — เห็นทั้งรูปในจอเดียว)
+ * หลายรูป: เรียงเป็นแถว แถวละ 2 รูป (จำนวนคี่ = รูปแรกเต็มแถว) ทุกรูปในแถวสูงเท่ากัน
+ *   ความกว้างแบ่งตามสัดส่วนของแต่ละรูป จึงไม่มีส่วนไหนถูกตัด (justified layout แบบอัลบั้มรูป)
  * กดรูปเพื่อดูขนาดใหญ่ เลื่อนดูรูปถัดไปได้ด้วยปุ่มหรือลูกศรบนคีย์บอร์ด
  */
 export function PostImageGrid({ images, title }: { images: string[]; title: string }) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
+  // อัตราส่วนกว้าง/สูงของแต่ละรูป รู้หลังโหลดเสร็จ (ระหว่างรอใช้ 1 = สี่เหลี่ยมจัตุรัส)
+  const [ratios, setRatios] = useState<Record<string, number>>({});
   const count = images.length;
 
   useEffect(() => {
@@ -27,35 +30,82 @@ export function PostImageGrid({ images, title }: { images: string[]; title: stri
 
   if (count === 0) return null;
 
-  const tileClass = (i: number) => {
-    // กว้างเต็มกรอบ + สูงตายตัว — เดิม aspect-[16/10] คู่กับ max-h ทำให้เบราว์เซอร์หดความกว้างลงเพื่อรักษาสัดส่วน
-    if (count === 1) return 'w-full h-64 sm:h-[360px]';
-    if (count === 2) return 'h-52 sm:h-60';
-    if (count === 3) return i === 0 ? 'row-span-2 h-[248px] sm:h-[300px]' : 'h-[122px] sm:h-[148px]';
-    return 'h-[122px] sm:h-[148px]';
+  const rememberRatio = (src: string, img: HTMLImageElement) => {
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    const r = img.naturalWidth / img.naturalHeight;
+    setRatios((prev) => (prev[src] === r ? prev : { ...prev, [src]: r }));
   };
+
+  // จำนวนคี่: รูปแรกอยู่แถวเดียว ที่เหลือจับคู่
+  const rows: number[][] = [];
+  let start = 0;
+  if (count % 2 === 1) {
+    rows.push([0]);
+    start = 1;
+  }
+  for (let i = start; i < count; i += 2) rows.push([i, i + 1]);
 
   return (
     <>
-      <div className={`mt-3 grid gap-1 overflow-hidden rounded-2xl ${count === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
-        {images.map((src, i) => (
-          <button
-            key={src}
-            type="button"
-            onClick={() => setOpenIndex(i)}
-            aria-label={`ดูรูปที่ ${i + 1} จาก ${count}`}
-            className={`relative overflow-hidden bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${tileClass(i)}`}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element -- ไฟล์จาก /api/uploads/posts (ย่อเป็น webp แล้ว) */}
-            <img src={src} alt={`${title} รูปที่ ${i + 1}`} loading="lazy" className="h-full w-full object-cover transition-transform hover:scale-[1.02]" />
-          </button>
-        ))}
+      <div className="mt-3 space-y-1">
+        {rows.map((row) =>
+          row.length === 1 ? (
+            <div key={images[row[0]]} className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => setOpenIndex(row[0])}
+                aria-label={count === 1 ? 'ดูรูปขนาดใหญ่' : `ดูรูปที่ ${row[0] + 1} จาก ${count}`}
+                className="block min-w-0 max-w-full overflow-hidden rounded-control"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- ไฟล์จาก /api/uploads/posts (ย่อแล้ว) */}
+                <img
+                  src={images[row[0]]}
+                  alt={`${title} รูปที่ ${row[0] + 1}`}
+                  loading="lazy"
+                  decoding="async"
+                  className="block h-auto max-h-[85dvh] w-auto max-w-full"
+                />
+              </button>
+            </div>
+          ) : (
+            <div key={images[row[0]]} className="flex gap-1">
+              {row.map((i) => {
+                const r = ratios[images[i]] ?? 1;
+                return (
+                  <button
+                    key={images[i]}
+                    type="button"
+                    onClick={() => setOpenIndex(i)}
+                    aria-label={`ดูรูปที่ ${i + 1} จาก ${count}`}
+                    style={{ flex: `${r} 1 0%`, aspectRatio: `${r}` }}
+                    className="block min-w-0 overflow-hidden rounded-control bg-surface-2"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element -- ไฟล์จาก /api/uploads/posts (ย่อแล้ว) */}
+                    <img
+                      src={images[i]}
+                      alt={`${title} รูปที่ ${i + 1}`}
+                      loading="lazy"
+                      decoding="async"
+                      // รูปที่อยู่ในแคชอาจโหลดเสร็จก่อน React ผูก onLoad — อ่านขนาดจาก element ตรงๆ ด้วย
+                      ref={(el) => {
+                        if (el?.complete) rememberRatio(images[i], el);
+                      }}
+                      onLoad={(e) => rememberRatio(images[i], e.currentTarget)}
+                      className="block h-full w-full object-cover"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          ),
+        )}
       </div>
 
       {openIndex !== null && (
         <ModalPortal>
+          {/* ตัวดูรูปเป็นพื้นดำทั้งสองธีม (แบบแอปดูรูปทั่วไป) */}
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 animate-fade-in"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 animate-fade-in"
             onClick={() => setOpenIndex(null)}
             role="dialog"
             aria-modal="true"
@@ -65,7 +115,7 @@ export function PostImageGrid({ images, title }: { images: string[]; title: stri
             <img
               src={images[openIndex]}
               alt={`${title} รูปที่ ${openIndex + 1}`}
-              className="max-h-[88vh] max-w-full rounded-xl object-contain"
+              className="max-h-[88dvh] max-w-full object-contain"
               onClick={(e) => e.stopPropagation()}
             />
             <button
@@ -74,7 +124,7 @@ export function PostImageGrid({ images, title }: { images: string[]; title: stri
               aria-label="ปิด"
               className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
             >
-              <X className="h-5 w-5" />
+              <X className="h-5 w-5" aria-hidden />
             </button>
             {count > 1 && (
               <>
@@ -87,7 +137,7 @@ export function PostImageGrid({ images, title }: { images: string[]; title: stri
                   aria-label="รูปก่อนหน้า"
                   className="absolute left-4 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
                 >
-                  <ChevronLeft className="h-6 w-6" />
+                  <ChevronLeft className="h-6 w-6" aria-hidden />
                 </button>
                 <button
                   type="button"
@@ -98,9 +148,9 @@ export function PostImageGrid({ images, title }: { images: string[]; title: stri
                   aria-label="รูปถัดไป"
                   className="absolute right-4 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
                 >
-                  <ChevronRight className="h-6 w-6" />
+                  <ChevronRight className="h-6 w-6" aria-hidden />
                 </button>
-                <span className="absolute bottom-5 left-1/2 -translate-x-1/2 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-white">
+                <span className="absolute bottom-5 left-1/2 -translate-x-1/2 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white tabular-nums">
                   {openIndex + 1} / {count}
                 </span>
               </>

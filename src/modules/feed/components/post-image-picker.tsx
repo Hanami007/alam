@@ -105,16 +105,16 @@ export function PostImagePicker({
 
   return (
     <div>
-      <div className="flex items-baseline justify-between mb-1.5">
-        <span className="block text-xs font-bold text-slate-600">รูปภาพ (ไม่บังคับ)</span>
-        <span className="text-xs text-slate-400">
+      <div className="mb-1.5 flex items-baseline justify-between">
+        <span className="block text-sm font-medium text-fg">รูปภาพ (ไม่บังคับ)</span>
+        <span className="text-xs tabular-nums text-fg-muted">
           {images.length}/{MAX_POST_IMAGES} รูป
         </span>
       </div>
 
       <div className="grid grid-cols-4 gap-2">
         {images.map((src, i) => (
-          <div key={i} className="relative aspect-square overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
+          <div key={i} className="relative aspect-square overflow-hidden rounded-control bg-surface-2">
             {/* eslint-disable-next-line @next/next/no-img-element -- data URL ตัวอย่างก่อนส่ง */}
             <img src={src} alt={`รูปที่ ${i + 1}`} className="h-full w-full object-cover" />
             <button
@@ -122,9 +122,9 @@ export function PostImagePicker({
               onClick={() => removeAt(i)}
               disabled={disabled}
               aria-label={`ลบรูปที่ ${i + 1}`}
-              className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-slate-900/70 text-white hover:bg-slate-900 disabled:opacity-50"
+              className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black disabled:opacity-50"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-4 w-4" aria-hidden />
             </button>
           </div>
         ))}
@@ -134,9 +134,9 @@ export function PostImagePicker({
             type="button"
             onClick={() => inputRef.current?.click()}
             disabled={disabled || processing}
-            className="flex aspect-square flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-indigo-200 bg-indigo-50/50 text-xs font-semibold text-indigo-600 hover:border-indigo-300 hover:bg-indigo-50 disabled:opacity-50"
+            className="flex aspect-square flex-col items-center justify-center gap-1 rounded-control border border-dashed border-control text-sm font-medium text-fg-muted transition-colors enabled:hover:border-primary enabled:hover:bg-primary-soft enabled:hover:text-primary-soft-fg disabled:opacity-50"
           >
-            {processing ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
+            {processing ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <ImagePlus className="h-5 w-5" aria-hidden />}
             {processing ? 'กำลังย่อรูป' : 'เพิ่มรูป'}
           </button>
         )}
@@ -152,9 +152,9 @@ export function PostImagePicker({
       />
 
       {error ? (
-        <p className="mt-1.5 text-xs text-rose-500">{error}</p>
+        <p className="mt-1.5 text-xs text-danger-fg" role="alert">{error}</p>
       ) : (
-        <p className="mt-1.5 text-xs text-slate-400">JPG, PNG หรือ WebP · ไฟล์ละไม่เกิน 10MB · ระบบย่อรูปให้อัตโนมัติ</p>
+        <p className="mt-1.5 text-xs text-fg-muted">JPG, PNG หรือ WebP · ไฟล์ละไม่เกิน 10MB · ระบบย่อรูปให้อัตโนมัติ</p>
       )}
     </div>
   );

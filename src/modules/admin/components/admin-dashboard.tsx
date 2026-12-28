@@ -4,7 +4,6 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Flag,
   CheckCircle2,
-  ShieldCheck,
   ShieldBan,
   Star,
   Users,
@@ -12,9 +11,7 @@ import {
   XCircle,
   RefreshCw,
   Sparkles,
-  Megaphone,
   UserCheck,
-  PartyPopper,
   AlertTriangle,
   ArrowRight,
   History,
@@ -22,13 +19,14 @@ import {
   LayoutDashboard,
   CalendarDays,
   GraduationCap,
-  ChevronRight,
+  Settings,
   Smile,
   FileUp,
   Gift,
+  Trophy,
+  Zap,
   type LucideIcon,
 } from 'lucide-react';
-import { AdminAnnouncementForm } from './admin-announcement-form';
 import { KeywordFilterManager } from './keyword-filter-manager';
 import { MemberList, type AdminMember } from './member-list';
 import { WallWidgetManager } from './wall-widget-manager';
@@ -42,11 +40,23 @@ import { PointCampaigns } from './point-campaigns';
 import { AdminFeedbackProvider, useAdminFeedback } from './admin-feedback';
 import { api } from '@/lib/api-client';
 import { DEFAULT_AVATAR } from '@/lib/default-avatar';
+import {
+  Badge,
+  Card,
+  IconTile,
+  PageHeader,
+  SectionHeader,
+  buttonClass,
+  cardClass,
+  cardInteractiveClass,
+  cx,
+  type BadgeTone,
+  type TileTone,
+} from '@/components/ui/primitives';
 
 type AdminTab =
   | 'home'
   | 'stats'
-  | 'announcement'
   | 'users'
   | 'reports'
   | 'members'
@@ -84,7 +94,6 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: 'เนื้อหาบนวอลล์',
     items: [
-      { id: 'announcement', label: 'สร้างประกาศ', description: 'ประกาศทางการจากผู้ดูแลระบบลงวอลล์', icon: Megaphone },
       { id: 'widgets', label: 'วิดเจ็ตหน้าวอลล์', description: 'เปิด/ปิดและจัดลำดับกล่องข้อมูลด้านข้างวอลล์', icon: Sparkles },
       { id: 'keywords', label: 'กรองคำไม่เหมาะสม', description: 'คำต้องห้ามที่ระบบจะบล็อกหรือเตือน', icon: ShieldBan },
     ],
@@ -265,8 +274,8 @@ function AdminConsole() {
 
   const urgentCounts: Partial<Record<AdminTab, number>> = { users: pendingUserCount, reports: pendingReportCount };
   const infoCounts: Partial<Record<AdminTab, number>> = { members: members.length };
-  const activeItem = ALL_NAV_ITEMS.find((i) => i.id === activeTab) ?? ALL_NAV_ITEMS[0];
 
+  // เมนูเป็นปุ่มแคปซูล: อันที่เลือก = ไล่สีแบรนด์ + แสงเรือง (แบบเมนูข้างของ AppShell) · คำอธิบายเมนูอยู่ใน title ตอนชี้
   function renderNavButton(item: NavItem, compact = false) {
     const active = activeTab === item.id;
     const urgent = urgentCounts[item.id] ?? 0;
@@ -274,30 +283,34 @@ function AdminConsole() {
     return (
       <button
         key={item.id}
+        type="button"
         onClick={() => goTo(item.id)}
         aria-current={active ? 'page' : undefined}
-        className={
+        title={item.description}
+        className={cx(
+          'cursor-pointer text-sm font-medium transition-[background-color,color,box-shadow] duration-200',
           compact
-            ? `inline-flex shrink-0 snap-start items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition-all cursor-pointer ${
-                active ? 'bg-indigo-600 text-white shadow-md' : 'bg-white text-slate-600 border border-slate-200'
-              }`
-            : `group flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-[13px] font-bold transition-all cursor-pointer ${
-                active ? 'bg-indigo-600 text-white shadow-md shadow-indigo-200' : 'text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
-              }`
-        }
+            ? 'inline-flex min-h-10 shrink-0 snap-start items-center gap-1.5 whitespace-nowrap rounded-full border px-4'
+            : 'flex min-h-10 w-full items-center gap-3 rounded-full px-3.5 py-2 text-left',
+          active
+            ? cx('bg-brand text-on-primary shadow-glow-sm', compact && 'border-transparent')
+            : cx('text-fg-muted hover:bg-surface-2 hover:text-fg', compact && 'border-line bg-surface'),
+        )}
       >
-        <item.icon className={`h-4 w-4 shrink-0 ${active ? 'text-white' : compact ? '' : 'text-slate-400 group-hover:text-indigo-500'}`} />
-        <span className={compact ? '' : 'flex-1 truncate'}>{item.label}</span>
+        <item.icon className="h-4 w-4 shrink-0" aria-hidden />
+        <span className={compact ? '' : 'min-w-0 flex-1 leading-snug'}>{item.label}</span>
         {urgent > 0 ? (
           <span
-            className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-extrabold ${
-              active ? 'bg-white text-indigo-700' : 'bg-rose-500 text-white'
-            }`}
+            className={cx(
+              'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums',
+              // บนแคปซูลไล่สี ป้ายแดงจะกลืน — ใช้ป้ายขาวตัวม่วงแทน
+              active ? 'bg-on-primary text-primary' : 'bg-danger text-white',
+            )}
           >
             {urgent}
           </span>
         ) : info !== undefined && hasLoadedStats && !compact ? (
-          <span className={`text-[11px] font-semibold tabular-nums ${active ? 'text-indigo-100' : 'text-slate-400'}`}>{info}</span>
+          <span className="text-xs tabular-nums">{info}</span>
         ) : null}
       </button>
     );
@@ -305,44 +318,35 @@ function AdminConsole() {
 
   return (
     <div ref={rootRef} className="animate-slide-up space-y-5 scroll-mt-4">
-      {/* หัวหน้า: ชื่อเมนูปัจจุบัน + คำอธิบาย บอกให้รู้ว่าอยู่ตรงไหนโดยไม่ต้องมองเมนู */}
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-xs font-bold text-indigo-600">
-            <ShieldCheck className="h-3.5 w-3.5" /> ผู้ดูแลระบบ
-            <ChevronRight className="h-3 w-3 text-slate-300" />
-            <span className="text-slate-500">{activeItem.label}</span>
-          </p>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-            {activeTab === 'home' ? 'ศูนย์จัดการระบบ' : activeItem.label}
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">{activeItem.description}</p>
-        </div>
-        <button
-          onClick={() => loadAdminData(true)}
-          disabled={loading}
-          className="inline-flex shrink-0 items-center gap-2 self-start rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-xs transition-all hover:bg-slate-50 disabled:opacity-50 cursor-pointer sm:self-auto"
-        >
-          <RefreshCw className={`h-4 w-4 text-indigo-600 ${loading ? 'animate-spin' : ''}`} />
-          รีเฟรชข้อมูล
-        </button>
-      </header>
+      <PageHeader
+        title="จัดการระบบ"
+        icon={Settings}
+        tone="brand"
+        actions={
+          <button
+            type="button"
+            onClick={() => loadAdminData(true)}
+            disabled={loading}
+            className={buttonClass('secondary', 'md', 'shrink-0 cursor-pointer')}
+          >
+            <RefreshCw className={cx('h-4 w-4', loading && 'animate-spin')} aria-hidden />
+            รีเฟรชข้อมูล
+          </button>
+        }
+      />
 
-      {/* เมนูมือถือ/แท็บเล็ต: แถบเลื่อนแนวนอน */}
-      <nav className="-mx-3.5 flex snap-x gap-2 overflow-x-auto px-3.5 pb-1 sm:-mx-6 sm:px-6 lg:hidden" aria-label="เมนูผู้ดูแลระบบ">
+      {/* เมนูมือถือ/แท็บเล็ต: แถบเลื่อนแนวนอน (เว้นขอบล่างให้แสงเรืองของปุ่มที่เลือกไม่โดนตัด) */}
+      <nav className="-mx-3.5 flex snap-x gap-2 overflow-x-auto px-3.5 pb-3 pt-1 sm:-mx-6 sm:px-6 lg:hidden" aria-label="เมนูผู้ดูแลระบบ">
         {ALL_NAV_ITEMS.map((item) => renderNavButton(item, true))}
       </nav>
 
       <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start">
-        {/* เมนูจอใหญ่: แถบด้านซ้าย แบ่งกลุ่ม ติดอยู่กับที่ตอนเลื่อน */}
-        <nav
-          className="hidden rounded-[28px] border border-slate-200/80 bg-white p-3 shadow-xs lg:sticky lg:top-4 lg:block"
-          aria-label="เมนูผู้ดูแลระบบ"
-        >
+        {/* เมนูจอใหญ่: การ์ดลอยด้านซ้าย แบ่งกลุ่ม ติดอยู่กับที่ตอนเลื่อน */}
+        <nav className={cx(cardClass, 'hidden p-3 lg:sticky lg:top-4 lg:block')} aria-label="เมนูผู้ดูแลระบบ">
           {NAV_GROUPS.map((group, gi) => (
-            <div key={group.title} className={gi > 0 ? 'mt-3 border-t border-slate-100 pt-3' : ''}>
-              <p className="mb-1 px-3 text-[11px] font-extrabold text-slate-400">{group.title}</p>
-              <div className="space-y-0.5">
+            <div key={group.title} className={gi > 0 ? 'mt-3 border-t border-line pt-3' : ''}>
+              <p className="mb-1.5 px-3.5 text-xs font-medium text-fg-subtle">{group.title}</p>
+              <div className="space-y-1">
                 {group.items.map((item) => renderNavButton(item))}
               </div>
             </div>
@@ -364,10 +368,6 @@ function AdminConsole() {
           )}
 
           {activeTab === 'stats' && <AdminStats onNavigate={goTo} />}
-
-          {activeTab === 'announcement' && (
-<AdminAnnouncementForm onSuccess={() => loadAdminData()} />
-          )}
 
           {activeTab === 'keywords' && <KeywordFilterManager />}
 
@@ -429,12 +429,12 @@ function AdminHome({
   memberCount: number;
   onNavigate: (tab: AdminTab) => void;
 }) {
-  const tiles: { label: string; value: number; icon: LucideIcon; color: string; tab?: AdminTab }[] = [
-    { label: 'ศิษย์เก่าที่อนุมัติแล้ว', value: stats.totalAlumni, icon: GraduationCap, color: 'text-indigo-600 bg-indigo-50', tab: 'members' },
-    { label: 'รุ่นทั้งหมด', value: stats.totalGenerations, icon: Star, color: 'text-amber-600 bg-amber-50', tab: 'stats' },
+  const tiles: { label: string; value: number; icon: LucideIcon; tone: TileTone; tab?: AdminTab }[] = [
+    { label: 'ศิษย์เก่าที่อนุมัติแล้ว', value: stats.totalAlumni, icon: GraduationCap, tone: 'emerald', tab: 'members' },
+    { label: 'รุ่นทั้งหมด', value: stats.totalGenerations, icon: Star, tone: 'blue', tab: 'stats' },
     // นับเฉพาะผู้เข้าชิงของแคมเปญล่าสุด (ไม่ใช่ผู้ชนะ)
-    { label: 'ผู้เข้าชิง HOF รอบนี้', value: stats.outstandingAlumni, icon: Sparkles, color: 'text-purple-600 bg-purple-50', tab: 'hof' },
-    { label: 'บัญชีสมาชิกทั้งหมด', value: memberCount, icon: Users, color: 'text-sky-600 bg-sky-50', tab: 'members' },
+    { label: 'ผู้เข้าชิง HOF รอบนี้', value: stats.outstandingAlumni, icon: Sparkles, tone: 'amber', tab: 'hof' },
+    { label: 'บัญชีสมาชิกทั้งหมด', value: memberCount, icon: Users, tone: 'brand', tab: 'members' },
   ];
 
   const tasks = [
@@ -454,148 +454,150 @@ function AdminHome({
     },
   ];
 
-  const shortcuts: { tab: AdminTab; icon: LucideIcon; title: string; desc: string }[] = [
-    { tab: 'announcement', icon: Megaphone, title: 'สร้างประกาศ', desc: 'ส่งข่าวถึงสมาชิกทุกคน' },
-    { tab: 'members', icon: Users, title: 'รายชื่อสมาชิก', desc: `${memberCount} บัญชีในระบบ` },
-    { tab: 'stats', icon: BarChart3, title: 'สถิติระบบ', desc: 'กราฟและตัวเลขภาพรวม' },
-    { tab: 'widgets', icon: Sparkles, title: 'วิดเจ็ตหน้าวอลล์', desc: 'จัดกล่องข้อมูลข้างวอลล์' },
-    { tab: 'keywords', icon: ShieldBan, title: 'กรองคำไม่เหมาะสม', desc: 'เพิ่ม/ลบคำต้องห้าม' },
-    { tab: 'audit', icon: History, title: 'ประวัติการดำเนินการ', desc: 'ตรวจย้อนหลังว่าใครทำอะไร' },
+  const shortcuts: { tab: AdminTab; icon: LucideIcon; tone: TileTone; title: string; desc: string }[] = [
+    { tab: 'hof', icon: Vote, tone: 'amber', title: 'HOF ศิษย์เก่าดีเด่น', desc: 'รอบโหวตและประกาศผล' },
+    { tab: 'members', icon: Users, tone: 'blue', title: 'รายชื่อสมาชิก', desc: `${memberCount} บัญชีในระบบ` },
+    { tab: 'stats', icon: BarChart3, tone: 'cyan', title: 'สถิติระบบ', desc: 'กราฟและตัวเลขภาพรวม' },
+    { tab: 'widgets', icon: Sparkles, tone: 'pink', title: 'วิดเจ็ตหน้าวอลล์', desc: 'จัดกล่องข้อมูลข้างวอลล์' },
+    { tab: 'keywords', icon: ShieldBan, tone: 'rose', title: 'กรองคำไม่เหมาะสม', desc: 'เพิ่ม/ลบคำต้องห้าม' },
+    { tab: 'audit', icon: History, tone: 'brand', title: 'ประวัติการดำเนินการ', desc: 'ตรวจย้อนหลังว่าใครทำอะไร' },
   ];
+
+  // ระหว่างโหลดยังไม่รู้ว่ามีงานค้างไหม — ใช้ไอคอนกลางๆ ไม่ขึ้นเครื่องหมายเรียบร้อยก่อนเวลา
+  const summaryIcon = !loaded ? RefreshCw : totalPendingActions > 0 ? AlertTriangle : CheckCircle2;
+  const summaryTone: TileTone = !loaded ? 'brand' : totalPendingActions > 0 ? 'amber' : 'emerald';
 
   return (
     <div className="space-y-5">
       {/* สรุปงานค้าง — ตอบคำถามแรกของแอดมิน "วันนี้ต้องทำอะไร" */}
-      <section
-        className={`rounded-[28px] border p-5 sm:p-6 ${
-          !loaded
-            ? 'border-slate-200/80 bg-white'
-            : totalPendingActions > 0
-              ? 'border-amber-200 bg-gradient-to-br from-amber-50 via-orange-50 to-white'
-              : 'border-emerald-200 bg-gradient-to-br from-emerald-50 to-white'
-        }`}
-      >
-        <div className="flex items-center gap-3.5">
-          <div
-            className={`inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${
-              totalPendingActions > 0 ? 'bg-amber-100 text-amber-600' : 'bg-emerald-100 text-emerald-600'
-            }`}
-          >
-            {totalPendingActions > 0 ? <AlertTriangle className="h-6 w-6" /> : <PartyPopper className="h-6 w-6" />}
-          </div>
-          <div>
-            <h2 className="text-lg font-extrabold text-slate-900">
+      <Card className="overflow-hidden">
+        <div className="flex items-center gap-3 p-4 sm:p-5">
+          <IconTile icon={summaryIcon} tone={summaryTone} size="lg" />
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold text-fg">
               {!loaded ? 'กำลังตรวจงานค้าง…' : totalPendingActions > 0 ? `มีงานรอคุณ ${totalPendingActions} รายการ` : 'ไม่มีงานค้าง เรียบร้อยดี'}
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-sm text-fg-muted">
               {totalPendingActions > 0 ? 'กดที่รายการเพื่อไปจัดการได้ทันที' : 'ผู้สมัครและรายงานเนื้อหาถูกจัดการครบแล้ว'}
             </p>
           </div>
         </div>
 
-        <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+        <div className="grid divide-y divide-line border-t border-line sm:grid-cols-2 sm:divide-x sm:divide-y-0">
           {tasks.map((t) => (
             <button
               key={t.tab}
               onClick={() => onNavigate(t.tab)}
-              className="group flex items-center gap-3 rounded-2xl border border-white bg-white/80 p-3.5 text-left shadow-xs transition-all hover:border-indigo-200 hover:bg-white cursor-pointer"
+              className="group flex items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-2 cursor-pointer sm:px-5"
             >
               <span
-                className={`inline-flex h-10 min-w-10 items-center justify-center rounded-xl px-2 text-base font-extrabold tabular-nums ${
-                  t.count > 0 ? 'bg-rose-500 text-white' : 'bg-slate-100 text-slate-400'
-                }`}
+                className={cx(
+                  'inline-flex h-10 min-w-10 items-center justify-center rounded-full px-2 text-base font-semibold tabular-nums',
+                  t.count > 0 ? 'bg-danger text-white' : 'bg-surface-2 text-fg-muted',
+                )}
               >
                 {loaded ? t.count : '…'}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1.5 text-sm font-bold text-slate-800">
-                  <t.icon className="h-4 w-4 text-slate-400" /> {t.title}
+                <span className="flex items-center gap-1.5 text-sm font-medium text-fg">
+                  <t.icon className="h-4 w-4 shrink-0 text-fg-muted" aria-hidden /> {t.title}
                 </span>
-                <span className="mt-0.5 block truncate text-xs text-slate-500">{t.hint}</span>
+                <span className="mt-0.5 line-clamp-2 text-xs text-fg-muted">{t.hint}</span>
               </span>
-              <ArrowRight className="h-4 w-4 shrink-0 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-indigo-500" />
+              <ArrowRight className="h-4 w-4 shrink-0 text-fg-muted group-hover:text-fg" aria-hidden />
             </button>
           ))}
         </div>
-      </section>
+      </Card>
 
-      {/* ตัวเลขหลัก — กดเพื่อไปเมนูที่เกี่ยวข้อง */}
+      {/* ตัวเลขหลัก — กดเพื่อไปเมนูที่เกี่ยวข้อง (รูปแบบเดียวกับวิดเจ็ตสถิติหน้าฟีด) */}
       <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         {tiles.map((item) => (
           <button
             key={item.label}
+            type="button"
             onClick={() => item.tab && onNavigate(item.tab)}
-            className="rounded-3xl border border-slate-200/80 bg-white p-4 text-left shadow-xs transition-all hover:border-indigo-200 hover:shadow-md active:scale-[0.98] cursor-pointer sm:p-5"
+            // จัดกึ่งกลางแบบเดียวกับการ์ดสถิติหน้าวอลล์ (เจ้าของเว็บขอ 28 ธ.ค. 2569)
+            className={cx(cardClass, cardInteractiveClass, 'flex cursor-pointer flex-col items-center p-4 text-center')}
           >
-            <div className={`inline-flex h-10 w-10 items-center justify-center rounded-2xl ${item.color}`}>
-              <item.icon className="h-5 w-5" />
-            </div>
-            <p className="mt-3 text-[11px] font-semibold leading-snug text-slate-500 sm:text-xs">{item.label}</p>
+            <IconTile icon={item.icon} tone={item.tone} size="sm" />
             {loaded ? (
-              <p className="mt-0.5 text-2xl font-extrabold tabular-nums text-slate-900 sm:text-3xl">{item.value ?? 0}</p>
+              <p className="mt-3 text-2xl font-bold leading-none tabular-nums">
+                <span className="text-gradient">{item.value ?? 0}</span>
+              </p>
             ) : (
-              <div className="mt-2 h-7 w-16 animate-pulse rounded-lg bg-slate-100" />
+              <div className="mt-3 h-6 w-16 animate-pulse rounded-full bg-line" />
             )}
+            <p className="mt-1.5 text-sm leading-snug text-fg-muted">{item.label}</p>
           </button>
         ))}
       </section>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         {/* ทางลัด */}
-        <section className="rounded-[28px] border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
-          <h2 className="text-sm font-extrabold text-slate-800">ทางลัด</h2>
-          <div className="mt-3 grid gap-2.5 sm:grid-cols-2 2xl:grid-cols-3">
+        <Card className="p-4 sm:p-5">
+          <SectionHeader as="h2" title="ทางลัด" icon={Zap} />
+          <div className="mt-3 grid gap-1 sm:grid-cols-2 2xl:grid-cols-3">
             {shortcuts.map((s) => (
               <button
                 key={s.tab}
+                type="button"
                 onClick={() => onNavigate(s.tab)}
-                className="group flex items-center gap-3 rounded-2xl border border-slate-100 bg-slate-50/60 p-3 text-left transition-all hover:border-indigo-200 hover:bg-indigo-50/50 cursor-pointer"
+                className="group flex items-center gap-3 rounded-control p-2 text-left transition-colors hover:bg-surface-2 cursor-pointer"
               >
-                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-indigo-600 shadow-xs">
-                  <s.icon className="h-[18px] w-[18px]" />
-                </span>
+                <IconTile icon={s.icon} tone={s.tone} size="md" />
                 <span className="min-w-0">
-                  <span className="block text-[13px] font-bold text-slate-800">{s.title}</span>
-                  <span className="block truncate text-[11px] text-slate-500">{s.desc}</span>
+                  <span className="block text-sm font-medium text-fg">{s.title}</span>
+                  <span className="block text-xs text-fg-muted">{s.desc}</span>
                 </span>
               </button>
             ))}
           </div>
-        </section>
+        </Card>
 
-        {/* สถานะ HOF */}
-        <section className="flex flex-col rounded-[28px] border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-extrabold text-slate-800">HOF ศิษย์เก่าดีเด่น</h2>
-            {hofCampaign && (
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                  hofCampaign.status === 'open' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
-                }`}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${hofCampaign.status === 'open' ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-                {hofCampaign.status === 'open' ? 'เปิดโหวตอยู่' : 'ปิดโหวตแล้ว'}
-              </span>
-            )}
-          </div>
-          <div className="mt-3 flex flex-1 items-center gap-3.5 rounded-2xl bg-gradient-to-br from-amber-50 to-purple-50 p-4">
-            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-amber-500 shadow-xs">
-              <Vote className="h-5 w-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-bold text-slate-800">{hofCampaign?.title ?? 'ยังไม่มีรอบโหวต'}</p>
-              <p className="text-xs text-slate-500">
-                {loaded ? `ผู้เข้าชิง ${stats.outstandingAlumni ?? 0} คน` : 'กำลังโหลด…'}
+        {/* สถานะ HOF — ไม่ซ้อนกล่องในการ์ด */}
+        <Card className="flex flex-col p-4 sm:p-5">
+          <SectionHeader
+            as="h2"
+            title="HOF ศิษย์เก่าดีเด่น"
+            icon={Trophy}
+            tone="amber"
+            action={
+              hofCampaign && (
+                <Badge tone={hofCampaign.status === 'open' ? 'success' : 'neutral'} className="shrink-0">
+                  <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
+                  {hofCampaign.status === 'open' ? 'เปิดโหวตอยู่' : 'ปิดโหวตแล้ว'}
+                </Badge>
+              )
+            }
+          />
+          <div className="mt-4 flex flex-1 items-start gap-3">
+            <Vote className="mt-0.5 h-5 w-5 shrink-0 text-fg-muted" aria-hidden />
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-sm font-semibold text-fg">{hofCampaign?.title ?? 'ยังไม่มีรอบโหวต'}</p>
+              <p className="text-sm text-fg-muted">
+                {loaded ? (
+                  <>
+                    ผู้เข้าชิง{' '}
+                    <span className="text-lg font-bold tabular-nums">
+                      <span className="text-gradient">{stats.outstandingAlumni ?? 0}</span>
+                    </span>{' '}
+                    คน
+                  </>
+                ) : (
+                  'กำลังโหลด…'
+                )}
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={() => onNavigate('hof')}
-            className="mt-3 inline-flex items-center justify-center gap-1.5 rounded-2xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-slate-800 cursor-pointer"
+            className={buttonClass('secondary', 'md', 'mt-4 cursor-pointer')}
           >
-            จัดการรอบโหวต <ArrowRight className="h-3.5 w-3.5" />
+            จัดการรอบโหวต <ArrowRight className="h-4 w-4" aria-hidden />
           </button>
-        </section>
+        </Card>
       </div>
     </div>
   );
@@ -603,8 +605,10 @@ function AdminHome({
 
 /* ───────────────────────── คิวอนุมัติสมาชิก ───────────────────────── */
 
-// คอลัมน์ตารางคิวอนุมัติ (จอกว้าง) — ใช้ร่วมกันระหว่างหัวคอลัมน์กับแต่ละแถวให้ตรงกัน
-const QUEUE_COLS = 'lg:grid-cols-[minmax(11rem,1.3fr)_minmax(8.75rem,1fr)_minmax(7rem,1fr)_minmax(4.5rem,0.7fr)_9.25rem]';
+// คอลัมน์ตารางคิวอนุมัติ — ใช้ร่วมกันระหว่างหัวคอลัมน์กับแต่ละแถวให้ตรงกัน
+// วัดจากความกว้างการ์ด (container query @4xl = 56rem) ไม่ใช่ความกว้างจอ: จอ lg–xl มีเมนูสองชั้นจนการ์ดแคบกว่าตาราง
+// (เดิมใช้ lg: ทำให้คอลัมน์ปุ่มอนุมัติ/ปฏิเสธล้นออกนอกการ์ดบนจอโน้ตบุ๊ก) — การ์ดแคบกว่านี้แต่ละแถวเรียงเป็นการ์ดแทน
+const QUEUE_COLS = '@4xl:grid-cols-[minmax(11rem,1.3fr)_minmax(10rem,1fr)_minmax(7rem,1fr)_minmax(4.5rem,0.7fr)_11rem]';
 
 function VerificationQueue({
   users,
@@ -618,40 +622,46 @@ function VerificationQueue({
   onDecide: (user: any, decision: 'approved' | 'rejected') => void;
 }) {
   return (
-    <section className="space-y-4 rounded-[28px] border border-slate-200/80 bg-white p-5 shadow-xs sm:p-6">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">ผู้สมัครรอตรวจสอบ</h2>
-          <p className="text-xs text-slate-500">เรียงจากคนที่สมัครก่อน · ตรวจรหัสนักศึกษาและรุ่นให้ตรงก่อนอนุมัติ</p>
-        </div>
-        <span className="shrink-0 rounded-full border border-indigo-100 bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-600">
-          {users.length} คน
-        </span>
+    <Card className="@container overflow-hidden">
+      <div className="space-y-1 p-4 sm:p-5">
+        <SectionHeader
+          as="h2"
+          title="ผู้สมัครรอตรวจสอบ"
+          icon={UserCheck}
+          tone="blue"
+          action={
+            <Badge tone="primary" className="shrink-0 tabular-nums">
+              {users.length} คน
+            </Badge>
+          }
+        />
+        <p className="pl-[42px] text-sm text-fg-muted">เรียงจากคนที่สมัครก่อน · ตรวจรหัสนักศึกษาและรุ่นให้ตรงก่อนอนุมัติ</p>
       </div>
 
       {!loaded ? (
-        <div className="space-y-3">
+        <div className="space-y-3 px-4 pb-4 sm:px-5 sm:pb-5">
           {[1, 2].map((i) => (
-            <div key={i} className="h-24 animate-pulse rounded-2xl bg-slate-100" />
+            <div key={i} className="h-24 animate-pulse rounded-control bg-line" />
           ))}
         </div>
       ) : users.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-2xl bg-slate-50 px-6 py-12 text-center">
-          <PartyPopper className="h-8 w-8 text-emerald-500" />
-          <p className="text-sm font-bold text-slate-700">ไม่มีผู้สมัครรออนุมัติ</p>
-          <p className="text-xs text-slate-400">ผู้สมัครใหม่จะมาแสดงที่นี่โดยอัตโนมัติ</p>
+        // ว่าง = ข่าวดี: ไอคอนเรียบร้อย ไม่ต้องมีกล่องซ้อนในการ์ด
+        <div className="flex flex-col items-center gap-2 border-t border-line px-6 py-12 text-center">
+          <IconTile icon={CheckCircle2} tone="emerald" size="lg" />
+          <p className="mt-1 text-sm font-medium text-fg">ไม่มีผู้สมัครรออนุมัติ</p>
+          <p className="text-xs text-fg-muted">ผู้สมัครใหม่จะมาแสดงที่นี่โดยอัตโนมัติ</p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-slate-200">
-          {/* หัวคอลัมน์ (จอกว้าง) — จอแคบแต่ละแถวเรียงเป็นการ์ดแทน */}
-          <div className={`hidden ${QUEUE_COLS} gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2 text-[11px] font-bold text-slate-500 lg:grid`}>
+        <div className="border-t border-line">
+          {/* หัวคอลัมน์ (การ์ดกว้าง) — การ์ดแคบแต่ละแถวเรียงเป็นการ์ดแทน */}
+          <div className={`hidden ${QUEUE_COLS} gap-3 border-b border-line bg-surface-2 px-4 py-2 text-xs font-medium text-fg-muted sm:px-5 @4xl:grid`}>
             <span>ผู้สมัคร</span>
             <span>สถานะ · รายชื่อทางการ</span>
             <span>รหัส · รุ่น · จังหวัด</span>
             <span>สมัครเมื่อ</span>
             <span className="text-right">ตัดสินใจ</span>
           </div>
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-line">
             {users.map((u) => {
               const status = u.studentStatus || u.student_status;
               const busy = actionLoadingId === u.id;
@@ -659,50 +669,50 @@ function VerificationQueue({
               // อยู่ในรายชื่อ → ป้ายบอกผลเทียบชื่อ (roster-name.ts) · ไม่ตรง = แค่เตือน คนเปลี่ยนชื่อได้ แอดมินตัดสินเอง
               const rosterStatusLine = `สถานะในรายชื่อ: ${u.rosterStatusText ?? 'กำลังเรียน'}`;
               const officialLine = u.rosterName ? `ชื่อในรายชื่อทางการ: ${u.rosterName}\n` : '';
-              const nameBadge: Record<string, { text: string; cls: string; hint: string }> = {
-                match: { text: '✓ ชื่อตรงรายชื่อ', cls: 'border-emerald-200 bg-emerald-50 text-emerald-700', hint: '' },
+              const nameBadge: Record<string, { text: string; tone: BadgeTone; hint: string }> = {
+                match: { text: 'ชื่อตรงรายชื่อ', tone: 'success', hint: '' },
                 surname_diff: {
-                  text: '⚠ นามสกุลต่างจากรายชื่อ',
-                  cls: 'border-amber-200 bg-amber-50 text-amber-800',
+                  text: 'นามสกุลต่างจากรายชื่อ',
+                  tone: 'warning',
                   hint: 'ชื่อตรงแต่นามสกุลต่าง — อาจเปลี่ยนนามสกุล (เช่น หลังแต่งงาน)\n',
                 },
                 first_diff: {
-                  text: '⚠ ชื่อต่างจากรายชื่อ',
-                  cls: 'border-amber-200 bg-amber-50 text-amber-800',
+                  text: 'ชื่อต่างจากรายชื่อ',
+                  tone: 'warning',
                   hint: 'นามสกุลตรงแต่ชื่อต่าง — อาจเปลี่ยนชื่อ\n',
                 },
                 mismatch: {
-                  text: '⚠ ชื่อไม่ตรงรายชื่อ',
-                  cls: 'border-orange-300 bg-orange-50 text-orange-700',
+                  text: 'ชื่อไม่ตรงรายชื่อ',
+                  tone: 'danger',
                   hint: 'ชื่อและนามสกุลไม่ตรงกับรหัสนี้ — ตรวจสอบก่อนอนุมัติ\n',
                 },
               };
               const matched = u.inRoster && u.rosterNameMatch ? nameBadge[u.rosterNameMatch] : null;
-              const roster = matched
-                ? { text: matched.text, cls: matched.cls, title: `${matched.hint}${officialLine}${rosterStatusLine}` }
+              const roster: { text: string; tone: BadgeTone; title: string } = matched
+                ? { text: matched.text, tone: matched.tone, title: `${matched.hint}${officialLine}${rosterStatusLine}` }
                 : u.inRoster
                 ? {
-                    text: '✓ อยู่ในรายชื่อทางการ',
-                    cls: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+                    text: 'อยู่ในรายชื่อทางการ',
+                    tone: 'success',
                     // รายชื่อนำเข้าก่อนเริ่มเก็บชื่อ (หรืออ่านชื่อจาก PDF ไม่ได้) → เทียบชื่อไม่ได้
                     title: `${rosterStatusLine}\nยังไม่มีชื่อในรายชื่อ — นำเข้า PDF ปีนี้ใหม่เพื่อเทียบชื่อ`,
                   }
                 : u.rosterNotFound
                   ? {
-                      text: '⚠ ไม่พบในรายชื่อทางการ',
-                      cls: 'border-rose-200 bg-rose-50 text-rose-700',
+                      text: 'ไม่พบในรายชื่อทางการ',
+                      tone: 'danger',
                       title: 'ปีเข้าของรุ่นนี้นำเข้ารายชื่อแล้ว แต่ไม่พบรหัสนี้ — ตรวจให้แน่ใจว่าเป็นนักศึกษาสาขานี้จริง',
                     }
                   : {
-                      text: '– ยังไม่มีรายชื่อปีนี้',
-                      cls: 'border-slate-200 bg-white text-slate-400',
+                      text: 'ยังไม่มีรายชื่อปีนี้',
+                      tone: 'neutral',
                       title: 'ยังไม่ได้นำเข้ารายชื่อทางการของปีเข้านี้ (เมนู "นำเข้ารายชื่อนักศึกษา")',
                     };
               const genProvince = [u.generation ?? 'ยังไม่ระบุรุ่น', u.province].filter(Boolean).join(' · ');
               return (
                 <li
                   key={u.id}
-                  className={`grid grid-cols-1 gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-slate-50/80 lg:items-center ${QUEUE_COLS}`}
+                  className={`grid grid-cols-1 gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-surface-2 sm:px-5 @4xl:items-center ${QUEUE_COLS}`}
                 >
                   {/* ผู้สมัคร: ชื่อ + อีเมล */}
                   <div className="flex min-w-0 items-center gap-3">
@@ -710,14 +720,14 @@ function VerificationQueue({
                     <img
                       src={u.avatarUrl || DEFAULT_AVATAR}
                       alt=""
-                      className="h-10 w-10 shrink-0 rounded-xl border border-white object-cover shadow-xs"
+                      className="h-10 w-10 shrink-0 rounded-full bg-surface-2 object-cover"
                     />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-slate-900">{u.name}</p>
-                      <p className="truncate text-[11px] text-slate-400" title={u.email}>{u.email}</p>
+                      <p className="text-sm font-medium text-fg">{u.name}</p>
+                      <p className="truncate text-xs text-fg-muted" title={u.email}>{u.email}</p>
                       {/* ชื่อไม่ตรงรายชื่อ → โชว์ชื่อทางการให้เห็นเลยโดยไม่ต้องชี้ (จอมือถือไม่มี tooltip) */}
                       {u.rosterName && u.rosterNameMatch && u.rosterNameMatch !== 'match' && (
-                        <p className="truncate text-[11px] font-semibold text-amber-700" title={u.rosterName}>
+                        <p className="text-xs font-medium text-warning-fg" title={u.rosterName}>
                           ทางการ: {u.rosterName}
                         </p>
                       )}
@@ -725,50 +735,50 @@ function VerificationQueue({
                   </div>
 
                   {/* สถานะ + รายชื่อทางการ: ป้ายกว้างเท่ากัน ซ้อน 2 บรรทัด */}
-                  <div className="flex flex-wrap gap-1 pl-[52px] lg:flex-col lg:flex-nowrap lg:pl-0">
-                    <span
-                      className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold lg:w-[8.75rem] ${
-                        status === 'alumni'
-                          ? 'border-amber-200 bg-amber-50 text-amber-800'
-                          : 'border-teal-200 bg-teal-50 text-teal-800'
-                      }`}
-                    >
+                  <div className="flex flex-wrap gap-1 pl-[52px] @4xl:flex-col @4xl:flex-nowrap @4xl:pl-0">
+                    <Badge className="whitespace-nowrap @4xl:w-40">
                       {status === 'alumni' ? 'ศิษย์เก่า' : 'นักศึกษาปัจจุบัน'}
-                    </span>
-                    <span title={roster.title} className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold lg:w-[8.75rem] ${roster.cls}`}>
+                    </Badge>
+                    <Badge tone={roster.tone} title={roster.title} className="whitespace-nowrap @4xl:w-40">
+                      {/* ไอคอนคู่สี (ไม่สื่อด้วยสีอย่างเดียว) แทนสัญลักษณ์ติ๊ก/เตือนที่เคยพิมพ์ในข้อความ */}
+                      {roster.tone === 'success' ? (
+                        <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden />
+                      ) : roster.tone !== 'neutral' ? (
+                        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
+                      ) : null}
                       {roster.text}
-                    </span>
+                    </Badge>
                   </div>
 
                   {/* รหัส / รุ่น · จังหวัด */}
-                  <div className="flex min-w-0 items-center gap-1.5 pl-[52px] text-xs lg:block lg:pl-0">
-                    <GraduationCap className="h-3.5 w-3.5 shrink-0 text-slate-400 lg:hidden" />
-                    <p className="font-semibold tabular-nums text-slate-800">{u.studentId || u.student_id || 'ไม่ระบุรหัส'}</p>
-                    <p className="truncate text-slate-500 lg:text-[11px] lg:text-slate-400" title={genProvince}>
-                      <span className="lg:hidden">· </span>
+                  <div className="flex min-w-0 items-center gap-1.5 pl-[52px] text-sm @4xl:block @4xl:pl-0">
+                    <GraduationCap className="h-3.5 w-3.5 shrink-0 text-fg-muted @4xl:hidden" aria-hidden />
+                    <p className="font-medium tabular-nums text-fg">{u.studentId || u.student_id || 'ไม่ระบุรหัส'}</p>
+                    <p className="truncate text-fg-muted @4xl:text-xs" title={genProvince}>
+                      <span className="@4xl:hidden">· </span>
                       {genProvince}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-1.5 whitespace-nowrap pl-[52px] text-xs text-slate-500 lg:pl-0">
-                    <CalendarDays className="h-3.5 w-3.5 shrink-0 text-slate-400 lg:hidden" />
-                    <span className="lg:hidden">สมัครเมื่อ</span> {formatThaiDate(u.createdAt || u.created_at)}
+                  <div className="flex items-center gap-1.5 whitespace-nowrap pl-[52px] text-sm text-fg-muted @4xl:pl-0">
+                    <CalendarDays className="h-3.5 w-3.5 shrink-0 @4xl:hidden" aria-hidden />
+                    <span className="@4xl:hidden">สมัครเมื่อ</span> {formatThaiDate(u.createdAt || u.created_at)}
                   </div>
 
-                  <div className="flex gap-1.5 pl-[52px] lg:justify-end lg:pl-0">
+                  <div className="flex gap-1.5 pl-[52px] @4xl:justify-end @4xl:pl-0">
                     <button
                       disabled={busy}
                       onClick={() => onDecide(u, 'approved')}
-                      className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-xs transition-all hover:bg-emerald-700 active:scale-95 disabled:opacity-50 cursor-pointer"
+                      className={buttonClass('primary', 'sm', 'whitespace-nowrap cursor-pointer')}
                     >
-                      {busy ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} อนุมัติ
+                      {busy ? <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />} อนุมัติ
                     </button>
                     <button
                       disabled={busy}
                       onClick={() => onDecide(u, 'rejected')}
-                      className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-bold text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
+                      className={buttonClass('danger', 'sm', 'whitespace-nowrap cursor-pointer')}
                     >
-                      <XCircle className="h-3.5 w-3.5" /> ปฏิเสธ
+                      <XCircle className="h-3.5 w-3.5" aria-hidden /> ปฏิเสธ
                     </button>
                   </div>
                 </li>
@@ -777,6 +787,6 @@ function VerificationQueue({
           </ul>
         </div>
       )}
-    </section>
+    </Card>
   );
 }

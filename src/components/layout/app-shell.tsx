@@ -30,6 +30,8 @@ import {
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { ResearchTracker } from './research-tracker';
+import { ThemeToggle } from '@/components/ui/theme-toggle';
+import { IconTile, type TileTone } from '@/components/ui/primitives';
 import { AvatarRequiredGate } from '@/modules/profile/components/avatar-required-gate';
 import {
   USER_POINTS_UPDATED_EVENT,
@@ -39,22 +41,26 @@ import {
   type AppNotification,
 } from '@/lib/events';
 
-// ไอคอน/สีของการแจ้งเตือนแยกตาม type จริงจาก DB (admin_pending, batchmate_pending, user_approved,
-// system) รวมถึง type ที่ใช้เฉพาะฝั่ง client สำหรับ event จำลอง (birthday, poll, comment, general)
-const NOTIF_ICON_MAP: Record<string, { icon: any; bg: string; color: string }> = {
-  birthday: { icon: PartyPopper, bg: 'bg-pink-100', color: 'text-pink-600' },
-  poll: { icon: Sparkles, bg: 'bg-purple-100', color: 'text-purple-600' },
-  verify: { icon: CheckCheck, bg: 'bg-emerald-500/10', color: 'text-emerald-600' },
-  user_approved: { icon: CheckCheck, bg: 'bg-emerald-500/10', color: 'text-emerald-600' },
-  admin_pending: { icon: Shield, bg: 'bg-amber-100', color: 'text-amber-600' },
-  batchmate_pending: { icon: User, bg: 'bg-indigo-100', color: 'text-indigo-600' },
-  system: { icon: Bell, bg: 'bg-slate-100', color: 'text-slate-600' },
-  comment: { icon: MessageSquare, bg: 'bg-sky-100', color: 'text-sky-600' },
-  comment_reply: { icon: MessageSquare, bg: 'bg-indigo-100', color: 'text-indigo-600' },
-  shop_star: { icon: Star, bg: 'bg-amber-100', color: 'text-amber-600' },
-  shop_title: { icon: Award, bg: 'bg-purple-100', color: 'text-purple-600' },
-  shop_sticker: { icon: PartyPopper, bg: 'bg-pink-100', color: 'text-pink-600' },
-  general: { icon: MessageSquare, bg: 'bg-slate-100', color: 'text-slate-600' },
+// ไอคอน/สีของการแจ้งเตือนแยกตาม type จริงจาก DB (ms_notification_types) รวมถึง type ที่ใช้เฉพาะฝั่ง client
+// แต่ละหมวดมีสีกล่องไอคอนประจำตัว (มองปราดเดียวรู้ว่าเรื่องอะไร) — ข้อความหัวเรื่องยังบอกเรื่องเสมอ ไม่พึ่งสีอย่างเดียว
+const NOTIF_ICON_MAP: Record<string, { icon: any; tone: TileTone }> = {
+  birthday: { icon: PartyPopper, tone: 'pink' },
+  poll: { icon: Sparkles, tone: 'brand' },
+  verify: { icon: CheckCheck, tone: 'emerald' },
+  user_approved: { icon: CheckCheck, tone: 'emerald' },
+  admin_pending: { icon: Shield, tone: 'amber' },
+  batchmate_pending: { icon: User, tone: 'amber' },
+  batchmate_post: { icon: MessageSquare, tone: 'blue' },
+  system: { icon: Bell, tone: 'cyan' },
+  comment: { icon: MessageSquare, tone: 'blue' },
+  comment_reply: { icon: MessageSquare, tone: 'blue' },
+  photo_tag: { icon: ImageIcon, tone: 'cyan' },
+  photo_tag_accepted: { icon: ImageIcon, tone: 'emerald' },
+  weekly_top_post: { icon: Award, tone: 'amber' },
+  shop_star: { icon: Star, tone: 'amber' },
+  shop_title: { icon: Award, tone: 'pink' },
+  shop_sticker: { icon: PartyPopper, tone: 'pink' },
+  general: { icon: MessageSquare, tone: 'brand' },
 };
 const DEFAULT_NOTIF_ICON = NOTIF_ICON_MAP.general;
 
@@ -115,30 +121,28 @@ function NavSection({
   items,
   pathname,
   collapsed,
+  onNavigate,
 }: {
   title: string;
   items: NavItem[];
   pathname: string | null;
   collapsed: boolean;
+  onNavigate?: () => void;
 }) {
   const activeIndex = items.findIndex((item) => item.href === pathname);
 
   return (
     <div>
-      {!collapsed && (
-        <p className="px-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">{title}</p>
-      )}
+      {!collapsed && <p className="mb-1.5 px-3 text-xs font-medium text-fg-subtle">{title}</p>}
       <div className="relative flex flex-col gap-1">
-        {/* Active Tab Sliding Background Pill Animation */}
+        {/* แถบไล่สีของเมนูที่เลือก — เลื่อนไปหาเมนูใหม่ตอนเปลี่ยนหน้า (สูง 40px + ช่องไฟ 4px = 44px ต่อแถว) */}
         {activeIndex !== -1 && (
-          <div
-            className="absolute left-0 right-0 h-10 rounded-xl gradient-primary shadow-blue-glow transition-transform duration-300 cubic-bezier(0.34,1.56,0.64,1) -z-0 pointer-events-none"
-            style={{
-              transform: `translateY(${activeIndex * 44}px)`,
-            }}
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 h-10 rounded-xl bg-brand shadow-glow-sm transition-transform duration-300 ease-[cubic-bezier(0.34,1.4,0.64,1)]"
+            style={{ transform: `translateY(${activeIndex * 44}px)` }}
           />
         )}
-
         {items.map((item) => {
           const isActive = pathname === item.href;
           const Icon = item.icon;
@@ -146,15 +150,20 @@ function NavSection({
             <Link
               key={item.href}
               href={item.href}
+              onClick={onNavigate}
+              aria-current={isActive ? 'page' : undefined}
               title={collapsed ? item.label : undefined}
-              className={`group relative z-10 flex h-10 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${
+              className={`group relative z-10 flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition-colors ${
                 isActive
-                  ? 'text-white'
-                  : 'text-muted-foreground hover:bg-primary-light/60 hover:text-primary'
+                  ? 'font-semibold text-on-primary'
+                  : 'font-medium text-fg-muted hover:bg-primary-soft hover:text-primary-soft-fg'
               } ${collapsed ? 'justify-center px-0' : ''}`}
             >
-              <Icon className={`h-[18px] w-[18px] shrink-0 transition-transform ${isActive ? 'scale-110' : 'group-hover:scale-110'}`} />
-              {!collapsed && <span>{item.label}</span>}
+              <Icon
+                className={`h-[18px] w-[18px] shrink-0 transition-transform duration-200 ${isActive ? '' : 'group-hover:scale-110'}`}
+                aria-hidden
+              />
+              {!collapsed && <span className="truncate">{item.label}</span>}
             </Link>
           );
         })}
@@ -241,6 +250,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       const added = customEvent.detail?.pointsAdded ?? 1;
 
       setCurrentUser((prev: any) => {
+        // ยังโหลดโปรไฟล์ไม่เสร็จ (หรือไม่ได้ล็อกอิน) แต่มีหน้าส่งแต้มมาก่อน เช่น แต้มเข้าใช้รายวันตอนเปิดหน้า
+        // → ข้ามการบวกชั่วคราว รอค่าจริงจาก fetchUserProfile ด้านล่าง (เดิมอ่าน prev.points ตอน prev เป็น null แล้วพัง)
+        if (!prev) return prev;
         const newPoints = (prev.points ?? 0) + added;
         // เลเวลคิดจากแต้มสะสม (ดึงค่าจริงจาก DB ด้านล่าง) — ระหว่างรอ ห้ามให้เลเวลลดตอนใช้แต้ม
         return {
@@ -369,108 +381,224 @@ export function AppShell({ children }: { children: ReactNode }) {
         setAvatarOpen(false);
       }
     }
+    // Esc ปิดแจ้งเตือน / เมนูผู้ใช้ / ลิ้นชักเมนูมือถือ (เดิมปิดได้แค่แตะข้างนอก)
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      setNotifOpen(false);
+      setAvatarOpen(false);
+      setMobileOpen(false);
+    }
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
-  const sidebarWidth = collapsed ? 'lg:w-[72px]' : 'lg:w-[250px]';
-  const contentOffset = collapsed ? 'lg:pl-[88px]' : 'lg:pl-[266px]';
+  // มือถือเปิดเมนูข้างเต็มเสมอ (สถานะย่อใช้กับจอกว้างเท่านั้น)
+  const navCollapsed = collapsed && !mobileOpen;
+  // แถบเมนูลอยห่างขอบ 12px: ระยะเนื้อหา = 12 + ความกว้างแถบ + 12
+  const contentOffset = collapsed ? 'lg:pl-[100px]' : 'lg:pl-[280px]';
+  const closeMobileNav = () => setMobileOpen(false);
+
+  async function toggleMentorship(e: React.MouseEvent) {
+    e.stopPropagation();
+    const next = !currentUser.is_available_for_mentorship;
+    setCurrentUser((prev: any) => ({ ...prev, is_available_for_mentorship: next }));
+    await fetch('/api/user/profile', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ isAvailableForMentorship: next, userId: currentUser.id }),
+    }).catch(() => {});
+  }
+
+  const avatarNode = (size: string, extra = '') =>
+    currentUser?.avatar_url ? (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={currentUser.avatar_url} alt="" className={`${size} shrink-0 aspect-square rounded-full object-cover ${extra}`} />
+    ) : (
+      <div className={`${size} flex shrink-0 aspect-square items-center justify-center rounded-full bg-surface-2 text-xs font-medium text-fg-muted ${extra}`}>
+        {currentUser?.name?.substring(0, 2) || 'CS'}
+      </div>
+    );
+
+  // โลโก้: กล่องไล่สี + ชื่อ "CSMJU" ตามด้วย "Connect" ตัวไล่สี (แบบโลโก้เว็บอ้างอิง)
+  // nameSize: แถบบนมือถือจอแคบ (320px) ใช้ตัวเล็กลง ไม่งั้นชื่อเว็บชนกระดิ่งแจ้งเตือน
+  const brandMark = (tile: string, showName: boolean, nameSize = 'text-lg') => (
+    <>
+      <span className={`flex shrink-0 items-center justify-center bg-brand text-on-primary shadow-glow-sm ${tile}`}>
+        <GraduationCap className="h-5 w-5" aria-hidden />
+      </span>
+      {showName && (
+        <span className={`whitespace-nowrap font-bold tracking-tight text-fg ${nameSize}`}>
+          CSMJU<span className="text-gradient">Connect</span>
+        </span>
+      )}
+    </>
+  );
+
+  // เมนูของผู้ใช้ — ใช้ทั้งแบบกางในแถบข้าง และแบบลอยตอนย่อแถบ
+  const userMenu = currentUser && (
+    <div className="space-y-1 text-sm">
+      <div className="flex items-center justify-between gap-3 rounded-control px-3 py-2">
+        <span id="mentorship-label" className="flex items-center gap-2 text-fg">
+          <MessageCircle className="h-4 w-4 text-fg-muted" aria-hidden />
+          ยินดีให้คำแนะนำรุ่นน้อง
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={Boolean(currentUser.is_available_for_mentorship)}
+          aria-labelledby="mentorship-label"
+          onClick={toggleMentorship}
+          className={`relative inline-flex h-6 w-10 shrink-0 cursor-pointer items-center rounded-full border transition-colors before:absolute before:-inset-2.5 before:content-[''] ${
+            currentUser.is_available_for_mentorship ? 'border-primary bg-primary' : 'border-control bg-surface-2'
+          }`}
+        >
+          <span
+            className={`inline-block h-4 w-4 transform rounded-full shadow-card transition-transform ${
+              currentUser.is_available_for_mentorship ? 'translate-x-5 bg-on-primary' : 'translate-x-1 bg-fg-muted'
+            }`}
+          />
+        </button>
+      </div>
+
+      <Link href="/profile" onClick={() => { setAvatarOpen(false); closeMobileNav(); }} className="flex items-center gap-2.5 rounded-control px-3 py-2 text-fg transition-colors hover:bg-surface-2">
+        <User className="h-4 w-4 text-fg-muted" aria-hidden />
+        โปรไฟล์ของฉัน
+      </Link>
+      <Link href="/hall-of-fame" onClick={() => { setAvatarOpen(false); closeMobileNav(); }} className="flex items-center gap-2.5 rounded-control px-3 py-2 text-fg transition-colors hover:bg-surface-2">
+        <Award className="h-4 w-4 text-fg-muted" aria-hidden />
+        แต้ม & รางวัลศิษย์เก่า
+      </Link>
+      {isAdmin && (
+        <Link href="/admin" onClick={() => { setAvatarOpen(false); closeMobileNav(); }} className="flex items-center gap-2.5 rounded-control px-3 py-2 text-fg transition-colors hover:bg-surface-2">
+          <Shield className="h-4 w-4 text-fg-muted" aria-hidden />
+          จัดการระบบ Admin
+        </Link>
+      )}
+
+      <div className="px-3 pb-1 pt-2">
+        <p className="mb-1.5 text-xs font-medium text-fg-muted">ธีม</p>
+        <ThemeToggle />
+      </div>
+
+      <div className="border-t border-line pt-1">
+        <button
+          onClick={() => {
+            setAvatarOpen(false);
+            handleLogout();
+          }}
+          className="flex w-full items-center gap-2.5 rounded-control px-3 py-2 text-danger-fg transition-colors hover:bg-danger-soft"
+        >
+          <LogOut className="h-4 w-4" aria-hidden />
+          ออกจากระบบ
+        </button>
+      </div>
+    </div>
+  );
+
+  // เมนูของหน้าปัจจุบัน (รวมหน้าย่อย เช่น /profile/12, /hall-of-fame/results) — ใช้แสดงชื่อหน้าบนแถบบนมือถือ
+  const currentNav = [...MAIN_NAV, ...ACCOUNT_NAV].find(
+    (item) => pathname === item.href || Boolean(pathname?.startsWith(`${item.href}/`)),
+  );
+  const showPageTitle = Boolean(currentNav) && pathname !== '/feed';
+
+  const BOTTOM_NAV = [
+    { href: '/feed', label: 'วอลล์', icon: Sparkles },
+    { href: '/search', label: 'หนังสือรุ่น', icon: BookOpen },
+    { href: '/shop', label: 'ละลายแต้ม', icon: Coins },
+    { href: '/hall-of-fame', label: 'ดีเด่น', icon: Star },
+  ];
+  const inBottomNav = BOTTOM_NAV.some((item) => item.href === pathname);
 
   return (
-    <div className="relative min-h-screen bg-background">
+    // ไม่ใส่พื้นทึบที่กล่องนี้ — ให้แสงออโรร่าของ body (globals.css) ส่องผ่านได้
+    <div className="relative min-h-screen">
       {/* บันทึก "เข้าใช้ระบบ" เพื่อการวิจัย + ประกาศการใช้ข้อมูล (ครั้งเดียวจนกว่าจะกดรับทราบ) */}
       <ResearchTracker />
       {/* บังคับอัปโหลดรูปตัวเอง — บัญชีที่ยังไม่มีรูปที่อัปโหลดเองใช้งานต่อไม่ได้จนกว่าจะอัปโหลด (src/lib/avatar-policy.ts) */}
       {currentUser && <AvatarRequiredGate avatarUrl={currentUser.avatar_url} onLogout={handleLogout} />}
-      {/* Decorative background gradients */}
-      <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
-        <div className="decor-blob-primary fixed right-10 top-20 h-80 w-80 opacity-40" />
-        <div className="decor-blob-secondary fixed -bottom-10 left-10 h-72 w-72 opacity-30" />
-        <div className="decor-dot-pattern absolute inset-0 opacity-[0.35]" />
-      </div>
 
-      {/* ─── Mobile Sticky Top Bar (Hidden on desktop) ─── */}
-      <header className="sticky top-0 z-30 flex items-center justify-between px-4 py-2.5 bg-card/90 backdrop-blur-xl border-b border-border/70 lg:hidden shadow-2xs">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl gradient-primary text-white shadow-blue-glow">
-            <GraduationCap className="h-5 w-5" />
-          </div>
-          <div>
-            <span className="text-base font-black text-gradient-primary">CSMJUConnect</span>
-          </div>
+      {/* ─── แถบบนมือถือ (สูง 56px + เส้นขอบ 1px — หน้าฟีดใช้ top-[57px] อ้างอิงความสูงนี้) ─── */}
+      <header className="glass sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line px-2 lg:hidden">
+        <div className="flex min-w-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            aria-label="เปิดเมนู"
+            aria-expanded={mobileOpen}
+            className="flex h-10 w-10 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg"
+          >
+            <Menu className="h-5 w-5" aria-hidden />
+          </button>
+          <Link href="/feed" className="flex min-w-0 items-center gap-1.5 min-[360px]:gap-2" aria-label={showPageTitle ? 'CSMJUConnect หน้าแรก' : undefined}>
+            {brandMark('h-8 w-8 rounded-[10px] [&>svg]:h-[18px] [&>svg]:w-[18px]', !showPageTitle, 'text-base min-[360px]:text-lg')}
+          </Link>
+          {/* หน้าอื่นนอกจากฟีด: แถบบนบอกชื่อหน้าแทนชื่อเว็บ (มือถือไม่มีเมนูข้างให้เห็นว่าอยู่หน้าไหน — ชื่อหน้าในเนื้อหาถูกเอาออกแล้ว) */}
+          {showPageTitle && (
+            <span className="ml-1 truncate text-lg font-bold text-fg" aria-hidden>
+              {currentNav!.label}
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-2" ref={notifBtnMobileRef}>
-          {/* Notification Button (Mobile embedded) */}
+        <div className="flex shrink-0 items-center gap-1.5 pr-1" ref={notifBtnMobileRef}>
           <button
             onClick={() => setNotifOpen((v) => !v)}
-            className={`relative flex h-9 w-9 items-center justify-center rounded-full border border-border/80 bg-card text-muted-foreground transition-all active:scale-95 ${
-              notifOpen ? 'bg-card text-primary ring-2 ring-primary/20' : ''
+            aria-label={`การแจ้งเตือน${unreadNotifCount > 0 ? ` ${unreadNotifCount} รายการใหม่` : ''}`}
+            aria-expanded={notifOpen}
+            className={`relative flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
+              notifOpen ? 'bg-surface-2 text-fg' : 'text-fg-muted hover:bg-surface-2 hover:text-fg'
             }`}
-            title={`การแจ้งเตือน ${unreadNotifCount > 0 ? `(${unreadNotifCount} ใหม่)` : ''}`}
           >
-            <Bell className="h-4.5 w-4.5" />
+            <Bell className="h-5 w-5" aria-hidden />
             {unreadNotifCount > 0 && (
-              <span className="gradient-primary absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white shadow-xs animate-pulse">
+              <span className="absolute right-1 top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-xs font-medium leading-none text-white tabular-nums">
                 {unreadNotifCount}
               </span>
             )}
           </button>
 
-          {/* User points badge in mobile header */}
-          {currentUser ? (
+          {/* ระหว่างเช็กการเข้าสู่ระบบ: ช่องว่างขนาดเท่าป้ายแต้ม — เดิมโชว์ "เข้าสู่ระบบ" แวบหนึ่งทั้งที่ล็อกอินอยู่ */}
+          {authLoading && !currentUser ? (
+            <span className="block h-9 w-12 animate-pulse rounded-full bg-line min-[360px]:w-16" aria-hidden />
+          ) : currentUser ? (
             <Link
               href="/profile"
-              className="flex items-center gap-1.5 rounded-full bg-primary-light/80 border border-primary/20 px-2.5 py-1 text-xs font-bold text-primary active:scale-95"
+              className="flex min-h-9 items-center gap-1 rounded-full bg-primary-soft px-2.5 text-sm font-semibold text-primary-soft-fg tabular-nums min-[360px]:px-3"
+              aria-label={`แต้มของฉัน ${currentUser.points ?? 0} แต้ม`}
             >
-              <Coins className="h-3.5 w-3.5 text-amber-500" aria-hidden />
-              <span>{currentUser.points ?? 0}p</span>
+              {/* จอ < 360px ซ่อนไอคอนเหรียญ ให้ชื่อเว็บไม่ชิดป้ายแจ้งเตือน (ยังมีชื่อปุ่ม "แต้มของฉัน" สำหรับโปรแกรมอ่านจอ) */}
+              <Coins className="hidden h-4 w-4 min-[360px]:block" aria-hidden />
+              <span>{currentUser.points ?? 0}</span>
             </Link>
           ) : (
-            <Link
-              href="/login"
-              className="flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-bold text-white active:scale-95 shadow-xs"
-            >
-              <LogIn className="h-3.5 w-3.5" />
+            <Link href="/login" className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-brand px-3.5 text-sm font-semibold text-on-primary shadow-glow-sm">
+              <LogIn className="h-4 w-4" aria-hidden />
               <span>เข้าสู่ระบบ</span>
             </Link>
           )}
         </div>
       </header>
 
-      {/* Desktop Top-Right Floating Notification Button (Desktop only) */}
-      <div className="hidden lg:block fixed top-4 right-6 z-40" ref={notifBtnDesktopRef}>
-        <button
-          onClick={() => {
-            setNotifOpen((v) => !v);
-            setAvatarOpen(false);
-          }}
-          className={`relative flex h-11 w-11 items-center justify-center rounded-full border border-border/80 bg-card/90 backdrop-blur-xl shadow-hero text-muted-foreground transition-all hover:bg-card hover:text-primary hover:scale-105 active:scale-95 ${
-            notifOpen ? 'bg-card text-primary ring-2 ring-primary/20' : ''
-          }`}
-          title={`การแจ้งเตือน ${unreadNotifCount > 0 ? `(${unreadNotifCount} ใหม่)` : ''}`}
-        >
-          <Bell className="h-5 w-5" />
-          {unreadNotifCount > 0 && (
-            <span className="gradient-primary absolute -right-0.5 -top-0.5 flex h-4.5 w-4.5 items-center justify-center rounded-full text-[10px] font-bold text-white shadow-xs animate-pulse">
-              {unreadNotifCount}
-            </span>
-          )}
-        </button>
-      </div>
-
-      {/* Notification Dropdown Popover */}
+      {/* รายการแจ้งเตือน */}
       {notifOpen && (
         <div
           ref={notifPopoverRef}
           onClick={(e) => e.stopPropagation()}
-          className="animate-popover-down fixed left-3 right-3 sm:left-auto sm:right-6 top-14 sm:top-16 z-50 sm:w-96 overflow-hidden rounded-2xl border border-border bg-card shadow-hero"
+          role="dialog"
+          aria-label="การแจ้งเตือน"
+          className={`animate-popover-down fixed left-3 right-3 top-16 z-50 overflow-hidden rounded-2xl border border-line bg-surface shadow-pop sm:left-auto sm:right-6 sm:w-96 lg:right-auto lg:top-3 ${
+            collapsed ? 'lg:left-[100px]' : 'lg:left-[280px]'
+          }`}
         >
-          <div className="flex items-center justify-between border-b border-border px-4 py-3 bg-card">
+          <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
             <div className="flex items-center gap-2">
-              <span className="font-bold text-sm text-foreground">การแจ้งเตือน</span>
+              <span className="text-base font-semibold text-fg">การแจ้งเตือน</span>
               {unreadNotifCount > 0 && (
-                <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-bold text-primary">
+                <span className="rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-on-primary tabular-nums">
                   {unreadNotifCount} ใหม่
                 </span>
               )}
@@ -478,71 +606,48 @@ export function AppShell({ children }: { children: ReactNode }) {
             {unreadNotifCount > 0 && (
               <button
                 onClick={handleMarkAllAsRead}
-                className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
+                className="flex items-center gap-1 text-sm font-medium text-link hover:underline"
                 title="ทำเครื่องหมายว่าอ่านแล้วทั้งหมด แล้วล้างออกจากรายการนี้"
               >
-                <CheckCheck className="h-3.5 w-3.5" />
+                <CheckCheck className="h-4 w-4" aria-hidden />
                 ล้างทั้งหมด
               </button>
             )}
           </div>
 
-          <div className="max-h-[340px] overflow-y-auto divide-y divide-border/60 text-xs">
+          <div className="max-h-[min(360px,calc(100dvh-14rem))] divide-y divide-line overflow-y-auto overscroll-contain">
             {visibleNotifications.length === 0 ? (
-              <div className="p-8 text-center text-muted-foreground">
-                <Bell className="mx-auto h-8 w-8 text-slate-300 mb-2" />
+              <div className="p-8 text-center text-sm text-fg-muted">
+                <Bell className="mx-auto mb-2 h-8 w-8" aria-hidden />
                 <p>ยังไม่มีการแจ้งเตือน</p>
               </div>
             ) : (
               visibleNotifications.map((item) => {
-                const isBirthday = item.type === 'birthday';
                 const iconInfo = NOTIF_ICON_MAP[item.type] || DEFAULT_NOTIF_ICON;
-                const NotifIcon = iconInfo.icon;
 
                 return (
                   <div
                     key={item.id}
                     onClick={() => handleMarkAsRead(item.id)}
-                    className={`flex items-start gap-3 p-3.5 transition-colors cursor-pointer ${
-                      item.unread
-                        ? isBirthday
-                          ? 'bg-pink-50/70 hover:bg-pink-100/60'
-                          : 'bg-primary-light/40 hover:bg-primary-light/70'
-                        : 'hover:bg-muted/40'
-                    }`}
+                    className="flex cursor-pointer items-start gap-3 px-4 py-3 transition-colors hover:bg-surface-2"
                   >
-                    <div
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl mt-0.5 shadow-2xs ${iconInfo.bg} ${iconInfo.color}`}
-                    >
-                      <NotifIcon className="h-4 w-4" />
+                    <IconTile icon={iconInfo.icon} tone={iconInfo.tone} size="sm" className="mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <p className={`text-sm text-fg ${item.unread ? 'font-medium' : ''}`}>{item.title}</p>
+                      <p className="mt-0.5 text-sm leading-relaxed text-fg-muted">{item.description}</p>
+                      <span className="mt-1 inline-block text-xs text-fg-muted">{item.time}</span>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <p className={`text-xs ${item.unread ? 'font-bold text-foreground' : 'font-medium text-slate-700'}`}>
-                        {item.title}
-                      </p>
-                      <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{item.description}</p>
-
-                      <span className="text-[11px] text-muted-foreground/80 mt-1 inline-block font-medium">
-                        {item.time}
-                      </span>
-                    </div>
-                    {item.unread && (
-                      <span
-                        className={`h-2 w-2 shrink-0 rounded-full mt-1.5 ${
-                          isBirthday ? 'bg-pink-500' : 'bg-primary'
-                        }`}
-                      />
-                    )}
+                    {item.unread && <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-primary" aria-label="ยังไม่อ่าน" />}
                   </div>
                 );
               })
             )}
           </div>
 
-          <div className="border-t border-border bg-slate-50/50 p-2.5 text-center">
+          <div className="border-t border-line p-2 text-center">
             <button
               onClick={() => setNotifOpen(false)}
-              className="text-xs font-medium text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+              className="min-h-9 rounded-control px-3 text-sm font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
             >
               ปิดหน้าต่าง
             </button>
@@ -550,355 +655,202 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      {/* Mobile drawer backdrop */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden" onClick={() => setMobileOpen(false)} />
-      )}
+      {/* ฉากหลังตอนเปิดเมนูบนมือถือ */}
+      {mobileOpen && <div className="fixed inset-0 z-40 bg-overlay lg:hidden" onClick={closeMobileNav} aria-hidden />}
 
-      {/* Floating Glassmorphism Sidebar */}
+      {/* ─── แถบเมนูข้าง: การ์ดกระจกลอยห่างขอบจอ 12px (แบบเดิม) · มือถือเป็นลิ้นชักลอยเลื่อนออกมา ─── */}
       <aside
-        className={`group/sidebar fixed top-3 bottom-3 left-3 z-40 flex flex-col rounded-3xl border border-border/80 bg-card/85 backdrop-blur-xl shadow-hero transition-all duration-300 ${sidebarWidth} ${
-          collapsed ? 'px-2 py-4' : 'p-4'
-        } ${
-          // แถบเมนูอยู่ห่างขอบ left-3 + มีเงา — เลื่อนออกแค่ 100% จะยังโผล่ขอบขาวที่ซ้ายจอบนมือถือ
-          mobileOpen ? 'translate-x-0' : '-translate-x-[calc(100%+3rem)] lg:translate-x-0'
+        className={`glass group/sidebar fixed bottom-3 left-3 top-3 z-50 flex w-[272px] flex-col rounded-3xl border border-line shadow-pop transition-[translate,width] duration-300 lg:z-40 lg:shadow-card ${
+          collapsed ? 'lg:w-[76px]' : 'lg:w-[256px]'
+        } ${navCollapsed ? 'px-2 py-4' : 'p-4'} ${
+          // ลอยห่างขอบ 12px + มีเงา — เลื่อนออกแค่ 100% จะยังโผล่ขอบที่ซ้ายจอบนมือถือ
+          mobileOpen ? 'translate-x-0' : '-translate-x-[calc(100%+2rem)] lg:translate-x-0'
         }`}
+        aria-label="เมนูหลัก"
       >
         {/* Brand Header */}
-        <div className={`mb-6 flex items-center justify-between ${collapsed ? 'px-0 justify-center' : 'px-1'}`}>
-          <div className={`flex items-center gap-2.5 ${collapsed ? 'justify-center' : ''}`}>
-            <div className="flex h-10 w-10 shrink-0 aspect-square items-center justify-center rounded-2xl gradient-primary text-white shadow-blue-glow">
-              <GraduationCap className="h-5 w-5" />
-            </div>
-            {!collapsed && <span className="text-base font-bold text-gradient-primary">CSMJUConnect</span>}
+        {/* จอกว้าง: กระดิ่งอยู่ในแถบเมนู (ข้างโลโก้ / ใต้โลโก้ตอนย่อ) — เดิมลอยมุมขวาบนแล้วบังการ์ดแรกของทุกหน้าเมื่อไม่มีหัวหน้า */}
+        <div className={`mb-6 flex items-center ${navCollapsed ? 'flex-col gap-3' : 'justify-between gap-1'}`}>
+          {/* ชื่อ CSMJUConnect ต้องเต็มคำ (ผู้ใช้ทักว่าคำขาด) — โลโก้ 36px + กระดิ่ง 36px เหลือที่ให้ชื่อพอดีในแถบกว้าง 256px */}
+          <Link href="/feed" onClick={closeMobileNav} className="flex min-w-0 items-center gap-2">
+            {brandMark(navCollapsed ? 'h-10 w-10 rounded-2xl' : 'h-9 w-9 rounded-xl', !navCollapsed)}
+          </Link>
+          <div className="hidden shrink-0 lg:block" ref={notifBtnDesktopRef}>
+            <button
+              onClick={() => {
+                setNotifOpen((v) => !v);
+                setAvatarOpen(false);
+              }}
+              aria-label={`การแจ้งเตือน${unreadNotifCount > 0 ? ` ${unreadNotifCount} รายการใหม่` : ''}`}
+              aria-expanded={notifOpen}
+              className={`relative flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
+                notifOpen ? 'bg-primary-soft text-primary-soft-fg' : 'text-fg-muted hover:bg-primary-soft hover:text-primary-soft-fg'
+              }`}
+            >
+              <Bell className="h-5 w-5" aria-hidden />
+              {unreadNotifCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-xs font-medium leading-none text-white tabular-nums">
+                  {unreadNotifCount}
+                </span>
+              )}
+            </button>
           </div>
-          <button aria-label="ปิดเมนู" onClick={() => setMobileOpen(false)} className="text-muted-foreground lg:hidden">
-            <X className="h-5 w-5" />
+          <button
+            aria-label="ปิดเมนู"
+            onClick={closeMobileNav}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg lg:hidden"
+          >
+            <X className="h-5 w-5" aria-hidden />
           </button>
         </div>
 
-        {/* Sidebar Nav Sections */}
-        <nav className="flex flex-1 flex-col gap-5 overflow-y-auto pr-0.5">
-          <NavSection title="เมนูหลัก" items={MAIN_NAV} pathname={pathname} collapsed={collapsed} />
-          <NavSection title="บัญชีของฉัน" items={navAccountItems} pathname={pathname} collapsed={collapsed} />
+        <nav className="flex flex-1 flex-col gap-5 overflow-y-auto">
+          <NavSection title="เมนูหลัก" items={MAIN_NAV} pathname={pathname} collapsed={navCollapsed} onNavigate={closeMobileNav} />
+          <NavSection title="บัญชีของฉัน" items={navAccountItems} pathname={pathname} collapsed={navCollapsed} onNavigate={closeMobileNav} />
         </nav>
 
-        {/* User Card with Inline Accordion Expansion */}
+        {/* การ์ดผู้ใช้ไล่สี (แบบเดิม) — กดเพื่อเปิดเมนูผู้ใช้ด้านบนการ์ด (ย่อแถบ = เมนูลอยข้างแถบ) */}
         <div className="relative mt-auto pt-3" ref={avatarRef}>
           {authLoading ? (
-            <div className={`rounded-2xl bg-slate-100/70 border border-slate-200 animate-pulse ${collapsed ? 'h-12 w-12 mx-auto' : 'h-14 w-full'}`} />
+            <div className={`animate-pulse rounded-2xl bg-line ${navCollapsed ? 'mx-auto h-12 w-12' : 'h-16 w-full'}`} />
           ) : currentUser ? (
             <>
-              {/* Collapsed view floating popup */}
-              {avatarOpen && collapsed && (
-                <div className="animate-popover-down fixed left-[84px] bottom-4 z-50 overflow-hidden rounded-2xl border border-border bg-card shadow-hero w-64">
-                  <div className="gradient-primary p-4 text-white">
-                    <div className="flex items-center gap-3">
-                      {currentUser.avatar_url ? (
-                        <img
-                          src={currentUser.avatar_url}
-                          alt={currentUser.name}
-                          className="h-10 w-10 shrink-0 aspect-square rounded-full object-cover ring-2 ring-white/40"
-                        />
-                      ) : (
-                        <div className="flex h-10 w-10 shrink-0 aspect-square items-center justify-center rounded-full bg-white/20 font-bold text-white text-xs backdrop-blur-xs">
-                          {currentUser.name?.substring(0, 2) || 'CS'}
-                        </div>
-                      )}
+              {avatarOpen && (
+                <div
+                  className={`animate-popover-down absolute z-50 rounded-2xl border border-line bg-surface p-2 shadow-pop ${
+                    // จอเตี้ย (มือถือแนวนอน) เมนูยาวเกินพื้นที่เหนือการ์ด → จำกัดสูงแล้วเลื่อนในเมนู ไม่ล้นพ้นขอบจอบน
+                    navCollapsed ? 'bottom-0 left-full ml-5 w-72' : 'bottom-full left-0 right-0 mb-2 max-h-[calc(100dvh-9rem)] overflow-y-auto overscroll-contain'
+                  }`}
+                >
+                  {navCollapsed && (
+                    <div className="mb-1 flex items-center gap-3 border-b border-line px-2 pb-3 pt-1">
+                      {avatarNode('h-10 w-10')}
                       <div className="min-w-0">
-                        <p className="text-sm font-bold truncate">{currentUser.name}</p>
-                        <p className="text-xs text-white/80">{currentUser.generation}</p>
-                        {currentUser.is_available_for_mentorship && (
-                          <span className="inline-flex items-center gap-1 mt-1 rounded-md bg-emerald-400/30 px-2 py-0.5 text-[10px] sm:text-xs font-extrabold text-emerald-100 border border-emerald-300/40">
-                            <MessageCircle className="h-3.5 w-3.5" aria-hidden /> ยินดีให้คำแนะนำ
-                          </span>
-                        )}
+                        <p className="truncate text-sm font-semibold text-fg">{currentUser.name}</p>
+                        <p className="text-xs text-fg-muted">
+                          {currentUser.generation} · {currentUser.points} แต้ม · Lv.{currentUser.level}
+                        </p>
                       </div>
                     </div>
-                    <div className="mt-3 flex items-center justify-between rounded-xl bg-white/15 px-3 py-1.5 text-xs backdrop-blur-xs">
-                      <span className="font-medium">แต้มสะสม</span>
-                      <span className="font-bold">{currentUser.points} แต้ม (Lv.{currentUser.level})</span>
-                    </div>
-                  </div>
-
-                  <div className="p-1.5 divide-y divide-border/50 text-xs">
-                    <div className="py-1 space-y-1">
-                      <div className="flex items-center justify-between rounded-xl px-3 py-2 bg-emerald-50 border border-emerald-200/80 text-emerald-950">
-                        <span className="flex items-center gap-2 text-xs font-bold">
-                          <MessageCircle className="h-4 w-4 text-emerald-600" />
-                          ยินดีให้คำแนะนำ
-                        </span>
-                        <button
-                          type="button"
-                          onClick={async (e) => {
-                            e.stopPropagation();
-                            const next = !currentUser.is_available_for_mentorship;
-                            setCurrentUser((prev: any) => ({ ...prev, is_available_for_mentorship: next }));
-                            await fetch('/api/user/profile', {
-                              method: 'PUT',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ isAvailableForMentorship: next, userId: currentUser.id }),
-                            }).catch(() => {});
-                          }}
-                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                            currentUser.is_available_for_mentorship ? 'bg-emerald-500' : 'bg-slate-300'
-                          }`}
-                        >
-                          <span
-                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-                              currentUser.is_available_for_mentorship ? 'translate-x-4' : 'translate-x-0'
-                            }`}
-                          />
-                        </button>
-                      </div>
-
-                      <Link
-                        href="/profile"
-                        onClick={() => setAvatarOpen(false)}
-                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-foreground transition-colors hover:bg-primary-light hover:text-primary font-medium"
-                      >
-                        <User className="h-4 w-4 text-primary" />
-                        โปรไฟล์ของฉัน
-                      </Link>
-                      <Link
-                        href="/hall-of-fame"
-                        onClick={() => setAvatarOpen(false)}
-                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-foreground transition-colors hover:bg-primary-light hover:text-primary font-medium"
-                      >
-                        <Award className="h-4 w-4 text-amber-500" />
-                        แต้ม & รางวัลศิษย์เก่า
-                      </Link>
-                      {isAdmin && (
-                        <Link
-                          href="/admin"
-                          onClick={() => setAvatarOpen(false)}
-                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-foreground transition-colors hover:bg-primary-light hover:text-primary font-medium"
-                        >
-                          <Shield className="h-4 w-4 text-indigo-500" />
-                          จัดการระบบ Admin
-                        </Link>
-                      )}
-                    </div>
-
-                    <div className="pt-1">
-                      <button
-                        onClick={() => {
-                          setAvatarOpen(false);
-                          handleLogout();
-                        }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-rose-600 transition-colors hover:bg-rose-50 font-medium cursor-pointer"
-                      >
-                        <LogOut className="h-4 w-4" />
-                        ออกจากระบบ
-                      </button>
-                    </div>
-                  </div>
+                  )}
+                  {userMenu}
                 </div>
               )}
 
-              {/* Integrated User Card with Smooth Slide-Up Inline Expansion */}
-              <div className={`gradient-primary overflow-hidden rounded-2xl text-white shadow-blue-glow transition-all duration-300 ${collapsed ? 'p-2' : 'p-3'}`}>
-                <button
-                  onClick={() => {
-                    setAvatarOpen((v) => !v);
-                    setNotifOpen(false);
-                  }}
-                  className="w-full text-left flex items-center gap-2.5 cursor-pointer justify-center"
-                  title={collapsed ? `${currentUser.name} (${currentUser.points} แต้ม)` : undefined}
-                >
-                  {collapsed ? (
-                    <div className="flex flex-col items-center gap-1 mx-auto shrink-0">
-                      {currentUser.avatar_url ? (
-                        <img
-                          src={currentUser.avatar_url}
-                          alt={currentUser.name}
-                          className="h-9 w-9 shrink-0 aspect-square rounded-full object-cover ring-1 ring-white/40"
-                        />
-                      ) : (
-                        <div className="flex h-9 w-9 shrink-0 aspect-square items-center justify-center rounded-full bg-white/25 text-xs font-bold shadow-xs">
-                          {currentUser.name?.substring(0, 2) || 'CS'}
-                        </div>
+              <button
+                onClick={() => {
+                  setAvatarOpen((v) => !v);
+                  setNotifOpen(false);
+                }}
+                aria-expanded={avatarOpen}
+                className={`flex w-full items-center gap-2.5 rounded-2xl bg-brand text-left text-white shadow-glow-sm transition-shadow hover:shadow-glow ${
+                  navCollapsed ? 'justify-center p-1.5' : 'p-2.5'
+                }`}
+                title={navCollapsed ? `${currentUser.name} (${currentUser.points} แต้ม)` : undefined}
+              >
+                <span className="relative shrink-0">
+                  {avatarNode('h-9 w-9', 'ring-2 ring-white/50')}
+                  <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-white" aria-hidden />
+                </span>
+                {!navCollapsed && (
+                  <>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-sm font-semibold">{currentUser.name}</p>
+                        <span className="shrink-0 rounded-full bg-white/20 px-1.5 py-0.5 text-xs font-semibold">Lv.{currentUser.level}</span>
+                      </div>
+                      <p className="truncate text-xs">
+                        {currentUser.generation} · {currentUser.points} แต้ม
+                      </p>
+                      {currentUser.is_available_for_mentorship && (
+                        <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-0.5 text-xs font-medium">
+                          <MessageCircle className="h-3.5 w-3.5" aria-hidden /> ยินดีให้คำแนะนำ
+                        </span>
                       )}
-                      <p className="text-[10px] font-extrabold shrink-0 text-center leading-none mt-0.5">{currentUser.points}p</p>
                     </div>
-                  ) : (
-                    <>
-                      <div className="relative shrink-0">
-                        {currentUser.avatar_url ? (
-                          <img
-                            src={currentUser.avatar_url}
-                            alt={currentUser.name}
-                            className="h-9 w-9 shrink-0 aspect-square rounded-full object-cover ring-2 ring-white/40"
-                          />
-                        ) : (
-                          <div className="flex h-9 w-9 shrink-0 aspect-square items-center justify-center rounded-full bg-white/20 text-xs font-bold shadow-xs ring-2 ring-white/40 backdrop-blur-xs">
-                            {currentUser.name?.substring(0, 2) || 'CS'}
-                          </div>
-                        )}
-                        <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-white" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between">
-                          <p className="text-xs sm:text-sm font-bold truncate">{currentUser.name}</p>
-                          <span className="rounded-full bg-white/25 px-1.5 py-0.5 text-[10px] sm:text-xs font-bold shrink-0">
-                            Lv.{currentUser.level}
-                          </span>
-                        </div>
-                        <p className="text-xs text-white/80 truncate">{currentUser.generation} • {currentUser.points} แต้ม</p>
-                        {currentUser.is_available_for_mentorship && (
-                          <span className="inline-flex items-center gap-1 mt-0.5 rounded-md bg-emerald-400/30 px-1.5 py-0.5 text-[10px] sm:text-xs font-extrabold text-emerald-100 border border-emerald-300/40">
-                            <MessageCircle className="h-3.5 w-3.5" aria-hidden /> ยินดีให้คำแนะนำ
-                          </span>
-                        )}
-                      </div>
-                      <ChevronRight className={`h-4 w-4 text-white/80 shrink-0 transition-transform duration-300 ${avatarOpen ? '-rotate-90' : ''}`} />
-                    </>
-                  )}
-                </button>
-
-                {/* Inline Slide-Up Options inside the SAME Card */}
-                {avatarOpen && !collapsed && (
-                  <div className="mt-3 pt-3 border-t border-white/20 text-xs space-y-1.5 animate-popover-down">
-                    {/* Quick Toggle for Mentorship */}
-                    <div className="flex items-center justify-between rounded-xl px-2.5 py-2 bg-white/15 backdrop-blur-xs text-white my-1">
-                      <span className="flex items-center gap-2 text-xs font-bold">
-                        <MessageCircle className="h-4 w-4 text-emerald-300" />
-                        ยินดีให้คำแนะนำรุ่นน้อง
-                      </span>
-                      <button
-                        type="button"
-                        onClick={async (e) => {
-                          e.stopPropagation();
-                          const next = !currentUser.is_available_for_mentorship;
-                          setCurrentUser((prev: any) => ({ ...prev, is_available_for_mentorship: next }));
-                          await fetch('/api/user/profile', {
-                            method: 'PUT',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ isAvailableForMentorship: next, userId: currentUser.id }),
-                          }).catch(() => {});
-                        }}
-                        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                          currentUser.is_available_for_mentorship ? 'bg-emerald-400' : 'bg-white/30'
-                        }`}
-                      >
-                        <span
-                          className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-                            currentUser.is_available_for_mentorship ? 'translate-x-4' : 'translate-x-0'
-                          }`}
-                        />
-                      </button>
-                    </div>
-
-                    <Link
-                      href="/profile"
-                      onClick={() => setAvatarOpen(false)}
-                      className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-white hover:bg-white/20 transition-colors font-medium"
-                    >
-                      <User className="h-4 w-4 text-white" />
-                      โปรไฟล์ของฉัน
-                    </Link>
-                    <Link
-                      href="/hall-of-fame"
-                      onClick={() => setAvatarOpen(false)}
-                      className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-white hover:bg-white/20 transition-colors font-medium"
-                    >
-                      <Award className="h-4 w-4 text-amber-300" />
-                      แต้ม & รางวัลศิษย์เก่า
-                    </Link>
-                    {isAdmin && (
-                      <Link
-                        href="/admin"
-                        onClick={() => setAvatarOpen(false)}
-                        className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-white hover:bg-white/20 transition-colors font-medium"
-                      >
-                        <Shield className="h-4 w-4 text-indigo-200" />
-                        จัดการระบบ Admin
-                      </Link>
-                    )}
-                    <button
-                      onClick={() => {
-                        setAvatarOpen(false);
-                        handleLogout();
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-rose-200 hover:bg-rose-500/30 transition-colors font-medium cursor-pointer"
-                    >
-                      <LogOut className="h-4 w-4" />
-                      ออกจากระบบ
-                    </button>
-                  </div>
+                    <ChevronRight className={`h-4 w-4 shrink-0 transition-transform ${avatarOpen ? '-rotate-90' : ''}`} aria-hidden />
+                  </>
                 )}
-              </div>
+              </button>
             </>
           ) : (
             <Link
               href="/login"
-              className={`flex items-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white p-3 font-semibold text-xs justify-center hover:opacity-95 transition-all shadow-blue-glow ${
-                collapsed ? 'px-2' : 'px-4'
-              }`}
+              className={`flex min-h-10 items-center justify-center gap-2 rounded-full bg-brand text-sm font-semibold text-on-primary shadow-glow-sm transition-shadow hover:shadow-glow ${navCollapsed ? 'px-2' : 'px-4'}`}
             >
-              <LogIn className="h-4 w-4 shrink-0" />
-              {!collapsed && <span>เข้าสู่ระบบ</span>}
+              <LogIn className="h-4 w-4 shrink-0" aria-hidden />
+              {!navCollapsed && <span>เข้าสู่ระบบ</span>}
             </Link>
           )}
         </div>
 
-        {/* Floating Side-Badge Toggle Button (Desktop only) */}
+        {/* ปุ่มย่อ/ขยายแถบ (จอกว้าง) */}
         <button
           onClick={() => setCollapsed((v) => !v)}
           title={collapsed ? 'ขยายเมนู' : 'ย่อเมนู'}
           aria-label={collapsed ? 'ขยายเมนู' : 'ย่อเมนู'}
-          className={`absolute ${
-            collapsed
-              ? '-right-7 opacity-0 pointer-events-none group-hover/sidebar:opacity-100 group-hover/sidebar:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto'
-              : '-right-4'
-          } top-5 z-50 hidden h-8 w-8 items-center justify-center rounded-full border border-indigo-100 bg-white text-indigo-500 shadow-[0_4px_14px_-2px_rgba(99,102,241,0.25)] ring-4 ring-background transition-[color,background-color,border-color,opacity] duration-200 hover:border-transparent hover:bg-gradient-to-br hover:from-indigo-500 hover:to-purple-500 hover:text-white focus-visible:outline-none focus-visible:ring-indigo-200 lg:flex`}
+          className="absolute -right-3.5 top-7 z-50 hidden h-7 w-7 items-center justify-center rounded-full border border-line bg-surface text-fg-muted shadow-card transition-colors hover:border-primary/40 hover:text-link lg:flex"
         >
-          <ChevronLeft
-            className={`h-4 w-4 transition-transform duration-300 ${collapsed ? 'rotate-180' : ''}`}
-            strokeWidth={2.5}
-          />
+          <ChevronLeft className={`h-4 w-4 transition-transform duration-200 ${collapsed ? 'rotate-180' : ''}`} aria-hidden />
         </button>
       </aside>
 
       {/* Main Content Area */}
       <div
         data-sidebar={collapsed ? 'collapsed' : 'expanded'}
-        className={`group/shell flex min-h-screen flex-col transition-[padding] duration-200 ${contentOffset}`}
+        className={`group/shell flex min-h-[calc(100dvh-3.5rem)] flex-col transition-[padding] duration-200 lg:min-h-screen ${contentOffset}`}
       >
-        <main className="flex-1 px-3.5 py-4 sm:px-6 lg:px-8 pb-24 lg:pb-8">
+        <main className="flex-1 px-3.5 py-4 pb-24 sm:px-6 lg:px-8 lg:py-6 lg:pb-10">
           {/* จำกัดความกว้างและจัดกลางจอ — เปิด/ปิดเมนูข้าง ระยะขอบซ้ายขวายังสมดุล ไม่ยืดไปข้างเดียว */}
           <div className="mx-auto w-full max-w-[1480px]">{children}</div>
         </main>
       </div>
 
-      {/* ─── Modern Glassmorphic Mobile Bottom Navigation Bar (< lg) ─── */}
-      <nav className="fixed bottom-0 left-0 right-0 z-40 flex items-center justify-around border-t border-border/70 bg-card/90 backdrop-blur-xl px-1.5 py-1.5 shadow-hero lg:hidden">
-        {[
-          { href: '/feed', label: 'วอลล์', icon: Sparkles },
-          { href: '/search', label: 'หนังสือรุ่น', icon: BookOpen },
-          { href: '/shop', label: 'ละลายแต้ม', icon: Coins },
-          { href: '/hall-of-fame', label: 'ดีเด่น', icon: Star },
-          { href: '/map', label: 'แผนที่', icon: MapPin },
-          { href: '/gallery', label: 'ภาพเก่า', icon: ImageIcon },
-          { href: '/profile', label: 'โปรไฟล์', icon: User },
-        ].map((item) => {
+      {/* ─── แถบเมนูล่างมือถือ: 4 หน้าหลัก + "เมนู" เปิดลิ้นชักที่มีทุกหน้า (เดิม 7 ปุ่ม ตัวหนังสือ 10px) ─── */}
+      <nav
+        className="glass fixed inset-x-0 bottom-0 z-40 flex border-t border-line pb-[env(safe-area-inset-bottom)] lg:hidden"
+        aria-label="เมนูลัด"
+      >
+        {BOTTOM_NAV.map((item) => {
           const isActive = pathname === item.href;
           const Icon = item.icon;
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1 px-1 transition-all active:scale-90 ${
-                isActive ? 'text-primary font-bold' : 'text-slate-500 hover:text-slate-800 font-medium'
+              aria-current={isActive ? 'page' : undefined}
+              className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs transition-colors ${
+                isActive ? 'font-semibold text-link' : 'text-fg-muted hover:text-fg'
               }`}
             >
-              <div className={`p-1.5 rounded-xl transition-all ${isActive ? 'bg-primary/10 text-primary shadow-2xs' : ''}`}>
-                <Icon className="h-4.5 w-4.5" />
-              </div>
-              <span className="text-[10px] tracking-tight">{item.label}</span>
+              <span
+                className={`flex h-7 w-12 items-center justify-center rounded-full transition-[background-color,box-shadow] ${
+                  isActive ? 'bg-brand text-on-primary shadow-glow-sm' : ''
+                }`}
+              >
+                <Icon className="h-5 w-5" aria-hidden />
+              </span>
+              <span>{item.label}</span>
             </Link>
           );
         })}
+        <button
+          type="button"
+          onClick={() => setMobileOpen(true)}
+          aria-expanded={mobileOpen}
+          className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs transition-colors ${
+            !inBottomNav ? 'font-semibold text-link' : 'text-fg-muted hover:text-fg'
+          }`}
+        >
+          <span
+            className={`flex h-7 w-12 items-center justify-center rounded-full transition-[background-color,box-shadow] ${
+              !inBottomNav ? 'bg-brand text-on-primary shadow-glow-sm' : ''
+            }`}
+          >
+            <Menu className="h-5 w-5" aria-hidden />
+          </span>
+          <span>เมนู</span>
+        </button>
       </nav>
     </div>
   );
