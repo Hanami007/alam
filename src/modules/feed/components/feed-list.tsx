@@ -232,6 +232,11 @@ interface WallBirthday {
   generation: string | null;
   birthLabel: string;
   avatar: string | null;
+  avatarUrl?: string | null;
+  /** ผู้ใช้คนนี้อวยพรคนนี้ไปแล้ววันนี้ (จาก server — คงอยู่หลังรีเฟรช) */
+  wished?: boolean;
+  /** แถวนี้คือวันเกิดของผู้ใช้เอง */
+  isSelf?: boolean;
 }
 
 interface WallLeaderboardEntry {
@@ -365,6 +370,9 @@ export function FeedList({
     gen: b.generation || 'ไม่ระบุรุ่น',
     date: b.birthLabel,
     avatar: b.avatar || b.name.slice(0, 2),
+    avatarUrl: b.avatarUrl ?? null,
+    wished: Boolean(b.wished),
+    isSelf: Boolean(b.isSelf),
   }));
 
   // Feed State
@@ -951,6 +959,8 @@ export function FeedList({
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success) {
         setWishedIds((prev) => ({ ...prev, [id]: false }));
+        setDeleteToast({ message: data?.error || 'ส่งคำอวยพรไม่สำเร็จ ลองใหม่อีกครั้ง', type: 'error' });
+        setTimeout(() => setDeleteToast(null), 3000);
         return;
       }
 
@@ -971,6 +981,8 @@ export function FeedList({
       });
     } catch {
       setWishedIds((prev) => ({ ...prev, [id]: false }));
+      setDeleteToast({ message: 'ส่งคำอวยพรไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่', type: 'error' });
+      setTimeout(() => setDeleteToast(null), 3000);
     }
   }
 

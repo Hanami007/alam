@@ -445,7 +445,7 @@ export default function RegisterPage() {
           {/* แสงเรืองจางๆ หลังโลโก้ (แบบหน้าเข้าสู่ระบบ) — ตกแต่งล้วน */}
           <span
             aria-hidden
-            className="pointer-events-none absolute -top-10 left-1/2 -z-10 h-44 w-72 -translate-x-1/2 rounded-full bg-vivid opacity-20 blur-3xl"
+            className="pointer-events-none absolute -top-10 left-1/2 -z-10 h-44 w-72 -translate-x-1/2 rounded-full bg-vivid opacity-10 blur-3xl"
           />
           <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-on-primary shadow-glow-sm">
             <GraduationCap className="h-7 w-7" aria-hidden />
@@ -889,7 +889,6 @@ export default function RegisterPage() {
                       maxLength={FIELD_LIMITS.company}
                       value={company}
                       onChange={(e) => setCompany(e.target.value)}
-                      placeholder={isAlumni ? 'เช่น Agoda, SCB TechX, ม.แม่โจ้' : 'เช่น บริษัทที่ฝึกงาน, ร้านที่ทำพาร์ทไทม์'}
                       aria-describedby="register-work-hint"
                       className={inputClass}
                     />
@@ -909,15 +908,14 @@ export default function RegisterPage() {
                       maxLength={FIELD_LIMITS.position}
                       value={position}
                       onChange={(e) => setPosition(e.target.value)}
-                      placeholder={isAlumni ? 'เช่น Software Engineer, ครู' : 'เช่น นักศึกษาฝึกงาน, พาร์ทไทม์'}
                       aria-describedby="register-work-hint"
                       className={inputClass}
                     />
                   </Field>
                   {/* คำชวนจางๆ ให้กรอกตามจริง (เจ้าของเว็บขอ 28 ธ.ค. 2569) — ข้อความเดียวกับหน้าแก้ไขโปรไฟล์ */}
                   <p id="register-work-hint" className="text-xs leading-relaxed text-fg-subtle sm:col-span-2">
-                    กรอกตามจริงนะ ข้อมูลการทำงานช่วยให้เพื่อนและรุ่นน้องหาคนสายงานเดียวกันเจอ ขอคำแนะนำเรื่องงานหรือที่ฝึกงานได้
-                    และทำให้เครือข่ายศิษย์เก่าของเราเป็นประโยชน์กับทุกคน
+                    กรุณากรอกข้อมูลการทำงานตามความเป็นจริง เพื่อให้ศิษย์เก่าและนักศึกษาสามารถค้นหาผู้ที่อยู่ในสายงานเดียวกัน
+                    ขอคำแนะนำด้านการทำงานหรือสถานที่ฝึกงานได้ และช่วยให้เครือข่ายศิษย์เก่าเป็นประโยชน์ต่อสมาชิกทุกคน
                   </p>
                 </div>
 

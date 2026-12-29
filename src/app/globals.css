@@ -5,7 +5,10 @@
    อ้างอิงโทนจากเว็บตัวอย่างที่ผู้ใช้ส่งมา: กรมท่าเกือบดำ + ไล่สีม่วง→น้ำเงิน→ฟ้า
    ค่าสีจริงอยู่ใน :root (สว่าง) และ .dark (มืด) · @theme inline ผูกเป็น utility เช่น bg-surface / text-fg
    กติกาที่ยังยึด: ข้อความ ≥4.5:1 (WCAG 2.2 AA) · ขอบช่องกรอก ≥3:1 (1.4.11) · โฟกัสเห็นชัด · ลดการเคลื่อนไหวได้
-   ไล่สีมี 2 ชุด: --grad-brand (มีตัวหนังสือขาวทับได้ทุกจุด ≥5.1:1) และ --grad-vivid (ตกแต่งล้วน ห้ามวางตัวหนังสือทับ)
+   ไล่สีมี 2 ชุด: --grad-brand (มีตัวหนังสือขาวทับได้ทุกจุด ≥5.7:1) และ --grad-vivid (ตกแต่งล้วน ห้ามวางตัวหนังสือทับ)
+   29 ธ.ค. 2569 ลดความ "RGB" ตามที่เจ้าของเว็บขอ ("ui rgb มันเวอร์เกิน เอาออก ไม่เหลือไม่มากขนาดนั้น ทั้งมืด สว่าง"):
+   ไล่สีเหลือช่วงม่วง→ม่วงคราม (ตัดฟ้า cyan ออก) · แสงเรืองใต้ปุ่มจางลง · ออโรร่าด้านหลังเหลือม่วงจางมุมเดียว
+   ขอบการ์ดเด่นเป็นเส้นม่วงสีเดียว · อย่าเพิ่มไล่สีหลายสี/แสงเรืองกลับเข้ามาอีก
    ============================================================ */
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -42,12 +45,14 @@
   --overlay: rgb(20 18 43 / 0.5);
   --shadow-color: 49 27 112;  /* เงาอมม่วงจางๆ แทนเงาเทาแบน */
   --glow-color: 124 58 237;
-  --grad-brand: linear-gradient(135deg, #7C3AED 0%, #5B4BEA 50%, #2563EB 100%);
-  --grad-text: linear-gradient(110deg, #7C3AED 0%, #2563EB 55%, #0E7490 100%);
-  --grad-vivid: linear-gradient(135deg, #8B2FF7 0%, #3B6FE8 50%, #00D4FF 100%);
-  --aurora-1: rgb(139 47 247 / 0.10);
-  --aurora-2: rgb(0 212 255 / 0.09);
-  --glass: rgb(255 255 255 / 0.78);
+  --glow-alpha: 0.26;         /* ความเข้มแสงเรืองใต้ปุ่มหลัก (เดิม 0.55) */
+  --glow-alpha-lg: 0.34;      /* ตอน hover (เดิม 0.60) */
+  --grad-brand: linear-gradient(135deg, #7C3AED 0%, #6440E4 100%);
+  --grad-text: linear-gradient(110deg, #6D28D9 0%, #4F46E5 100%);
+  --grad-vivid: linear-gradient(135deg, #8B5CF6 0%, #6366F1 100%);
+  --brand-border: rgb(124 58 237 / 0.40);
+  --aurora-1: rgb(124 58 237 / 0.045);
+  --glass: rgb(255 255 255 / 0.82);
 }
 
 .dark {
@@ -68,7 +73,7 @@
   --link: #A78BFA;            /* 7.0:1 */
   --on-primary: #FFFFFF;
   --ring: #A78BFA;
-  --accent: #22D3EE;          /* 10:1 */
+  --accent: #7CC6DA;          /* ฟ้าหม่น 9:1 (เดิม #22D3EE ฟ้านีออน — ลดความ RGB 29 ธ.ค. 2569) */
   --accent-soft: #0B2530;
   --danger: #DC2626;
   --danger-fg: #F87171;
@@ -82,11 +87,13 @@
   --warning-soft: #3A1D05;
   --overlay: rgb(3 3 10 / 0.72);
   --shadow-color: 0 0 0;
-  --glow-color: 139 47 247;
-  --grad-text: linear-gradient(110deg, #A78BFA 0%, #818CF8 50%, #22D3EE 100%);
-  --aurora-1: rgb(139 47 247 / 0.17);
-  --aurora-2: rgb(0 212 255 / 0.09);
-  --glass: rgb(14 14 28 / 0.72);
+  --glow-color: 124 58 237;
+  --glow-alpha: 0.22;         /* พื้นมืดแสงเด่นกว่า จึงจางกว่าธีมสว่าง */
+  --glow-alpha-lg: 0.30;
+  --grad-text: linear-gradient(110deg, #B9A6FB 0%, #A5B4FC 100%);
+  --brand-border: rgb(167 139 250 / 0.42);
+  --aurora-1: rgb(124 58 237 / 0.07);
+  --glass: rgb(14 14 28 / 0.80);
 }
 
 @theme inline {
@@ -121,12 +128,12 @@
   --color-overlay: var(--overlay);
   --color-glass: var(--glass);
 
-  /* เงา: การ์ดยกตัวนุ่มๆ · glow ใช้กับปุ่มหลัก/เมนูที่เลือกอยู่เท่านั้น */
+  /* เงา: การ์ดยกตัวนุ่มๆ · glow (จางๆ) ใช้กับปุ่มหลัก/เมนูที่เลือกอยู่เท่านั้น · การ์ดตอน hover ใช้เงาธรรมดา ไม่เรืองม่วง */
   --shadow-card: 0 1px 2px rgb(var(--shadow-color) / 0.05), 0 8px 24px -14px rgb(var(--shadow-color) / 0.22);
-  --shadow-card-hover: 0 2px 4px rgb(var(--shadow-color) / 0.06), 0 16px 36px -14px rgb(var(--glow-color) / 0.32);
+  --shadow-card-hover: 0 2px 4px rgb(var(--shadow-color) / 0.06), 0 14px 32px -14px rgb(var(--shadow-color) / 0.30);
   --shadow-pop: 0 18px 44px -10px rgb(var(--shadow-color) / 0.32);
-  --shadow-glow: 0 10px 28px -8px rgb(var(--glow-color) / 0.60);
-  --shadow-glow-sm: 0 6px 16px -6px rgb(var(--glow-color) / 0.55);
+  --shadow-glow: 0 6px 18px -8px rgb(var(--glow-color) / var(--glow-alpha-lg));
+  --shadow-glow-sm: 0 4px 12px -6px rgb(var(--glow-color) / var(--glow-alpha));
 
   /* มุมโค้ง: การ์ด 16px, ช่องกรอก/ปุ่มย่อย 12px, ปุ่มหลักเป็นแคปซูล (rounded-full ใน buttonClass) */
   --radius-card: 16px;
@@ -156,10 +163,11 @@
   background-clip: text;
   color: transparent;
 }
-/* ขอบไล่สีบนการ์ดเด่น (ต้องเป็นพื้น surface) */
+/* ขอบการ์ดเด่น (โพสต์ปักหมุด ตัวเลือกโพลที่เลือก การ์ดหน้าเข้าสู่ระบบ) — เส้นม่วงสีเดียว ตั้งพื้น surface ให้เอง
+   (เดิมเป็นขอบไล่สีม่วง→ฟ้า เจ้าของเว็บว่า "rgb เวอร์เกิน" 29 ธ.ค. 2569) */
 @utility border-brand {
-  border: 1px solid transparent;
-  background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--grad-vivid) border-box;
+  border: 1px solid var(--brand-border);
+  background-color: var(--surface);
 }
 /* แผงกระจกฝ้า (แถบเมนู แถบบน) */
 @utility glass {
@@ -219,7 +227,7 @@ body {
   overflow-x: clip;
 }
 
-/* แสงออโรร่าจางๆ ด้านหลังทุกหน้า (ม่วงมุมซ้ายบน ฟ้ามุมขวาล่าง แบบเว็บอ้างอิง)
+/* แสงม่วงจางๆ มุมซ้ายบนด้านหลังทุกหน้า (เดิมมีฟ้ามุมขวาล่างด้วย — ตัดออก 29 ธ.ค. 2569 ลดความ RGB)
    ติดจอด้วย position:fixed — ไม่ใช้ background-attachment:fixed ที่ iOS ไม่รองรับและทำให้เลื่อนหน้ากระตุก
    พื้นทึบของหน้า (bg-canvas) ห้ามใส่ที่กล่องครอบทั้งหน้า ไม่งั้นจะบังแสงนี้ */
 body::before {
@@ -228,10 +236,7 @@ body::before {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background:
-    radial-gradient(48rem 34rem at -8% -12%, var(--aurora-1), transparent 65%),
-    radial-gradient(44rem 32rem at 108% 108%, var(--aurora-2), transparent 65%),
-    radial-gradient(30rem 22rem at 70% -10%, rgb(var(--glow-color) / 0.05), transparent 70%);
+  background: radial-gradient(48rem 34rem at -8% -12%, var(--aurora-1), transparent 65%);
 }
 
 /* มือถือ/แท็บเล็ต: ช่องกรอกต้องไม่ต่ำกว่า 16px ไม่งั้น iOS Safari ซูมหน้าจอเองทุกครั้งที่แตะช่อง

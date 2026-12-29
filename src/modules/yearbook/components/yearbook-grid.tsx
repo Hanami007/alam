@@ -966,10 +966,11 @@ export function YearbookGrid() {
                   />
                 </div>
 
-                {/* RIGHT: ป้าย + ชื่อ + คำคม · ปุ่มดาวตรึงมุมขวาล่าง (เว้นที่ด้านล่างไว้ให้) */}
-                <div className={cx('flex min-w-0 flex-1 flex-col justify-center gap-1.5 pb-11 pl-4 pt-3.5', medal ? 'pr-14' : 'pr-4')}>
-                  {/* 2. รุ่น (สีเดียวกับการ์ด) + สถานะ */}
-                  <div className="flex flex-wrap items-center gap-1.5">
+                {/* RIGHT: ป้าย + ชื่อ + คำคม · ปุ่มดาวตรึงมุมขวาล่าง (เว้นที่ด้านล่างไว้ให้)
+                    ชิดบน (justify-start) — ป้ายรุ่น/ชื่ออยู่ระดับเดียวกันทุกใบ ไม่ว่าจะมีคำคมหรือไม่ (เจ้าของเว็บขอ 29 ธ.ค. 2569) */}
+                <div className={cx('flex min-w-0 flex-1 flex-col justify-start gap-1.5 pb-11 pl-4 pt-3.5', medal ? 'pr-14' : 'pr-4')}>
+                  {/* 2. รุ่น (สีเดียวกับการ์ด) + สถานะ — min-h กันชื่อขยับขึ้นเมื่อการ์ดไม่มีป้าย */}
+                  <div className="flex min-h-6 flex-wrap items-center gap-1.5">
                     {alumnus.generation && (
                       <span className={cx('inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-bold', pastel.badge)}>
                         {alumnus.generation}

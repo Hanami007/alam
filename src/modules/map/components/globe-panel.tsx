@@ -1178,7 +1178,7 @@ function AlumniProfileModal({
           {/* แสงฟุ้งด้านบน (ตกแต่ง) — โทนเดียวกับวงรอบรูป */}
           <span
             className={cx(
-              'pointer-events-none absolute -top-20 left-1/2 -z-10 h-48 w-72 -translate-x-1/2 rounded-full bg-linear-to-br opacity-20 blur-3xl',
+              'pointer-events-none absolute -top-20 left-1/2 -z-10 h-48 w-72 -translate-x-1/2 rounded-full bg-linear-to-br opacity-10 blur-3xl',
               TILE_TONE[personTone(alumni.id)],
             )}
             aria-hidden

@@ -214,7 +214,7 @@ export default function LoginPage() {
           {/* แสงเรืองจางๆ หลังโลโก้ (แบบหน้าแรกเว็บอ้างอิง) — ตกแต่งล้วน */}
           <span
             aria-hidden
-            className="pointer-events-none absolute -top-10 left-1/2 -z-10 h-44 w-72 -translate-x-1/2 rounded-full bg-vivid opacity-20 blur-3xl"
+            className="pointer-events-none absolute -top-10 left-1/2 -z-10 h-44 w-72 -translate-x-1/2 rounded-full bg-vivid opacity-10 blur-3xl"
           />
           <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-on-primary shadow-glow-sm">
             <GraduationCap className="h-7 w-7" aria-hidden />

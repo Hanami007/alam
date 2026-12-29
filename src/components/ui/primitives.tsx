@@ -93,14 +93,17 @@ export function Badge({ tone = 'neutral', className, ...rest }: HTMLAttributes<H
 
 export type TileTone = 'brand' | 'blue' | 'cyan' | 'pink' | 'amber' | 'emerald' | 'rose';
 
+// วงรอบรูปโปรไฟล์ (แผนที่ / ป๊อปอัปหนังสือรุ่น / อัลบั้ม) — เดิมสุ่มสีต่อคน (ชมพู ฟ้า ส้ม เขียว ...) ดูเป็นไฟ RGB
+// เจ้าของเว็บขอให้ลด (29 ธ.ค. 2569) → ทุกโทนเป็นม่วงชุดเดียว · คีย์ tone ยังเก็บไว้ให้โค้ดเดิมเรียกได้
+const CALM_RING = 'from-[#8B5CF6] to-[#6366F1]';
 export const TILE_TONE: Record<TileTone, string> = {
-  brand: 'from-[#7C3AED] to-[#2563EB]',
-  blue: 'from-[#2563EB] to-[#4F46E5]',
-  cyan: 'from-[#0891B2] to-[#2563EB]',
-  pink: 'from-[#DB2777] to-[#9333EA]',
-  amber: 'from-[#D97706] to-[#C2410C]',
-  emerald: 'from-[#059669] to-[#0D9488]',
-  rose: 'from-[#E11D48] to-[#DB2777]',
+  brand: CALM_RING,
+  blue: CALM_RING,
+  cyan: CALM_RING,
+  pink: CALM_RING,
+  amber: CALM_RING,
+  emerald: CALM_RING,
+  rose: CALM_RING,
 };
 
 const TILE_SIZE = {

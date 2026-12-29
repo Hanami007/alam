@@ -50,6 +50,7 @@ import {
 // แต่ละหมวดมีสีกล่องไอคอนประจำตัว (มองปราดเดียวรู้ว่าเรื่องอะไร) — ข้อความหัวเรื่องยังบอกเรื่องเสมอ ไม่พึ่งสีอย่างเดียว
 const NOTIF_ICON_MAP: Record<string, { icon: any; tone: TileTone }> = {
   birthday: { icon: PartyPopper, tone: 'pink' },
+  birthday_wish: { icon: PartyPopper, tone: 'pink' },
   poll: { icon: Sparkles, tone: 'brand' },
   verify: { icon: CheckCheck, tone: 'emerald' },
   user_approved: { icon: CheckCheck, tone: 'emerald' },

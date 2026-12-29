@@ -1216,7 +1216,6 @@ export function ProfileCard({
                       type="text"
                       value={editForm.company}
                       onChange={(e) => setEditForm((prev) => ({ ...prev, company: e.target.value }))}
-                      placeholder="เช่น Agoda, SCB TechX, ม.แม่โจ้"
                       aria-describedby="profile-edit-work-hint"
                       className={inputClass}
                     />
@@ -1230,15 +1229,14 @@ export function ProfileCard({
                       type="text"
                       value={editForm.position}
                       onChange={(e) => setEditForm((prev) => ({ ...prev, position: e.target.value }))}
-                      placeholder="เช่น Software Engineer, ครู, นักศึกษาฝึกงาน"
                       aria-describedby="profile-edit-work-hint"
                       className={inputClass}
                     />
                   </div>
                   {/* คำชวนจางๆ ให้กรอกตามจริง (เจ้าของเว็บขอ 28 ธ.ค. 2569) — ข้อมูลงานใช้ในทำเนียบรุ่น/แผนที่/ค้นหาศิษย์เก่า */}
                   <p id="profile-edit-work-hint" className="text-xs leading-relaxed text-fg-subtle sm:col-span-2">
-                    กรอกตามจริงนะ ข้อมูลการทำงานช่วยให้เพื่อนและรุ่นน้องหาคนสายงานเดียวกันเจอ ขอคำแนะนำเรื่องงานหรือที่ฝึกงานได้
-                    และทำให้เครือข่ายศิษย์เก่าของเราเป็นประโยชน์กับทุกคน
+                    กรุณากรอกข้อมูลการทำงานตามความเป็นจริง เพื่อให้ศิษย์เก่าและนักศึกษาสามารถค้นหาผู้ที่อยู่ในสายงานเดียวกัน
+                    ขอคำแนะนำด้านการทำงานหรือสถานที่ฝึกงานได้ และช่วยให้เครือข่ายศิษย์เก่าเป็นประโยชน์ต่อสมาชิกทุกคน
                   </p>
                 </div>
 

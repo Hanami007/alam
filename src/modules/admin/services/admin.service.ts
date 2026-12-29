@@ -812,7 +812,7 @@ export class AdminDbService {
    */
   async getTodaysBirthdays() {
     const { rows } = await pool.query(`
-      SELECT u.id, u.name, u.birth_date, gen.label as generation
+      SELECT u.id, u.name, u.birth_date, u.avatar_url, gen.label as generation
       FROM ms_users u
       LEFT JOIN ms_generations gen ON gen.id = u.generation_id
       WHERE u.status = 'approved'
@@ -830,6 +830,7 @@ export class AdminDbService {
       generation: r.generation,
       birthLabel: new Date(r.birth_date).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }),
       avatar: r.name ? String(r.name).trim().slice(0, 2) : null,
+      avatarUrl: r.avatar_url || null,
     }));
   }
 

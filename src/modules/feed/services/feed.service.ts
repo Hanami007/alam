@@ -1378,31 +1378,82 @@ export class FeedDbService {
    * แต้มที่เห็นเป็นแค่ state ฝั่ง browser พอรีเฟรช/ล็อกอินใหม่ก็หายไป — ทำให้เป็นสัญญาปลอม
    * ย้ายมาเป็น endpoint เฉพาะที่ให้แต้มจริงใน DB และกันสแปม (ส่งซ้ำคนเดิมวันเดียวกันไม่ได้แต้มซ้ำ)
    * โดยใช้ tr_point_transactions เป็นตัวเช็คความซ้ำ (reason='birthday_wish', reference_id=`recipientId:วันที่`)
+   *
+   * 29 ธ.ค. 2569: เดิมให้แค่แต้มกับคนกด เจ้าของวันเกิดไม่ได้รับอะไรเลย — ตอนนี้ส่งการแจ้งเตือน
+   * 'birthday_wish' (migration 068) ถึงเจ้าของวันเกิดใน transaction เดียวกับแต้ม (ครั้งแรกของวันเท่านั้น)
    */
   async sendBirthdayWish(senderId: number, recipientId: number): Promise<{ alreadySent: boolean }> {
     if (senderId === recipientId) {
-      throw new Error('ไม่สามารถอวยพรวันเกิดให้ตัวเองได้');
+      throw new Error('อวยพรวันเกิดให้ตัวเองไม่ได้');
     }
-    // ผู้รับต้องเป็นสมาชิกจริงที่วันเกิดตรงกับ "วันนี้" ตามเวลาไทย — เดิมไม่ตรวจเลย ส่งให้ id 1, 2, 3, ...
-    // ไปเรื่อยๆ ได้แต้มคนละ +1 ทุกวัน และวันที่ใช้ UTC (หลัง 07:00 น. ถึงจะขึ้นวันใหม่)
-    const { rows: recipient } = await pool.query(
-      `SELECT to_char((now() AT TIME ZONE 'Asia/Bangkok')::date, 'YYYY-MM-DD') AS today
-       FROM ms_users
-       WHERE id = $1 AND status = 'approved' AND birth_date IS NOT NULL
-         AND to_char(birth_date, 'MM-DD') = to_char(now() AT TIME ZONE 'Asia/Bangkok', 'MM-DD')`,
-      [recipientId]
-    );
-    if (recipient.length === 0) throw new Error('วันนี้ไม่ใช่วันเกิดของสมาชิกคนนี้');
-    const referenceId = `${recipientId}:${recipient[0].today}`;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      // ผู้รับต้องเป็นสมาชิกจริงที่วันเกิดตรงกับ "วันนี้" ตามเวลาไทย — เดิมไม่ตรวจเลย ส่งให้ id 1, 2, 3, ...
+      // ไปเรื่อยๆ ได้แต้มคนละ +1 ทุกวัน และวันที่ใช้ UTC (หลัง 07:00 น. ถึงจะขึ้นวันใหม่)
+      const { rows: recipient } = await client.query(
+        `SELECT to_char((now() AT TIME ZONE 'Asia/Bangkok')::date, 'YYYY-MM-DD') AS today
+         FROM ms_users
+         WHERE id = $1 AND status = 'approved' AND birth_date IS NOT NULL
+           AND to_char(birth_date, 'MM-DD') = to_char(now() AT TIME ZONE 'Asia/Bangkok', 'MM-DD')`,
+        [recipientId]
+      );
+      if (recipient.length === 0) throw new Error('วันนี้ไม่ใช่วันเกิดของสมาชิกคนนี้');
+      const referenceId = `${recipientId}:${recipient[0].today}`;
 
-    // unique index (migration 028) — ส่งซ้ำ/กดซ้อนกันได้แต้มครั้งเดียว
-    const { rows: inserted } = await pool.query(
-      `INSERT INTO tr_point_transactions (user_id, points, reason, reference_id) VALUES ($1, 1, 'birthday_wish', $2)
-       ON CONFLICT (user_id, reason, reference_id) WHERE reason IN ('unlock_generation', 'birthday_wish', 'comment_post', 'comment_poll') DO NOTHING
-       RETURNING id`,
-      [senderId, referenceId]
+      // unique index (migration 028) — ส่งซ้ำ/กดซ้อนกันได้แต้มครั้งเดียว
+      const { rows: inserted } = await client.query(
+        `INSERT INTO tr_point_transactions (user_id, points, reason, reference_id) VALUES ($1, 1, 'birthday_wish', $2)
+         ON CONFLICT (user_id, reason, reference_id) WHERE reason IN ('unlock_generation', 'birthday_wish', 'comment_post', 'comment_poll') DO NOTHING
+         RETURNING id`,
+        [senderId, referenceId]
+      );
+      const alreadySent = inserted.length === 0;
+
+      if (!alreadySent) {
+        const { rows: sender } = await client.query(
+          `SELECT u.name, g.label AS generation
+           FROM ms_users u LEFT JOIN ms_generations g ON g.id = u.generation_id
+           WHERE u.id = $1`,
+          [senderId]
+        );
+        const senderName = sender[0]?.name || 'เพื่อนสมาชิก';
+        const senderGen = sender[0]?.generation ? ` (${sender[0].generation})` : '';
+        await client.query(
+          `INSERT INTO tr_notifications (user_id, type, title, message, link, reference_id)
+           VALUES ($1, 'birthday_wish', $2, $3, '/feed', $4)`,
+          [
+            recipientId,
+            `${senderName} อวยพรวันเกิดคุณ`,
+            `${senderName}${senderGen} ส่งคำอวยพรวันเกิดถึงคุณ สุขสันต์วันเกิด ขอให้ปีนี้เป็นปีที่ดีของคุณ`,
+            String(senderId),
+          ]
+        );
+      }
+
+      await client.query('COMMIT');
+      return { alreadySent };
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
+   * id ของเจ้าของวันเกิดวันนี้ที่ผู้ใช้คนนี้อวยพรไปแล้ว — ให้ปุ่มในวิดเจ็ตขึ้น "ส่งแล้ว" หลังรีเฟรชด้วย
+   * (เดิมจำไว้แค่ใน state ของหน้า รีเฟรชแล้วปุ่ม "อวยพร" กลับมา)
+   */
+  async getBirthdayWishedIds(senderId: number): Promise<number[]> {
+    const { rows } = await pool.query(
+      `SELECT split_part(reference_id, ':', 1)::int AS recipient_id
+       FROM tr_point_transactions
+       WHERE user_id = $1 AND reason = 'birthday_wish'
+         AND split_part(reference_id, ':', 2) = to_char((now() AT TIME ZONE 'Asia/Bangkok')::date, 'YYYY-MM-DD')`,
+      [senderId]
     );
-    return { alreadySent: inserted.length === 0 };
+    return rows.map((r) => Number(r.recipient_id));
   }
 
   /** ศิษย์เก่าแบบสุ่ม — สำหรับวิดเจ็ต icebreaker บน sidebar */
