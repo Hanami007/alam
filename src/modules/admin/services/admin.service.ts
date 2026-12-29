@@ -1,8 +1,9 @@
 import { pool } from '@/lib/db';
 import { CACHE_KEYS, invalidateCache } from '@/lib/server-cache';
-import { deletePostImageFile } from '@/lib/upload-storage';
+import { deleteAlbumImageFile, deletePostImageFile } from '@/lib/upload-storage';
 import { isStaffPosition, STAFF_POSITION_LABEL, type StaffPosition } from '@/lib/member-roles';
 import { parseStudentId } from '@/lib/student-id';
+import { closePhotoReports } from '@/modules/gallery/services/album.service';
 import { leaderService } from '@/modules/member/services/leader.service';
 import { notificationDbService } from '@/modules/notifications/services/notification.service';
 import { lookupDbService } from '@/services/db/lookup.service';
@@ -613,6 +614,29 @@ export class AdminDbService {
       // ลบประวัติการยืนยันตัวตนของสมาชิกคนนี้เอง
       await client.query(`DELETE FROM tr_user_verifications WHERE user_id = $1`, [userId]);
 
+      // อัลบั้มรูป: ลบรูปที่สมาชิกคนนี้อัปโหลด และอัลบั้มที่ว่างลง (ไฟล์ลบหลัง COMMIT)
+      // ต้องทำก่อนลบ user — หลังจากนั้น uploaded_by / created_by จะเป็น NULL แล้วหาเจ้าของไม่ได้
+      // ล็อกแถวอัลบั้มก่อนแตะรูป (ลำดับเดียวกับ album.service) กัน deadlock กับการลบอัลบั้มพร้อมกัน
+      const { rows: albumRows } = await client.query<{ id: number }>(
+        `SELECT id FROM tr_photo_albums
+         WHERE created_by = $1 OR id IN (SELECT album_id FROM tr_album_photos WHERE uploaded_by = $1)
+         ORDER BY id FOR UPDATE`,
+        [userId]
+      );
+      const { rows: albumPhotoRows } = await client.query<{ id: number; album_id: number; image_path: string }>(
+        `DELETE FROM tr_album_photos WHERE uploaded_by = $1 RETURNING id, album_id, image_path`,
+        [userId]
+      );
+      await closePhotoReports(client, albumPhotoRows.map((p) => p.id), actorId ?? null);
+      await client.query(
+        `DELETE FROM tr_photo_albums WHERE id = ANY($1::int[])
+           AND NOT EXISTS (SELECT 1 FROM tr_album_photos p WHERE p.album_id = tr_photo_albums.id)`,
+        [albumRows.map((a) => a.id)]
+      );
+      await client.query(`UPDATE tr_photo_albums SET updated_at = now() WHERE id = ANY($1::int[])`, [
+        albumPhotoRows.map((p) => p.album_id),
+      ]);
+
       const { rowCount } = await client.query(`DELETE FROM ms_users WHERE id = $1`, [userId]);
       if (!rowCount) {
         await client.query('ROLLBACK');
@@ -647,6 +671,7 @@ export class AdminDbService {
 
       await client.query('COMMIT');
       await Promise.all(postImageRows.map((r) => deletePostImageFile(r.image_url)));
+      await Promise.all(albumPhotoRows.map((p) => deleteAlbumImageFile(p.image_path)));
       return { success: true };
     } catch (err: any) {
       await client.query('ROLLBACK');

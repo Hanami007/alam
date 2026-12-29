@@ -37,6 +37,9 @@ export const FIELD_LIMITS = {
   avatarPath: 255,
   // tr_content_reports
   reportDetail: 500,
+  // อัลบั้มรูป (tr_photo_albums — migration 068)
+  albumName: 60,
+  albumDescription: 200,
   // ms_banned_keywords
   bannedKeyword: 50,
 } as const;

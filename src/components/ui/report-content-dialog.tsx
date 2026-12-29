@@ -7,7 +7,7 @@ import { ModalPortal } from '@/components/ui/modal-portal';
 import { IconTile, buttonClass, cx, inputClass } from '@/components/ui/primitives';
 
 export interface ReportTarget {
-  targetType: 'post' | 'poll' | 'comment';
+  targetType: 'post' | 'poll' | 'comment' | 'album_photo';
   targetId: number;
   preview: string;
 }
@@ -21,7 +21,7 @@ const REASONS = [
 ] as const;
 
 /**
- * กล่องรายงานโพสต์/ความคิดเห็นที่หลุดตัวกรองคำ → POST /api/reports
+ * กล่องรายงานโพสต์/ความคิดเห็นที่หลุดตัวกรองคำ หรือรูปในอัลบั้ม → POST /api/reports
  * ผู้เรียกควรใส่ key ตามเป้าหมาย (เช่น `${targetType}-${targetId}`) เพื่อล้างฟอร์มทุกครั้งที่เปิดใหม่
  */
 export function ReportContentDialog({
@@ -86,7 +86,7 @@ export function ReportContentDialog({
               <IconTile icon={Flag} tone="rose" size="md" />
               <div>
                 <h2 id="report-dialog-title" className="text-lg font-bold text-fg">
-                  รายงาน{{ post: 'โพสต์', poll: 'โพล', comment: 'ความคิดเห็น' }[target.targetType]}
+                  รายงาน{{ post: 'โพสต์', poll: 'โพล', comment: 'ความคิดเห็น', album_photo: 'รูปในอัลบั้ม' }[target.targetType]}
                 </h2>
                 <p className="text-sm text-fg-muted">ผู้ดูแลระบบจะตรวจสอบและซ่อนหรือลบหากไม่เหมาะสม</p>
               </div>

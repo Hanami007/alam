@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Ban, CheckCircle2, EyeOff, Eye, Flag, Loader2, RefreshCw, Trash2, XCircle, MessageSquare, FileText } from 'lucide-react';
+import { Ban, CheckCircle2, EyeOff, Eye, Flag, Loader2, RefreshCw, Trash2, XCircle, MessageSquare, FileText, Image as ImageIcon } from 'lucide-react';
 import { Badge, Button, IconTile, Input, cardClass, cx } from '@/components/ui/primitives';
+import { sizedSrc } from '@/lib/image-src';
 
 interface ReportReasonEntry {
   reason: string;
@@ -12,10 +13,11 @@ interface ReportReasonEntry {
 }
 
 interface ReportQueueItem {
-  targetType: 'post' | 'poll' | 'comment';
+  targetType: 'post' | 'poll' | 'comment' | 'album_photo';
   targetId: number;
   postId: number | null;
   preview: string;
+  imageUrl: string | null;
   authorName: string | null;
   isHidden: boolean;
   reportCount: number;
@@ -195,13 +197,15 @@ export function ContentReportQueue({ onCountChange }: { onCountChange?: (count: 
           {items.map((item) => {
             const key = `${item.targetType}-${item.targetId}`;
             const busy = busyKey === key;
-            const TypeIcon = item.targetType === 'comment' ? MessageSquare : FileText;
+            const TypeIcon = { post: FileText, poll: FileText, comment: MessageSquare, album_photo: ImageIcon }[item.targetType];
+            // รูปในอัลบั้ม: ไม่ได้อยู่ในฟีด และข้อความตัวอย่างระบบสร้างเอง (ไม่ใช่คำที่ผู้ใช้พิมพ์) — ไม่มีคำให้เพิ่มเป็นคำต้องห้าม
+            const isAlbumPhoto = item.targetType === 'album_photo';
             return (
               <li key={key} className="space-y-3 py-4 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <Badge>
                     <TypeIcon className="h-3.5 w-3.5" aria-hidden />
-                    {{ post: 'โพสต์', poll: 'โพล', comment: 'ความคิดเห็น' }[item.targetType]} #{item.targetId}
+                    {{ post: 'โพสต์', poll: 'โพล', comment: 'ความคิดเห็น', album_photo: 'รูปในอัลบั้ม' }[item.targetType]} #{item.targetId}
                   </Badge>
                   <Badge tone="danger" className="tabular-nums">
                     <Flag className="h-3.5 w-3.5" aria-hidden /> {item.reportCount} รายงาน
@@ -222,9 +226,29 @@ export function ContentReportQueue({ onCountChange }: { onCountChange?: (count: 
                 </div>
 
                 {/* ข้อความที่ถูกรายงาน — แสดงแบบคำพูดยกมา (เส้นซ้าย) ไม่ใช่กล่องซ้อนในการ์ด */}
-                <p className="line-clamp-4 whitespace-pre-wrap break-words border-l-2 border-primary/40 pl-3 text-sm text-fg">
-                  {item.preview}
-                </p>
+                <div className="flex items-start gap-3">
+                  {item.imageUrl && (
+                    // รูปย่อถูกครอปเป็นสี่เหลี่ยม — กดเปิดรูปเต็มในแท็บใหม่ก่อนตัดสินใจลบถาวร
+                    <a
+                      href={item.imageUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="ดูรูปขนาดเต็ม"
+                      className="shrink-0 rounded-control"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={sizedSrc(item.imageUrl, 96)}
+                        alt=""
+                        loading="lazy"
+                        className="h-24 w-24 rounded-control bg-surface-2 object-cover transition-opacity hover:opacity-90"
+                      />
+                    </a>
+                  )}
+                  <p className="line-clamp-4 min-w-0 whitespace-pre-wrap break-words border-l-2 border-primary/40 pl-3 text-sm text-fg">
+                    {item.preview}
+                  </p>
+                </div>
 
                 <ul className="space-y-1 text-sm text-fg-muted">
                   {item.reasons.map((r, i) => (
@@ -240,7 +264,7 @@ export function ContentReportQueue({ onCountChange }: { onCountChange?: (count: 
                   {view === 'pending' && (
                     <>
                       <Button size="sm" disabled={busy} onClick={() => act(item, 'hide')}>
-                        <EyeOff className="h-4 w-4" aria-hidden /> ซ่อนจากฟีด
+                        <EyeOff className="h-4 w-4" aria-hidden /> {isAlbumPhoto ? 'ซ่อน' : 'ซ่อนจากฟีด'}
                       </Button>
                       <Button variant="danger" size="sm" disabled={busy} onClick={() => act(item, 'delete')}>
                         <Trash2 className="h-4 w-4" aria-hidden />
@@ -249,15 +273,17 @@ export function ContentReportQueue({ onCountChange }: { onCountChange?: (count: 
                       <Button variant="secondary" size="sm" disabled={busy} onClick={() => act(item, 'dismiss')}>
                         <XCircle className="h-4 w-4" aria-hidden /> ไม่ผิด (ยกเลิกรายงาน)
                       </Button>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => openKeywordForm(key)}
-                        title="ลากคลุมคำในตัวอย่างข้อความก่อนกด จะใส่คำนั้นให้อัตโนมัติ"
-                      >
-                        <Ban className="h-4 w-4" aria-hidden /> เพิ่มเป็นคำต้องห้าม
-                      </Button>
+                      {!isAlbumPhoto && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => openKeywordForm(key)}
+                          title="ลากคลุมคำในตัวอย่างข้อความก่อนกด จะใส่คำนั้นให้อัตโนมัติ"
+                        >
+                          <Ban className="h-4 w-4" aria-hidden /> เพิ่มเป็นคำต้องห้าม
+                        </Button>
+                      )}
                     </>
                   )}
                   {view === 'resolved' && item.isHidden && (

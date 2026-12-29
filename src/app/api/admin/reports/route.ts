@@ -31,7 +31,7 @@ export async function GET(req: Request) {
   }
 }
 
-/** PATCH /api/admin/reports { targetType: post|poll|comment, targetId, action: hide|unhide|delete|dismiss } */
+/** PATCH /api/admin/reports { targetType: post|poll|comment|album_photo, targetId, action: hide|unhide|delete|dismiss } */
 export async function PATCH(req: Request) {
   const admin = await requireAdmin();
   if (!admin) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

@@ -1,16 +1,16 @@
 import { pool } from '@/lib/db';
-import { deletePostImageFile } from '@/lib/upload-storage';
+import { deleteAlbumImageFile, deletePostImageFile } from '@/lib/upload-storage';
 import { deletePollCascade, deletePostCascade } from '@/modules/feed/services/feed.service';
 import { FIELD_LIMITS } from '@/lib/field-limits';
 
 /**
- * รายงานเนื้อหา (Report) — สำหรับโพสต์/โพล/ความคิดเห็นที่หลุดตัวกรองคำ
+ * รายงานเนื้อหา (Report) — สำหรับโพสต์/โพล/ความคิดเห็นที่หลุดตัวกรองคำ และรูปในอัลบั้มของสมาชิก
  * ผู้ใช้กดรายงาน → เข้าคิว tr_content_reports → แอดมินเลือก ซ่อน / ลบ / ยกเลิกรายงาน
  * การตัดสินใจทำทีละ "เนื้อหา" (รายงานที่ค้างทุกอันของเนื้อหาเดียวกันปิดพร้อมกัน)
  */
 
-export type ReportTargetType = 'post' | 'poll' | 'comment';
-export const REPORT_TARGET_TYPES: ReportTargetType[] = ['post', 'poll', 'comment'];
+export type ReportTargetType = 'post' | 'poll' | 'comment' | 'album_photo';
+export const REPORT_TARGET_TYPES: ReportTargetType[] = ['post', 'poll', 'comment', 'album_photo'];
 export type ReportReason = 'inappropriate' | 'spam' | 'harassment' | 'misinformation' | 'other';
 export type ReportAction = 'hide' | 'delete' | 'dismiss' | 'unhide';
 
@@ -27,6 +27,8 @@ export interface ReportQueueItem {
   targetId: number;
   postId: number | null;
   preview: string;
+  /** รูปในอัลบั้มที่ถูกรายงาน — ชนิดอื่นหรือรูปถูกลบแล้วเป็น null */
+  imageUrl: string | null;
   authorId: number | null;
   authorName: string | null;
   isHidden: boolean;
@@ -55,10 +57,13 @@ export class ReportDbService {
       post: `SELECT COALESCE(requested_by, published_by) AS owner_id FROM tr_posts WHERE id = $1`,
       poll: `SELECT author_id AS owner_id FROM tr_polls WHERE id = $1`,
       comment: `SELECT user_id AS owner_id FROM tr_post_interactions WHERE id = $1 AND type = 'comment'`,
+      album_photo: `SELECT uploaded_by AS owner_id FROM tr_album_photos WHERE id = $1`,
     }[targetType];
     const { rows } = await pool.query(ownerSql, [targetId]);
     if (rows.length === 0) throw new Error('ไม่พบเนื้อหาที่ต้องการรายงาน');
-    if (rows[0].owner_id === reporterId) throw new Error('ไม่สามารถรายงานเนื้อหาของตัวเองได้');
+    if (rows[0].owner_id === reporterId) {
+      throw new Error(targetType === 'album_photo' ? 'รายงานรูปของตัวเองไม่ได้' : 'ไม่สามารถรายงานเนื้อหาของตัวเองได้');
+    }
 
     const result = await pool.query(
       `INSERT INTO tr_content_reports (target_type, target_id, reported_by, reason, detail)
@@ -85,17 +90,23 @@ export class ReportDbService {
          CASE r.target_type WHEN 'post' THEN p.id WHEN 'poll' THEN NULL ELSE c.post_id END AS post_id,
          CASE r.target_type WHEN 'post' THEN p.title || ' — ' || COALESCE(p.content, '')
               WHEN 'poll' THEN pl.question || COALESCE(' — ' || pl.description, '')
+              WHEN 'album_photo' THEN 'รูปในอัลบั้ม "' || al.name || '" · ' || g.label
               ELSE c.content END AS preview,
+         ap.image_path AS image_url,
          CASE r.target_type WHEN 'post' THEN COALESCE(p.requested_by, p.published_by)
-              WHEN 'poll' THEN pl.author_id ELSE c.user_id END AS author_id,
-         CASE r.target_type WHEN 'post' THEN p.is_hidden WHEN 'poll' THEN pl.is_hidden ELSE c.is_hidden END AS is_hidden
+              WHEN 'poll' THEN pl.author_id WHEN 'album_photo' THEN ap.uploaded_by ELSE c.user_id END AS author_id,
+         CASE r.target_type WHEN 'post' THEN p.is_hidden WHEN 'poll' THEN pl.is_hidden
+              WHEN 'album_photo' THEN ap.is_hidden ELSE c.is_hidden END AS is_hidden
        FROM tr_content_reports r
        JOIN ms_users ru ON ru.id = r.reported_by
        LEFT JOIN tr_posts p ON r.target_type = 'post' AND p.id = r.target_id
        LEFT JOIN tr_polls pl ON r.target_type = 'poll' AND pl.id = r.target_id
        LEFT JOIN tr_post_interactions c ON r.target_type = 'comment' AND c.id = r.target_id
+       LEFT JOIN tr_album_photos ap ON r.target_type = 'album_photo' AND ap.id = r.target_id
+       LEFT JOIN tr_photo_albums al ON al.id = ap.album_id
+       LEFT JOIN ms_generations g ON g.id = al.generation_id
        WHERE ${statusFilter}
-       GROUP BY r.target_type, r.target_id, p.id, pl.id, c.id
+       GROUP BY r.target_type, r.target_id, p.id, pl.id, c.id, ap.id, al.id, g.id
        ORDER BY first_reported_at ASC
        LIMIT 200`
     );
@@ -115,6 +126,7 @@ export class ReportDbService {
       postId: r.post_id,
       // เนื้อหาถูกลบไปแล้ว (ประวัติรายงานที่ปิดแล้ว) จะไม่มี preview
       preview: r.preview ?? '(เนื้อหาถูกลบแล้ว)',
+      imageUrl: r.image_url,
       authorId: r.author_id,
       authorName: r.author_id ? authorNames.get(r.author_id) ?? null : null,
       isHidden: Boolean(r.is_hidden),
@@ -136,12 +148,18 @@ export class ReportDbService {
   async resolve(targetType: ReportTargetType, targetId: number, action: ReportAction, adminId: number) {
     const client = await pool.connect();
     let imageUrls: string[] = [];
+    let albumImagePath: string | null = null;
     try {
       await client.query('BEGIN');
 
       let reportStatus: 'hidden' | 'deleted' | 'dismissed' | null = null;
       if (action === 'hide' || action === 'unhide') {
-        const table = { post: 'tr_posts', poll: 'tr_polls', comment: 'tr_post_interactions' }[targetType];
+        const table = {
+          post: 'tr_posts',
+          poll: 'tr_polls',
+          comment: 'tr_post_interactions',
+          album_photo: 'tr_album_photos',
+        }[targetType];
         const { rowCount } = await client.query(`UPDATE ${table} SET is_hidden = $1 WHERE id = $2`, [
           action === 'hide',
           targetId,
@@ -154,6 +172,17 @@ export class ReportDbService {
           imageUrls = (await deletePostCascade(client, targetId)).imageUrls;
         } else if (targetType === 'poll') {
           imageUrls = (await deletePollCascade(client, targetId)).imageUrls;
+        } else if (targetType === 'album_photo') {
+          // ล็อกอัลบั้มก่อนลบรูป — ลำดับเดียวกับการลบอัลบั้มใน album.service กัน deadlock
+          await client.query(
+            `UPDATE tr_photo_albums SET updated_at = now()
+             WHERE id = (SELECT album_id FROM tr_album_photos WHERE id = $1)`,
+            [targetId]
+          );
+          const { rows } = await client.query(`DELETE FROM tr_album_photos WHERE id = $1 RETURNING image_path`, [
+            targetId,
+          ]);
+          albumImagePath = rows[0]?.image_path ?? null;
         } else {
           await client.query(`DELETE FROM tr_post_interactions WHERE id = $1 AND type = 'comment'`, [targetId]);
         }
@@ -181,6 +210,7 @@ export class ReportDbService {
 
       await client.query('COMMIT');
       await Promise.all(imageUrls.map((url) => deletePostImageFile(url)));
+      await deleteAlbumImageFile(albumImagePath);
       return { success: true, status: reportStatus };
     } catch (err) {
       await client.query('ROLLBACK');

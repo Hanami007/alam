@@ -6,7 +6,7 @@ export const IMAGE_WIDTHS = [96, 192, 384, 768, 1280] as const;
 export type ImageWidth = (typeof IMAGE_WIDTHS)[number];
 
 /** รูปที่ระบบเก็บเอง (ย่อได้) — รูปจาก NAS / ลิงก์ภายนอก / data URL ส่งกลับตามเดิม */
-const RESIZABLE_PREFIXES = ['/api/uploads/avatars/', '/api/uploads/posts/', '/api/uploads/stickers/'];
+const RESIZABLE_PREFIXES = ['/api/uploads/avatars/', '/api/uploads/posts/', '/api/uploads/stickers/', '/api/uploads/albums/'];
 
 /**
  * URL รูปขนาดพอดีที่แสดง: cssPx = ด้านที่ใหญ่สุดที่รูปกินพื้นที่บนจอ (px) → ขอกว้าง ≥ 2 เท่า (จอ retina)

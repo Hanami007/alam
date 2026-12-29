@@ -10,7 +10,8 @@
     "migrate:up": "node-pg-migrate up --config .node-pg-migrate.json",
     "migrate:down": "node-pg-migrate down --config .node-pg-migrate.json",
     "sample:seed": "node scripts/sample-data.js",
-    "sample:clean": "node scripts/sample-data.js --clean"
+    "sample:clean": "node scripts/sample-data.js --clean",
+    "test:albums": "node --test --test-concurrency=1 \"tests/albums/*.test.mjs\""
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

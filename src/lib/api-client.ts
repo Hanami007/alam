@@ -3,7 +3,10 @@
  * Used by React Client Components to fetch data from Next.js Backend API routes.
  */
 
-class ApiError extends Error {
+import type { AlbumListResult, AlbumPhoto, AlbumPhotoPage, AlbumSummary } from '@/modules/gallery/album-types';
+
+/** คำขอที่ server ตอบไม่สำเร็จ — message = ข้อความ error ของ server (ภาษาไทย), status = HTTP status */
+export class ApiError extends Error {
   status: number;
   data: any;
 
@@ -15,6 +18,16 @@ class ApiError extends Error {
   }
 }
 
+export const CONNECTION_ERROR_MESSAGE = 'เชื่อมต่อไม่สำเร็จ ลองใหม่อีกครั้ง';
+
+/**
+ * ข้อความ error ที่แสดงผู้ใช้ได้ — ApiError มีข้อความไทยจาก server
+ * อย่างอื่น (เน็ตหลุด: fetch โยน "Failed to fetch" / "Load failed" ภาษาอังกฤษ) ใช้ fallback แทน
+ */
+export function apiErrorMessage(err: unknown, fallback: string = CONNECTION_ERROR_MESSAGE): string {
+  return err instanceof ApiError && err.message ? err.message : fallback;
+}
+
 type SharedResponse = { ok: boolean; status: number; statusText: string; isJson: boolean; data: any };
 
 /**
@@ -22,6 +35,8 @@ type SharedResponse = { ok: boolean; status: number; statusText: string; isJson:
  * เก็บแค่ระหว่างที่คำขอยังไม่กลับ — กลับแล้วลบทิ้ง ครั้งต่อไปได้ข้อมูลสดเสมอ (ไม่ใช่แคช)
  */
 const inflight = new Map<string, Promise<SharedResponse>>();
+/** ตัวนับทำ URL ไม่ซ้ำให้ api.albums.photos(..., { fresh: true }) */
+let freshAlbumRequests = 0;
 export function getShared(url: string): Promise<SharedResponse> {
   const pending = inflight.get(url);
   if (pending) return pending;
@@ -104,6 +119,48 @@ export const api = {
   },
 
   // Gallery & Photo Archive API
+
+  // อัลบั้มรูปของสมาชิก (แยกจากคลังภาพ NAS) — ไม่สำเร็จ = throw ApiError (ข้อความ + status จาก server; อัปโหลดเจอ 429 = ครบเพดานรายวัน)
+  albums: {
+    /** ไม่ส่ง genNumber = รุ่นเริ่มต้นของผู้ใช้ (server ตัดสิน) */
+    list: (genNumber?: number) =>
+      fetchJson<{ success: true } & AlbumListResult>(
+        genNumber === undefined ? '/api/gallery/albums' : `/api/gallery/albums?gen=${encodeURIComponent(String(genNumber))}`
+      ),
+    create: (input: { genNumber: number; name: string; description?: string | null }) =>
+      fetchJson<{ success: true; album: AlbumSummary }>('/api/gallery/albums', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    update: (id: number, input: { name?: string; description?: string | null }) =>
+      fetchJson<{ success: true; album: AlbumSummary }>(`/api/gallery/albums/${encodeURIComponent(String(id))}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
+    remove: (id: number) =>
+      fetchJson<{ success: true }>(`/api/gallery/albums/${encodeURIComponent(String(id))}`, { method: 'DELETE' }),
+    /**
+     * หน้าละ 60 รูป เริ่มหน้า 1
+     * fresh = ไม่ร่วมคำขอเดียวกันที่ยังค้างอยู่ (getShared) — โหลดใหม่หลังเพิ่ม/ลบรูปต้องได้ผลหลังการแก้ไขเสมอ
+     * (server อ่านแค่ ?page= — ?fresh= มีไว้ให้ URL ไม่ซ้ำเท่านั้น)
+     */
+    photos: (id: number, page: number, opts?: { fresh?: boolean }) =>
+      fetchJson<{ success: true } & AlbumPhotoPage>(
+        `/api/gallery/albums/${encodeURIComponent(String(id))}/photos?page=${encodeURIComponent(String(page))}${
+          opts?.fresh ? `&fresh=${++freshAlbumRequests}` : ''
+        }`
+      ),
+    /** image = data URL ของรูปที่ย่อแล้ว (compressImageToDataUrl) — ส่งทีละรูป */
+    upload: (id: number, image: string) =>
+      fetchJson<{ success: true; photo: AlbumPhoto }>(`/api/gallery/albums/${encodeURIComponent(String(id))}/photos`, {
+        method: 'POST',
+        body: JSON.stringify({ image }),
+      }),
+    removePhoto: (photoId: number) =>
+      fetchJson<{ success: true }>(`/api/gallery/album-photos/${encodeURIComponent(String(photoId))}`, {
+        method: 'DELETE',
+      }),
+  },
 
   // Alumni & Yearbook API (apimju + local DB)
   alumni: {

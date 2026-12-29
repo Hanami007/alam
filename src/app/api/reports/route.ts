@@ -8,7 +8,7 @@ import {
 } from '@/modules/moderation/services/report.service';
 import { NextResponse } from 'next/server';
 
-/** POST /api/reports — ผู้ใช้รายงานโพสต์ โพล หรือความคิดเห็น { targetType, targetId, reason, detail? } */
+/** POST /api/reports — ผู้ใช้รายงานโพสต์ โพล ความคิดเห็น หรือรูปในอัลบั้ม { targetType: post|poll|comment|album_photo, targetId, reason, detail? } */
 export async function POST(req: Request) {
   try {
     const user = await getCurrentUser();

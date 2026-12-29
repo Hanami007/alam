@@ -204,6 +204,87 @@ export async function readStickerFile(fileName: string): Promise<{ data: Buffer;
   }
 }
 
+// ─── รูปในอัลบั้มของสมาชิก (tr_album_photos) ─────────────────────────────────────
+
+export const ALBUM_IMAGE_URL_PREFIX = '/api/uploads/albums/';
+const ALBUM_IMAGE_DIR = path.join(UPLOAD_ROOT, 'albums');
+const ALBUM_IMAGE_FILE_RE = /^[a-f0-9-]{36}\.webp$/;
+// หน้าเว็บย่อรูปเหลือ ≤1.5MB ก่อนส่ง — เผื่อไว้ 2MB สำหรับคนที่ยิง API ตรง
+const MAX_ALBUM_IMAGE_BYTES = 2 * 1024 * 1024;
+const ALBUM_IMAGE_MAX_SIDE = 2048;
+// PNG สีพื้นไม่กี่ร้อย KB ประกาศขนาดได้หลายสิบล้านพิกเซล — sharp ปฏิเสธตั้งแต่อ่าน header ก่อนถอดรหัสจริง
+const ALBUM_IMAGE_MAX_PIXELS = 25_000_000;
+const ALBUM_IMAGE_TYPE_ERROR = 'รองรับเฉพาะรูป JPG, PNG หรือ WebP';
+
+/** ไฟล์ที่ผู้ใช้ส่งมาใช้ไม่ได้ (ตอบ 400) — แยกจาก error ของดิสก์ซึ่งเป็นความผิดฝั่งเซิร์ฟเวอร์ */
+export class AlbumImageError extends Error {}
+
+export function isAlbumImageFileName(name: string): boolean {
+  return ALBUM_IMAGE_FILE_RE.test(name);
+}
+
+/** แปลง data URL เป็น webp ด้านยาวไม่เกิน 2048px (ตัด EXIF/GPS ทิ้ง) แล้วคืน path กับขนาดสำหรับเก็บใน tr_album_photos */
+export async function saveAlbumImageFromDataUrl(
+  dataUrl: string
+): Promise<{ path: string; width: number; height: number; sizeBytes: number }> {
+  const match = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl);
+  if (!match) throw new AlbumImageError(ALBUM_IMAGE_TYPE_ERROR);
+
+  const buffer = Buffer.from(match[2], 'base64');
+  if (buffer.length === 0) throw new AlbumImageError('ไฟล์รูปภาพว่างเปล่า');
+  if (buffer.length > MAX_ALBUM_IMAGE_BYTES) throw new AlbumImageError('รูปต้องมีขนาดไม่เกิน 2MB ต่อรูป (หลังย่อ)');
+
+  let output: { data: Buffer; info: { width: number; height: number; size: number } };
+  const input = { limitInputPixels: ALBUM_IMAGE_MAX_PIXELS };
+  try {
+    // เช็กชนิดจริงจากเนื้อไฟล์ด้วย — prefix ปลอมได้ (sharp อ่าน SVG/GIF/TIFF ได้ด้วย)
+    const { format } = await sharp(buffer, input).metadata();
+    if (!['jpeg', 'png', 'webp'].includes(format ?? '')) throw new AlbumImageError(ALBUM_IMAGE_TYPE_ERROR);
+    output = await sharp(buffer, input)
+      .rotate()
+      .resize(ALBUM_IMAGE_MAX_SIDE, ALBUM_IMAGE_MAX_SIDE, { fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer({ resolveWithObject: true });
+  } catch (err) {
+    if (err instanceof AlbumImageError) throw err;
+    // sharp: "Input image exceeds pixel limit" (เกิน limitInputPixels) — เทสต์ใน photos.api.test.mjs จับถ้าข้อความเปลี่ยน
+    if (err instanceof Error && /pixel limit/i.test(err.message)) {
+      throw new AlbumImageError('รูปมีความละเอียดสูงเกินไป');
+    }
+    throw new AlbumImageError('ไม่สามารถอ่านไฟล์รูปภาพนี้ได้');
+  }
+
+  const fileName = `${randomUUID()}.webp`;
+  const filePath = path.join(ALBUM_IMAGE_DIR, fileName);
+  await mkdir(ALBUM_IMAGE_DIR, { recursive: true });
+  try {
+    await writeFile(filePath, output.data);
+  } catch (err) {
+    await unlink(filePath).catch(() => {}); // ดิสก์เต็มกลางทาง = ไฟล์ค้างครึ่งเดียว
+    throw err;
+  }
+  const { width, height, size } = output.info;
+  return { path: `${ALBUM_IMAGE_URL_PREFIX}${fileName}`, width, height, sizeBytes: size };
+}
+
+/** ลบไฟล์รูปอัลบั้มพร้อมรูปย่อ (ข้ามค่าที่ไม่ใช่ไฟล์ที่ระบบเก็บเอง) */
+export async function deleteAlbumImageFile(imagePath: string | null | undefined): Promise<void> {
+  if (!imagePath?.startsWith(ALBUM_IMAGE_URL_PREFIX)) return;
+  const fileName = imagePath.slice(ALBUM_IMAGE_URL_PREFIX.length);
+  if (!isAlbumImageFileName(fileName)) return;
+  await unlink(path.join(ALBUM_IMAGE_DIR, fileName)).catch(() => {});
+  await deleteVariants(ALBUM_IMAGE_DIR, fileName);
+}
+
+export async function readAlbumImageFile(fileName: string): Promise<{ data: Buffer; contentType: string } | null> {
+  if (!isAlbumImageFileName(fileName)) return null;
+  try {
+    return { data: await readFile(path.join(ALBUM_IMAGE_DIR, fileName)), contentType: 'image/webp' };
+  } catch {
+    return null;
+  }
+}
+
 // ─── รูปย่อตามขนาดที่แสดง (?w=96 ฯลฯ) ─────────────────────────────────────────────
 // ไฟล์ต้นฉบับไม่ถูกแตะ: สร้างรูปย่อครั้งแรกที่มีคนขอ แล้วเก็บไว้ที่ <โฟลเดอร์>/_w<กว้าง>/<ชื่อไฟล์>.webp
 // ครั้งต่อไปอ่านไฟล์ที่ทำไว้เลย (ลบรูปต้นฉบับ = ลบรูปย่อทุกขนาดด้วย — deleteVariants)
@@ -212,6 +293,7 @@ const VARIANT_SOURCES = {
   avatars: { dir: AVATAR_DIR, valid: isAvatarFileName },
   posts: { dir: POST_IMAGE_DIR, valid: isPostImageFileName },
   stickers: { dir: STICKER_DIR, valid: isStickerFileName },
+  albums: { dir: ALBUM_IMAGE_DIR, valid: isAlbumImageFileName },
 } as const;
 export type UploadKind = keyof typeof VARIANT_SOURCES;
 
